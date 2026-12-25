@@ -192,6 +192,8 @@ python3 -I scripts/decrypt/bundle_grep.py "$B" ctx 'static getSign' -l 639 -w 60
 python3 -I scripts/decrypt/bundle_grep.py "$B" dep './ns.ts' -w 130 -m 5
 ```
 
+网络协议这一侧（命令目录、区服表、能发请求解响应的客户端）见 [api.md](api.md)，工具在 `scripts/net/`，复用这里的 `ns.mjs`。线上脚本经热更新升级，不换 APK 时用 `scripts/hotupdate/apply.mjs` 拿新主包，见 [hotupdate.md](hotupdate.md)。
+
 ## 踩过的坑
 
 - **key 的字节序**：按小端读，不是 xxtea.com 原版库的大端。

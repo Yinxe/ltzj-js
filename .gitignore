@@ -9,3 +9,9 @@ apk-decrypt/**
 !apk-decrypt/assets/assets/main/index.*.js
 
 __pycache__/
+
+# 客户端会话（uid/sid），不要提交
+.ltzj-session.json
+
+# 热更新下载/解包/解密产物，由 scripts/hotupdate/apply.mjs 重新产出
+hot-update/
