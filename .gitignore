@@ -1,0 +1,11 @@
+apk-extract/
+apks/
+
+# 解密产物只跟踪核心主包 main/index.*.js，其余（空壳 bundle、internal、wasm 副本）忽略
+apk-decrypt/**
+!apk-decrypt/assets
+!apk-decrypt/assets/assets
+!apk-decrypt/assets/assets/main
+!apk-decrypt/assets/assets/main/index.*.js
+
+__pycache__/
