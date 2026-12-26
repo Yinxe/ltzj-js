@@ -19,4 +19,10 @@ export {
 export type {
   FetchNoticesOptions, NoticeChannelName, NoticeEntry, NoticeFilter, NoticesResult,
 } from './notice.ts';
+export { NoPacing, Pacing, seededRandom } from './pacing.ts';
+export type { PacingOptions, Sleep } from './pacing.ts';
+export { CLIENT_VARS, ClientPipeline, isSavedBattle } from './pipeline.ts';
+export type {
+  ClientPipelineOptions, ClientPipelineReport, ClientVarKey, PipelineStep, PipelineStepName,
+} from './pipeline.ts';
 export { Player } from './player.ts';

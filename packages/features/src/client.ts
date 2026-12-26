@@ -10,6 +10,7 @@ import { Auth, type CredentialProvider, type LoginResult, type LoginParams, type
 import { Heartbeat, type HeartbeatEvents, type HeartbeatOptions, type NsRuntime } from './heartbeat.ts';
 import { createLogger, logTraffic, noopLogger } from './log/index.ts';
 import type { Logger } from './log/types.ts';
+import { ClientPipeline, type ClientPipelineOptions, type ClientPipelineReport } from './pipeline.ts';
 import { Notices, type FetchNoticesOptions, type NoticesResult } from './notice.ts';
 import { Player } from './player.ts';
 
@@ -25,6 +26,8 @@ export interface FeaturesOptions {
   /** For the announcements' CDN request; default the global `fetch`. */
   fetch?: Fetch;
   noticesBaseUrl?: string;
+  /** For `pipeline`: pacing and which optional steps to take. */
+  pipeline?: ClientPipelineOptions;
 }
 
 export interface FeaturesEvents {
@@ -38,6 +41,8 @@ export interface LoginOutcome {
   /** `DownCmdLateLogin`: what the WebSocket channel logs in with. */
   secret?: string;
   index?: GameResponse;
+  /** Set when `loginWithXsdk` ran with `pipeline`. */
+  pipeline?: ClientPipelineReport;
 }
 
 export interface CredentialLoginOutcome extends LoginOutcome {
@@ -47,12 +52,18 @@ export interface CredentialLoginOutcome extends LoginOutcome {
 
 /** Options of `loginWithXsdk()`: which pipeline steps after the handshake to run. */
 export interface LoginWithXsdkOptions extends LoginParams {
-  /** `UpCmdLateLogin`; default true. */
+  /** `UpCmdLateLogin`; default true, and skipped when `pipeline` runs (the pipeline does it). */
   lateLogin?: boolean;
-  /** `UpCmdIndex`; default true. */
+  /** `UpCmdIndex`; default true, and skipped when `pipeline` runs (the pipeline does it). */
   index?: boolean;
   /** Start the heartbeat afterwards; default the `heartbeat` option of the constructor. */
   heartbeat?: boolean;
+  /**
+   * After the handshake, send what the client sends: `UpCmdGetClientVars` ×4, `UpCmdFriendList`,
+   * `UpCmdSoloTowerInfo`, `UpCmdPVPMatchCheck`, `UpCmdLateLogin`, `UpCmdIndex`, `UpCmdGetClientData`.
+   * `true` for the defaults, or options of this run. Off by default: the plain chain is shorter.
+   */
+  pipeline?: boolean | ClientPipelineOptions;
 }
 
 export class Features {
@@ -63,6 +74,8 @@ export class Features {
   readonly heartbeat: Heartbeat;
   readonly player: Player;
   readonly notices: Notices;
+  /** The post-login request sequence of `UILogin.ts`, with pacing. */
+  readonly pipeline: ClientPipeline;
   /** State of the native collector as the server last set it. */
   readonly anticheat = { enabled: false, raw: '' };
 
@@ -80,6 +93,7 @@ export class Features {
     this.heartbeat = new Heartbeat(this.protocol, options.ns, this.log, options.heartbeatOptions);
     this.player = new Player(this.protocol, this.log, this.anticheat);
     this.notices = new Notices(this.log, { fetch: options.fetch, baseUrl: options.noticesBaseUrl });
+    this.pipeline = new ClientPipeline(this.protocol, this.log, options.pipeline);
     this.offTraffic = logTraffic(this.protocol, this.log);
     this.offProtocol = this.protocol.on('response', (event) => this.readSwitches(event.response));
   }
@@ -101,10 +115,19 @@ export class Features {
     const { openId } = await this.auth.appLogin(loginResult, { channel: this.protocol.catalog.cloverEnv.channel });
     const login = await this.login({ ...options, openId });
     let secret: string | undefined;
-    if (options.lateLogin !== false) secret = (await this.auth.lateLogin()).secret;
-    const index = options.index === false ? undefined : await this.player.index();
+    let index: GameResponse | undefined;
+    let pipeline: ClientPipelineReport | undefined;
+    if (options.pipeline) {
+      // the full sequence: it does the lateLogin and the index itself
+      pipeline = await this.pipeline.run(typeof options.pipeline === 'object' ? options.pipeline : {});
+      secret = pipeline.secret;
+      index = pipeline.index;
+    } else {
+      if (options.lateLogin !== false) secret = (await this.auth.lateLogin()).secret;
+      if (options.index !== false) index = await this.player.index();
+    }
     if (options.heartbeat ?? this.autoHeartbeat) this.heartbeat.start();
-    return { openId, login, secret, index };
+    return { openId, login, secret, index, pipeline };
   }
 
   /**

@@ -1,4 +1,8 @@
 // HTTP transport of `NetConnectionHttp`: one `POST application/octet-stream` per request, 8 s timeout.
+//
+// The default is `http1Transport` (`transport-http1.ts`): the Android client's headers, in its order,
+// over HTTP/1.1 with its TLS settings. `fetchTransport` is the escape hatch: a plain `fetch` that adds
+// undici's own headers, offers HTTP/2 and its own cipher list.
 
 export type Fetch = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -10,6 +14,9 @@ export interface PostResult {
   bytes: Uint8Array;
 }
 
+/** Sends one encrypted request body; `ProtocolClient` asks for nothing else. */
+export type Transport = (url: string, body: Uint8Array, timeoutMs: number) => Promise<PostResult>;
+
 export async function postBytes(fetchImpl: Fetch, url: string, body: Uint8Array, timeoutMs: number): Promise<PostResult> {
   const res = await fetchImpl(url, {
     method: 'POST',
@@ -18,6 +25,10 @@ export async function postBytes(fetchImpl: Fetch, url: string, body: Uint8Array,
     signal: AbortSignal.timeout(timeoutMs),
   });
   return { status: res.status, bytes: new Uint8Array(await res.arrayBuffer()) };
+}
+
+export function fetchTransport(fetchImpl: Fetch): Transport {
+  return (url, body, timeoutMs) => postBytes(fetchImpl, url, body, timeoutMs);
 }
 
 /** Requests of one connection go out one at a time (`NetConnection.sendQueueInternal`). */

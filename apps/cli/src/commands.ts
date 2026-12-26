@@ -5,13 +5,14 @@ import { formatSelfCheck, selfCheck } from '@ltzj/ns';
 import {
   activeCdkeys, fetchCdkeys, findCdkey, newCdkeys, type Cdkey, type CdkeyList,
 } from '@ltzj/cdkey';
-import { NOTICE_CHANNEL, type NoticeEntry, type XsdkLoginResult } from '@ltzj/features';
+import { NOTICE_CHANNEL, type ClientPipelineReport, type NoticeEntry, type XsdkLoginResult } from '@ltzj/features';
 import {
-  errorCodeName, findCommand, isOk, listFields, type Command, type SendOptions,
+  androidHttp, ANDROID_CONSCRYPT_TLS, ANDROID_COCOS_HTTP, ANDROID_DEVICES, describeTlsFingerprint, errorCodeName,
+  findCommand, isOk, listFields, tlsAgentOptions, wireHeaders, type Command, type SendOptions,
 } from '@ltzj/protocol';
 import { WeChatQrLogin, type QrCodeEvent } from '@ltzj/wechat-qr';
 import { has, numberFlag, parsePairs, parseValue, text } from './args.ts';
-import type { Context } from './context.ts';
+import { deviceUserAgent, type Context } from './context.ts';
 
 /** What the client sends over the login connection (`NetClient.sendLogin`): `UILogin.ts`, `MaintainMgr.ts`. */
 export const LOGIN_CHANNEL_COMMANDS: ReadonlySet<string> = new Set([
@@ -173,11 +174,27 @@ export async function login(ctx: Context): Promise<number> {
   }
   const result = await ctx.features.login({ openId, flowType: numberFlag(ctx.flags, 'flow-type') });
   ctx.saveSession();
-  out(JSON.stringify({
+  const output: Record<string, unknown> = {
     openId, uid: result.uid, sid: result.sid, serverId: result.serverId, flowType: result.flowType, registered: result.registered,
-  }, null, 2));
+  };
+  if (has(ctx.flags, 'pipeline')) {
+    const report = await ctx.features.pipeline.run();
+    ctx.saveSession();
+    output.pipeline = pipelineView(report);
+  }
+  out(JSON.stringify(output, null, has(ctx.flags, 'quiet') ? undefined : 2));
   ctx.note(`logged in as uid ${result.uid}; ${sessionLine(ctx)}`);
   return 0;
+}
+
+/** The report `--pipeline` prints: which requests went out, how long each was held back, what was skipped. */
+export function pipelineView(report: ClientPipelineReport): Record<string, unknown> {
+  return {
+    requests: report.steps.map((step) => `${step.step} ${step.cmd} (${step.channel}, ${step.delayMs} ms)`),
+    vars: report.vars,
+    skipped: report.skipped,
+    durationMs: report.durationMs,
+  };
 }
 
 /** In the working directory, when `qr-login` cannot draw the code and `--qr-out` is not given. */
@@ -238,7 +255,7 @@ export async function qrLogin(ctx: Context): Promise<number> {
   qr.on('scanned', () => ctx.note('scanned; confirm the login on the phone'));
   qr.on('qrcode', (code) => showQrcode(ctx, code));
 
-  const result = await ctx.features.loginWith(qr);
+  const result = await ctx.features.loginWith(qr, { pipeline: has(ctx.flags, 'pipeline') });
   ctx.saveSession();
   const { uid, name, accountType, newAccount } = result.loginResult;
   const output: Record<string, unknown> = {
@@ -250,6 +267,7 @@ export async function qrLogin(ctx: Context): Promise<number> {
     registered: result.login.registered,
     sdk: { uid, name, accountType, newAccount },
   };
+  if (result.pipeline) output.pipeline = pipelineView(result.pipeline);
   ctx.note(`logged in as uid ${result.login.uid} (SDK account type ${accountType}); ${sessionLine(ctx)}`);
   if (seconds > 0) {
     const beat = ctx.features.heartbeat;
@@ -397,6 +415,29 @@ export async function cdkey(ctx: Context): Promise<number> {
     ctx.note(`${shown.length} shown of ${head}`);
     out(JSON.stringify({ ...list, codes: shown }, null, has(ctx.flags, 'quiet') ? undefined : 2));
   }
+  return 0;
+}
+
+/** Offline: what every request puts on the wire, headers in order and the TLS settings. */
+export function fingerprint(ctx: Context): number {
+  const userAgent = deviceUserAgent(ctx.flags);
+  const url = new URL(ctx.protocol.url);
+  const headers = wireHeaders(androidHttp(userAgent), { url, bodyLength: 474 });
+  const pairs: Record<string, string> = {};
+  for (let i = 0; i < headers.length; i += 2) pairs[headers[i]!] = headers[i + 1]!;
+  out(JSON.stringify({
+    url: url.href,
+    transport: 'node:https (HTTP/1.1, one kept-alive socket)',
+    http: { name: ANDROID_COCOS_HTTP.name, order: headers.filter((_, i) => i % 2 === 0), headers: pairs },
+    tls: {
+      name: ANDROID_CONSCRYPT_TLS.name,
+      summary: describeTlsFingerprint(ANDROID_CONSCRYPT_TLS),
+      source: ANDROID_CONSCRYPT_TLS.source,
+      gap: ANDROID_CONSCRYPT_TLS.gap,
+      options: tlsAgentOptions(ANDROID_CONSCRYPT_TLS),
+    },
+    devices: Object.keys(ANDROID_DEVICES),
+  }, null, 2));
   return 0;
 }
 

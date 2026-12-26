@@ -15,6 +15,7 @@
 //   ltzj notices [--channel N] [--all] [--text]          the announcements from the CDN (no login needed)
 //   ltzj cdkey [--all] [--new] [--code CODE] [--text]    the latest 兑换码 from the list on RunJS (no login needed)
 //   ltzj decrypt FILE                                     decrypt a saved response body
+//   ltzj fingerprint [--device NAME] [--user-agent UA]   what every request puts on the wire
 //   ltzj selftest                                         offline: ns self-check, request layout, encryption
 //
 // Request: JSON of the request data (`head`, then the class fields) → ns.e / ns.ge → POST octet-stream.
@@ -26,6 +27,10 @@
 //          --log-level trace|debug|info|warn|error|silent (stderr)      --verbose (= --log-level debug)
 //          --log FILE (JSON lines, debug level)                         --no-redact
 //          --no-qr (qr-login: do not draw the code)   --qr-out FILE (save its image)   --wait S (give up after)
+//          --pipeline (login, qr-login: the client's post-login request sequence)
+//          --jitter MIN,MAX (ms before each pipeline request)
+//          --no-fingerprint (use the platform fetch instead of the Android headers + TLS)
+//          --device NAME (which phone to look like)   --user-agent UA   --no-keep-alive
 //
 // stdout carries the result (JSON unless stated); status lines and logs go to stderr.
 // Exit code: 0 ok, 2 the server reports a failure, 1 anything else.
@@ -47,18 +52,22 @@ const USAGE = `ltzj <command> [arguments]
   app-login --result '{"uid":…,"token":…}'    UpCmdAppLogin: SDK loginResult → openId, saved for login
   login [--open-id ID] [--flow-type N]       UpCmdLogin: openId → uid/sid
   qr-login [--wait S] [--qr-out FILE] [--no-qr]  WeChat QR code to scan, then the whole login
-        [--seconds N] (keep the heartbeat going) [--wx-app-id ID] [--device-id ID]
+        [--seconds N] (keep the heartbeat going) [--wx-app-id ID] [--device-id ID] [--pipeline]
   logout                                     stop the heartbeat, forget the session
   heartbeat [--seconds N] [--interval MS]    UpCmdHeartbeat every 10 s until Ctrl-C or N seconds
   notices [--channel N] [--all] [--text]     the announcements from the CDN (no login needed)
   cdkey [--all] [--new] [--code CODE]        the latest 兑换码 from the list on RunJS, those that can
         [--text]                             still be used; --all with the expired, --new the new ones
   decrypt FILE                               decrypt a saved response body
+  fingerprint [--device NAME]                the headers and TLS settings every request sends
   selftest                                   offline: ns self-check, request layout, encryption
 
   --zone N | --url URL        --state FILE | --no-state     --sid S --uid U   --os OS
   --build-version N           --timeout MS                  --wasm PATH       --quiet
   --log-level trace…silent    --verbose (= debug)           --log FILE        --no-redact
+  --pipeline (login, qr-login: the client's post-login request sequence, --jitter MIN,MAX ms)
+  --device NAME (the phone to look like)   --user-agent UA   --no-keep-alive
+  --no-fingerprint (send with the platform fetch instead of the Android headers + TLS)
 
 stdout carries the result (JSON unless stated); status lines and logs go to stderr.
 Exit code: 0 ok, 2 the server reports a failure, 1 anything else.`;
@@ -84,6 +93,7 @@ export async function main(argv: string[]): Promise<number> {
     case 'notices': return commands.notices(ctx);
     case 'cdkey': return commands.cdkey(ctx);
     case 'decrypt': return commands.decrypt(ctx, rest);
+    case 'fingerprint': return commands.fingerprint(ctx);
     case 'selftest': return commands.selftest(ctx);
     default:
       throw new Error(`unknown command "${action}"; run "ltzj --help"`);

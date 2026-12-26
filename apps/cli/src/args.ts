@@ -9,6 +9,7 @@ export interface Args {
 
 export const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   'dry-run', 'no-state', 'quiet', 'help', 'verbose', 'no-redact', 'all', 'text', 'no-qr', 'new',
+  'fingerprint', 'no-fingerprint', 'pipeline', 'no-keep-alive',
 ]);
 
 export function parseArgs(argv: string[]): Args {

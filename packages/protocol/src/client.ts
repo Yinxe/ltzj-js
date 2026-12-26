@@ -14,7 +14,8 @@ import { buildBody, type RequestBody, type RequestInput } from './request.ts';
 import { isOk, parseResponse, type GameResponse } from './response.ts';
 import { FrontSequence, LoginSequence } from './sequence.ts';
 import { Session } from './session.ts';
-import { HTTP_TIMEOUT_MS, postBytes, SerialQueue, type Fetch, type PostResult } from './transport.ts';
+import { http1Transport } from './transport-http1.ts';
+import { fetchTransport, HTTP_TIMEOUT_MS, SerialQueue, type Fetch, type PostResult, type Transport } from './transport.ts';
 
 /** The two connections of `NetClientClover`; both POST the same zone url. */
 export type ChannelName = 'login' | 'front';
@@ -31,7 +32,14 @@ export interface ProtocolClientOptions {
   /** Request url; default the session's url, else the zone's. */
   url?: string;
   session?: Session;
+  /**
+   * Send with a `Fetch` instead of the default transport. The default already is the Android
+   * client's HTTP/TLS fingerprint (`http1Transport()`); this exists for tests and for code that
+   * brings a `fetch` of its own.
+   */
   fetch?: Fetch;
+  /** Where the encrypted bodies go; default `http1Transport()`. */
+  transport?: Transport;
   /** Request timeout; default 8000, `NetConstant.HTTP_TIMEOUT_SECS`. */
   timeoutMs?: number;
   /** `head.os`; default `"Android"`. */
@@ -125,7 +133,7 @@ export class ProtocolClient {
   readonly front: FrontChannelApi;
 
   #ns: NsCodec;
-  #fetch: Fetch;
+  #transport: Transport;
   #buildVersion: number;
   #url: string | undefined;
   #loginSeq = new LoginSequence();
@@ -139,7 +147,8 @@ export class ProtocolClient {
     this.catalog = isCatalog(options.catalog) ? options.catalog : loadCatalogSync(options.catalog);
     this.session = options.session ?? new Session();
     this.clock = options.clock ?? new ServerClock();
-    this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
+    this.#transport = options.transport
+      ?? (options.fetch === undefined ? http1Transport() : fetchTransport(options.fetch));
     this.timeoutMs = options.timeoutMs ?? HTTP_TIMEOUT_MS;
     this.os = options.os ?? 'Android';
     this.#buildVersion = options.buildVersion ?? this.catalog.constants.buildVersion;
@@ -241,7 +250,7 @@ export class ProtocolClient {
     this.emit('request', request);
     let result: PostResult;
     try {
-      result = await postBytes(this.#fetch, request.url, request.cipher, this.timeoutMs);
+      result = await this.#transport(request.url, request.cipher, this.timeoutMs);
     } catch (err) {
       const cause = err instanceof Error ? err : undefined;
       return this.fail(request, new TransportError(`network error: ${String(err)}`, { cause }));

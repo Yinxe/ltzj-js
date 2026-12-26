@@ -3,11 +3,14 @@
 
 import path from 'node:path';
 import {
-  consoleSink, createLogger, Features, fileSink, mask, noRedact, parseLogLevel, redact,
+  consoleSink, createLogger, Features, fileSink, mask, noRedact, Pacing, parseLogLevel, redact,
   type Logger, type SinkEntry,
 } from '@ltzj/features';
 import { loadNs, type Ns } from '@ltzj/ns';
-import { ProtocolClient, Session } from '@ltzj/protocol';
+import {
+  androidHttp, ANDROID_CONSCRYPT_TLS, ANDROID_DEVICES, dalvikUserAgent, describeTlsFingerprint, fetchTransport, http1Transport,
+  ProtocolClient, Session,
+} from '@ltzj/protocol';
 import { DEVICE_ID_FILE } from '@ltzj/wechat-qr';
 import { has, numberFlag, text, type Args } from './args.ts';
 
@@ -32,6 +35,32 @@ export interface Context {
   saveSession(): void;
 }
 
+/** The `User-Agent` of `--device`; an unknown device name is an error rather than a silent default. */
+export function deviceUserAgent(flags: Args['flags']): string {
+  const explicit = text(flags, 'user-agent');
+  if (explicit !== undefined) return explicit;
+  const name = text(flags, 'device');
+  if (name === undefined) return dalvikUserAgent();
+  const device = ANDROID_DEVICES[name];
+  if (device === undefined) {
+    throw new Error(`--device: unknown device "${name}"; known: ${Object.keys(ANDROID_DEVICES).join(', ')}`);
+  }
+  return dalvikUserAgent(device);
+}
+
+/** `--jitter MIN,MAX` in ms: the pause before each pipeline request. Undefined when the flag is absent. */
+export function pacingFlag(flags: Args['flags']): Pacing | undefined {
+  const raw = text(flags, 'jitter');
+  if (raw === undefined) return undefined;
+  const [minText, maxText] = raw.split(',');
+  const minMs = Number(minText);
+  const maxMs = maxText === undefined ? minMs : Number(maxText);
+  if (!Number.isFinite(minMs) || !Number.isFinite(maxMs)) {
+    throw new Error(`--jitter needs MIN,MAX in milliseconds, got "${raw}"`);
+  }
+  return new Pacing({ minMs, maxMs });
+}
+
 export async function buildContext(args: Args): Promise<Context> {
   const { flags } = args;
   let level = parseLogLevel(text(flags, 'log-level') ?? 'info');
@@ -48,6 +77,10 @@ export async function buildContext(args: Args): Promise<Context> {
     ? undefined
     : path.resolve(text(flags, 'state') ?? process.env.LTZJ_SESSION ?? DEFAULT_SESSION_FILE);
   const session = sessionFile === undefined ? new Session() : Session.load(sessionFile);
+  // the Android client's headers and TLS settings are the default transport; `--no-fingerprint`
+  // falls back to the platform `fetch`
+  const fingerprint = !has(flags, 'no-fingerprint');
+  const userAgent = deviceUserAgent(flags);
   const protocol = new ProtocolClient({
     ns,
     session,
@@ -56,14 +89,24 @@ export async function buildContext(args: Args): Promise<Context> {
     os: text(flags, 'os'),
     buildVersion: numberFlag(flags, 'build-version'),
     timeoutMs: numberFlag(flags, 'timeout'),
+    transport: fingerprint
+      ? http1Transport({
+        http: androidHttp(userAgent),
+        tls: ANDROID_CONSCRYPT_TLS,
+        keepAlive: !has(flags, 'no-keep-alive'),
+      })
+      : fetchTransport((input, init) => fetch(input, init)),
   });
+  const pacing = pacingFlag(flags);
   const features = new Features({
     protocol,
     ns,
     log,
     heartbeat: false,
     heartbeatOptions: { intervalMs: numberFlag(flags, 'interval') },
+    pipeline: { pacing: pacing ?? false },
   });
+  if (fingerprint) log.debug(`fingerprint: ${userAgent}; ${describeTlsFingerprint(ANDROID_CONSCRYPT_TLS)}`);
   return {
     args,
     flags,
