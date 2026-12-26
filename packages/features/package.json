@@ -1,0 +1,31 @@
+{
+  "name": "@ltzj/features",
+  "version": "0.1.0",
+  "description": "Feature layer of 雷霆战机：集结 on top of @ltzj/protocol and the ns wasm: login chain, logout, heartbeat, announcements, and a logger with traffic recording and redaction",
+  "type": "module",
+  "license": "ISC",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@ltzj/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

@@ -15,7 +15,7 @@
 
 ## 环境
 
-`unzip`、`python3`（只用标准库）、Node.js（`ns.mjs`，实测 v24.21.0，更低版本未验证）。不需要任何第三方依赖。
+`unzip`、`python3`（只用标准库）、Node.js ≥ 22.18（实测 v24.21.0）。调用 wasm 的 `@ltzj/ns` 运行时零依赖；构建仓库里的包要先 `pnpm install`，装的是 `typescript` 和 `@types/node`。
 
 Python 脚本一律用 `python3 -I` 运行，且不要在 `apk-extract/` 里执行解释器：解包内容是不可信数据。
 
@@ -49,31 +49,41 @@ wasm: assets/assets/resources/native/07/076d9b02-40fb-4e8c-adab-b6458c16c5a2.97e
 
 ### 3. 调用 wasm
 
+加载器是 `packages/ns`（`@ltzj/ns`），包内自带一份 `ns.wasm`（就是这一步产出的那个文件，已跟踪在 git 里），所以日常使用不必先解包：
+
 ```bash
-node scripts/decrypt/ns.mjs
+pnpm install && pnpm build
+node apps/cli/dist/index.js selftest     # 等于 pnpm cli selftest
 ```
 
-自检输出（路径和数值以外的内容应逐行一致），退出码 0：
+自检输出（路径、时间戳和密文长度以外的内容应逐行一致），退出码 0：
 
 ```
-wasm     .../apk-decrypt/wasm/ns.wasm
+wasm     .../packages/ns/ns.wasm
          429981 bytes, sha256 8b400b2094161d0700f8a9a0a6213f962262f49f137d776663cdad3aeb804a7e
 e          ok   262 bytes for "{}"; ciphertext differs per call and per instance
 size       ok   2 byte input -> 262 bytes, 414 byte input -> 671 bytes
 ge         ok   same length as e for "{}"
 n gs ga fp ok   no error
 e again    ok   still 262 bytes after the calls above
-d         rejects an e() ciphertext (2); it decrypts server responses, and this check has none
+d          ok   rejects an e() ciphertext (2); it decrypts server responses, and this check has none
+head layout   ok   {"head":{…}}
+magic         ok   LTZJ
+size          ok   214 plain → 474 cipher
+pve uses ge   ok   1798 plain → 2058 cipher
+build version  13301 (client 1.33.1)
 ```
 
 在程序里调用：
 
 ```js
-import { loadNs } from './scripts/decrypt/ns.mjs';
+import { loadNs } from '@ltzj/ns';
 
-const ns = await loadNs(); // 默认读 apk-decrypt/wasm/ns.wasm，也可以传路径
+const ns = await loadNs(); // 包内自带的 ns.wasm；可以传路径，或设环境变量 LTZJ_NS_WASM
 const cipher = ns.e(new TextEncoder().encode(JSON.stringify(data))); // Uint8Array
 ```
+
+第 2 步仍然会把 wasm 复制到 `apk-decrypt/wasm/ns.wasm`，那是换新 APK 时的来源：把它复制到 `packages/ns/ns.wasm`，`@ltzj/ns` 就用上了新版本。
 
 ## 目录与 git 跟踪
 
@@ -82,7 +92,9 @@ const cipher = ns.e(new TextEncoder().encode(JSON.stringify(data))); // Uint8Arr
 | `apks/`、`apk-extract/` | 原始 APK、解包结果 | 忽略 |
 | `apk-decrypt/assets/assets/main/index.*.js` | 核心游戏 JS | **跟踪** |
 | `apk-decrypt/` 其余 | 空壳 bundle、`internal`、`wasm/ns.wasm` | 忽略，由第 2 步重新产出 |
-| `scripts/decrypt/` | 工具 | 跟踪 |
+| `packages/ns/ns.wasm` | `@ltzj/ns` 包内自带的 wasm，运行时用的就是它 | **跟踪** |
+| `packages/`、`apps/cli/` | `@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features` 与命令行 | 跟踪（`dist/`、`node_modules/` 忽略） |
+| `scripts/decrypt/`、`scripts/net/`、`scripts/hotupdate/` | Python 与热更工具 | 跟踪 |
 | `docs/` | 笔记 | 跟踪 |
 
 `.gitignore` 先用 `apk-decrypt/**` 忽略全部，再逐级 `!` 放行到 `main/index.*.js`。必须逐级写，因为 git 不会重新包含父目录已被排除的文件。
@@ -145,7 +157,7 @@ x86_64 和 x86 版 `libcocos.so` 里同一密钥字面量分别在 `0x299ee1` �
 
 第一条路径坏在：胶水把那个数组当成「被调用方接管」交出去（`takeObject`，槽位随即被释放复用），而 wasm 仍然按原来的槽位使用它，于是拷贝拷到了别的对象上，随后又对这个槽位释放了两次。这是纯粹的 JS 语义，在哪台机器上走这条路径都会出问题。表现是：新实例的第一次加密结果完全相同，调过 `n`/`ga`/`fp`/`gs` 之后的加密报 `Cannot read properties of undefined`。
 
-Node 默认满足第一条路径的条件。所以 `ns.mjs` 做了唯一一处有意的改动：给 wasm 看的全局对象里隐藏 `crypto`，让它在 Node 里走第二条路径。胶水本身与 `ns.ts` 一致。
+Node 默认满足第一条路径的条件。所以 `@ltzj/ns` 的加载器（`packages/ns/src/load.ts`）做了唯一一处有意的改动：给 wasm 看的全局对象里隐藏 `crypto`，让它在 Node 里走第二条路径。胶水本身与 `ns.ts` 一致。
 
 ### `NativeEncrypt` 回退
 
@@ -160,13 +172,13 @@ Node 默认满足第一条路径的条件。所以 `ns.mjs` 做了唯一一处�
 | 1 | 直接跑第 2 步的命令，旧密钥是脚本默认值 | `failed=0` 就结束了 |
 | 2 | 有 FAIL 时：先在 `libcocos.so` 里搜旧密钥字面量。搜不到就从 `Can't decrypt code for` 或 `.jsc` 字符串的引用回溯 key 设置链（地址见上表） | 拿到新 key，用 `--key` 传入 |
 | 3 | 用 `--only` 挑一个 600 字节左右的空壳先试，加 `--preview 200` 看开头 | 出现 `System.register("chunks:///_virtual/` 即成功 |
-| 4 | 全量解密，确认 `main/index.*.js` 的模块数量级仍是 3700 左右 | |
-| 5 | 跑 `node scripts/decrypt/ns.mjs` | 全部 ok。报 `… is missing from the glue` 说明 wasm 的导入变了，按新的 `ns.ts` 补 `IMPORTS` |
+| 4 | 全量解密，确认 `main/index.*.js` 的模块数量级仍是 3700 左右；把 `apk-decrypt/wasm/ns.wasm` 复制到 `packages/ns/ns.wasm` | `sha256sum` 和上一版不一样就说明 wasm 换了 |
+| 5 | `pnpm build && pnpm test` | 全部 ok。报 `… is missing from the glue` 说明 wasm 的导入变了，按新的 `ns.ts` 补 `packages/ns/src/load.ts` 的 `IMPORTS` |
 | 6 | 文件名里的 hash 会变（`index.a4fb4` 变成别的） | `.gitignore` 写的是 `index.*.js`，不用改；本笔记里的行号要重新定位 |
 
 ## 工具
 
-都在 `scripts/decrypt/`。
+解密工具在 `scripts/decrypt/`，wasm 加载器是 `packages/ns`。
 
 ### `jsc_all.py`
 
@@ -176,9 +188,9 @@ python3 -I scripts/decrypt/jsc_all.py SRC --out DIR [--key KEY] [--only REL_PATH
 
 全量模式下解密 `SRC` 下所有 `.jsc`，并把以 wasm 魔数开头的文件复制到 `DIR/wasm/ns.wasm`。`--only` 只解指定文件，用于试 key。
 
-### `ns.mjs`
+### `@ltzj/ns`
 
-`loadNs(path?)` 返回 `{ d, e, ge, gs, ga, fp, n }`，接口同 `ns.ts`。直接执行时跑自检。导入名带有构建哈希后缀（如 `__wbg_random_dcc13e3a22966e32`），加载器按前缀匹配，遇到不认识的导入会报错。
+`loadNs(path?)` 返回 `{ d, e, ge, gs, ga, fp, n }`，接口同 `ns.ts`；`selfCheck()` 是 `ltzj selftest` 打印的那组检查。导入名带有构建哈希后缀（如 `__wbg_random_dcc13e3a22966e32`），加载器按前缀匹配，遇到不认识的导入会报错。
 
 ### `bundle_grep.py`
 
@@ -192,13 +204,13 @@ python3 -I scripts/decrypt/bundle_grep.py "$B" ctx 'static getSign' -l 639 -w 60
 python3 -I scripts/decrypt/bundle_grep.py "$B" dep './ns.ts' -w 130 -m 5
 ```
 
-网络协议这一侧（命令目录、区服表、能发请求解响应的客户端）见 [api.md](api.md)，工具在 `scripts/net/`，复用这里的 `ns.mjs`。线上脚本经热更新升级，不换 APK 时用 `scripts/hotupdate/apply.mjs` 拿新主包，见 [hotupdate.md](hotupdate.md)。
+网络协议这一侧（命令目录、区服表、分层实现与命令行）见 [api.md](api.md)：`packages/` 里的 `@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features` 和 `apps/cli`，目录生成器在 `scripts/net/catalog.py`。线上脚本经热更新升级，不换 APK 时用 `scripts/hotupdate/apply.mjs` 拿新主包，见 [hotupdate.md](hotupdate.md)。
 
 ## 踩过的坑
 
 - **key 的字节序**：按小端读，不是 xxtea.com 原版库的大端。
 - **长度字在加密范围内**：整组 n+1 个字一起解，解完再读最后一个字。
 - **`d(e(x))` 不是往返测试**：会抛 `2`。排查时曾经把 `d` 抛的错记到了 `e` 头上，因为两者写在同一个 `try` 里。
-- **WebCrypto 路径会破坏堆**：见上文的表。`ns.mjs` 已处理。
+- **WebCrypto 路径会破坏堆**：见上文的表。`@ltzj/ns` 已处理。
 - **ugrep 的复杂度限制**：用 `bundle_grep.py` 或 Python 代替带上下文的 `grep`。
 - **`rea` CLI**：本机装了 v6.7.0，但 `rea doctor` 显示不健康，Ghidra、Hopper、IDA、Jadx、Kuna、WABT、Rizin 都没有。它的反编译和 wasm 相关命令在配好这些工具之前不可用。本笔记的流程不需要它。

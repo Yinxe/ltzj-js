@@ -1,7 +1,7 @@
 # 接口目录（自动生成）
 
 > 由 `python3 -I scripts/net/catalog.py` 从 `hot-update/0af104ac.decrypted/assets/main/index.43930.js` 生成，请勿手改。
-> 完整字段、默认值和响应字段以 `docs/api.json` 为准；说明见 `docs/api.md`。
+> 完整字段、默认值和响应字段以 `packages/protocol/data/api.json` 为准；说明见 `docs/api.md`。
 
 ## 常量
 

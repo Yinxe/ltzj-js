@@ -12,7 +12,8 @@
  * 4. GET <base>/diff-pkg/<from>-<to>.diff       -> LZ4 frame holding a tar (reused if already on disk)
  * 5. verify md5, decode, extract to <root>/<to>/, check every file against the new manifest
  * 6. decrypt the *.jsc with scripts/decrypt/jsc_all.py into <root>/<to>.decrypted/
- * 7. rebuild docs/api.json + docs/api-catalog.md from the new main bundle (scripts/net/catalog.py)
+ * 7. rebuild packages/protocol/data/api.json (+ command-names.ts, docs/api-catalog.md) from the new
+ *    main bundle (scripts/net/catalog.py); a new ns wasm in the package replaces packages/ns/ns.wasm
  *
  * <base> is cloverEnv.js's cdnBaseUrl/channel/env of the unpacked APK. The local version is the
  * one a previous run recorded in <root>/current.json, else the APK's, so a second run chains on.
@@ -21,7 +22,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
@@ -36,6 +37,9 @@ const WASM_MAGIC = Buffer.from([0, 0x61, 0x73, 0x6d]);
 const TYPE = { 0: 'file', 1: 'link', 2: 'symlink', 3: 'character-device', 4: 'block-device', 5: 'directory', 6: 'fifo', 7: 'contiguous-file', 72: 'pax-header', 55: 'pax-global-header', 27: 'gnu-long-link-path', 28: 'gnu-long-path', 30: 'gnu-long-path' };
 const CODE = /\.(jsc|js|mjs|cjs)$/i;
 const CONFIG_AUTO = /1bac6736-a930-4dfe-b683-82e9235c5094\.[0-9a-f]{5}\.bin$/; // uuid of config/auto never changes, its hash does
+// the ns wasm @ltzj/ns ships; its asset uuid, from the APK's assets/resources/native/07/076d9b02-…
+const NS_WASM = path.join(ROOT, 'packages/ns/ns.wasm');
+const NS_WASM_UUID = '076d9b02-40fb-4e8c-adab-b6458c16c5a2';
 
 function parseArgs(argv) {
   const flags = {};
@@ -57,7 +61,19 @@ const die = (message) => {
   process.exit(1);
 };
 const iso = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 16).replace('T', ' ');
+const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
+/** A wasm in the package is the ns wasm when it is the only one or sits under the ns asset's uuid: replace the copy @ltzj/ns ships. */
+function syncNsWasm(outDir, entries) {
+  const pick = entries.length === 1 ? entries[0] : entries.find((entry) => entry.includes(NS_WASM_UUID));
+  if (!pick) return log(`wasm     several wasm files and none under the ns asset uuid: copy the right one to ${path.relative(ROOT, NS_WASM)} by hand`);
+  const next = sha256(path.join(outDir, pick));
+  const current = existsSync(NS_WASM) ? sha256(NS_WASM) : null;
+  if (next === current) return log(`wasm     ${path.relative(ROOT, NS_WASM)} already carries this file (sha256 ${current})`);
+  copyFileSync(path.join(outDir, pick), NS_WASM);
+  log(`wasm     ${path.relative(ROOT, NS_WASM)} replaced with ${pick}: the update ships a new ns wasm`);
+  log(`         sha256 ${current ?? 'none'} -> ${next}; commit it, and check that loadNs() still passes selfCheck()`);
+}
 function cloverEnv() {
   const env = {};
   for (const m of readFileSync(path.join(APK_ASSETS, 'cloverEnv.js'), 'utf8').matchAll(/(\w+)\s*:\s*("[^"]*"|true|false|-?[\d.]+)/g)) {
@@ -426,11 +442,16 @@ async function main() {
     const code = list.filter((f) => CODE.test(f));
     if (code.length) log(`code ${label.padEnd(8)} ${code.length}: ${code.slice(0, 10).join(', ')}${code.length > 10 ? ' …' : ''}`);
   }
+  const wasms = [];
   for (const entry of stats.names) {
     if (!/\.bin$/i.test(entry) || (only && !only.test(entry))) continue;
-    if (startsWithWasm(path.join(outDir, entry))) log(`wasm     ${entry} is in the package`);
+    if (startsWithWasm(path.join(outDir, entry))) {
+      wasms.push(entry);
+      log(`wasm     ${entry} is in the package`);
+    }
     if (CONFIG_AUTO.test(entry)) log(`config   ${entry} (config/auto) is in the package`);
   }
+  if (wasms.length) syncNsWasm(outDir, wasms);
   const launchers = [...stats.names].filter((f) => /^(realMain\.js(\.next)?|main\.js|application\.[^.]+\.js|cloverEnv\.js)$/.test(f));
   if (launchers.length) log(`launcher ${launchers.join(', ')}`);
 
@@ -461,7 +482,7 @@ async function main() {
       log(`commands +${added.length}${added.length ? `: ${added.join(', ')}` : ''}; -${removed.length}${removed.length ? `: ${removed.join(', ')}` : ''}`);
     }
     if (!flags['no-catalog']) {
-      log('catalog  rebuilding docs/api.json + docs/api-catalog.md from the new bundle');
+      log('catalog  rebuilding packages/protocol/data/api.json, command-names.ts and docs/api-catalog.md from the new bundle');
       const auto = [...stats.names].find((f) => CONFIG_AUTO.test(f));
       const catalog = spawnSync('python3', ['-I', path.join(ROOT, 'scripts/net/catalog.py'), '--bundle', bundle, ...(auto ? ['--auto', path.join(outDir, auto)] : [])], { encoding: 'utf8' });
       if (catalog.status !== 0) die(`catalog.py exited with ${catalog.status}\n${catalog.stdout}${catalog.stderr}`);

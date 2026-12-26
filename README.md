@@ -1,0 +1,105 @@
+# ltzj-js
+
+雷霆战机：集结 的协议工具集，一个 pnpm monorepo。从 APK 里解出游戏脚本、摸清热更新机制，再把网络协议分层封装成库，并用命令行收发请求。
+
+## 结构
+
+```
+packages/
+  ns/         @ltzj/ns         ns wasm 的加载器，包内自带 ns.wasm
+  protocol/   @ltzj/protocol   纯协议层：目录、请求构造、加解密、序号、串行传输、会话、服务器时钟、错误码
+  features/   @ltzj/features   功能层：登录链路、退出、心跳、公告，以及日志
+apps/
+  cli/        @ltzj/cli        命令行 ltzj
+scripts/                       研究工具（不是库）
+  decrypt/                     解密 .jsc、在主包里搜代码
+  net/catalog.py               从主包生成接口目录
+  hotupdate/                   应用线上热更（下载、校验、解包、解密）
+docs/                          笔记：decrypt.md、api.md、hotupdate.md，以及生成的 api-catalog.md
+```
+
+依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象，所以能用桩测试。运行时零依赖。
+
+## 快速开始
+
+需要 Node.js ≥ 22.18（实测 v24.21.0）和 pnpm。
+
+```bash
+pnpm install                 # 只装 typescript 和 @types/node
+pnpm build                   # 构建四个包
+pnpm test                    # 72 个测试，不依赖网络和 wasm
+pnpm typecheck
+
+pnpm cli selftest                                 # 离线：ns 自检、请求布局、加密
+pnpm cli send UpCmdXsdkConfig --verbose            # 线上：不需要账号的请求，stderr 上看 [上行]/[下行]
+pnpm cli notices --text                            # 线上：CDN 上的游戏公告
+```
+
+`pnpm exec ltzj …` 与 `pnpm cli …` 等价。
+
+## 分层
+
+| 层 | 做什么 | 不做什么 |
+|---|---|---|
+| `@ltzj/ns` | 加载 wasm，暴露 `d / e / ge / gs / ga / fp / n`，接口同游戏里的 `ns.ts`；`loadNs()` 无参可用 | — |
+| `@ltzj/protocol` | 把一条请求构造对、加密、发出去、解密回来；两条连接各自的 `cmdSequence` 规则；串行队列；`uid/sid` 会话；服务器时间偏移；错误码名称；`request / response / error` 事件 | 不知道任何命令的含义：哪条命令是握手、心跳由谁发，都在功能层 |
+| `@ltzj/features` | 登录链路（`appLogin → login → lateLogin → index → 心跳`）、退出、心跳、公告；日志 | 不模拟原生反作弊，不做规避检测 |
+| `@ltzj/cli` | 命令行，见 [docs/api.md](docs/api.md) | — |
+
+```ts
+import { consoleSink, createLogger, Features } from '@ltzj/features';
+import { loadNs } from '@ltzj/ns';
+import { ProtocolClient } from '@ltzj/protocol';
+
+const log = createLogger({ sinks: [{ sink: consoleSink(), level: 'info' }] });
+const ns = await loadNs();                      // 包内自带的 ns.wasm
+const protocol = new ProtocolClient({ ns, zone: 3 });
+const game = new Features({ protocol, ns, log });
+
+await game.auth.maintainInfo();                 // 登录连接，cmdSequence 0
+const { openId } = await game.auth.appLogin(loginResult);   // loginResult 来自 UG SDK
+const session = await game.login({ openId });   // UpCmdLogin → uid/sid，随后自动起心跳
+const index = await game.player.index();
+const notices = await game.fetchNotices();      // CDN 公告，不需要登录
+game.logout();
+```
+
+## 日志
+
+功能层自带一个零依赖的 logger，pino、winston 之类通过 `Sink` 接入即可。
+
+| 级别 | 记录什么 |
+|---|---|
+| `error` | 请求失败（带错误码名）、心跳超时、传输错误 |
+| `warn` | 服务器开启 `D007` 采集、心跳被拒或漏响应、登录达到上限 |
+| `info` | 登录各步骤、心跳启停、公告条数 |
+| `debug` | 每条请求与响应：`[上行] UpCmdLogin(3) front seq 0 …`、`[下行] DownCmdLogin(1003) ok 18 ms`，附脱敏后的明文 |
+| `trace` | 在 `debug` 之上加密文头 |
+
+- 脱敏：`sid`、`openId`、`token`、`secret`、`key`、`wxOpenID`、`password` 在进任何 sink 之前打码（保留首尾各 2 个字符），键名可配置。
+- sink：`consoleSink`（文本或 JSON 行，默认 stderr）、`fileSink`（JSON 行，超限滚动到 `.1`）、`memorySink`（环形缓冲）。每个 sink 可以有自己的级别；某个 sink 抛错只提示一次，不影响主流程。
+- 命令行：`--log-level trace…silent`、`--verbose`、`--log FILE`、`--no-redact`、`--quiet`。
+
+## 研究工具
+
+```bash
+unzip -q "apks/雷霆战机：集结_1.30.5.apk" -d apk-extract/
+python3 -I scripts/decrypt/jsc_all.py apk-extract --out apk-decrypt     # 解密 .jsc，产出 apk-decrypt/wasm/ns.wasm
+node scripts/hotupdate/apply.mjs --check                                 # 本地版本对比线上
+node scripts/hotupdate/apply.mjs                                         # 应用热更并重建接口目录
+python3 -I scripts/net/catalog.py                                         # 只重建目录：packages/protocol/data/api.json 等
+```
+
+细节分别在 [docs/decrypt.md](docs/decrypt.md)、[docs/hotupdate.md](docs/hotupdate.md)、[docs/api.md](docs/api.md)。
+
+## 约定
+
+- Python 脚本一律用 `python3 -I` 运行，不要在 `apk-extract/`、`apk-decrypt/`、`hot-update/` 里执行解释器：那些目录装的是解包出来的不可信数据，路径当参数传。
+- 测试直接跑 `.ts` 源码（靠 Node 的类型擦除，所以源码里不用 `enum`、参数属性这类不可擦除的语法）；包与包之间经 `exports` → `dist/` 互相引用，先 `pnpm build` 再 `pnpm test`。
+- 不提交：`apks/`、`apk-extract/`、`hot-update/`、`.ltzj-session.json`（会话凭据）、`*.log`、`dist/`、`node_modules/`。`packages/ns/ns.wasm` 是跟踪的。
+
+## 已知边界
+
+- 登录之后的链路（`appLogin → login → index → 心跳`）只有离线测试，没有拿真实账号在线上验证过，因为需要一个有效的 `openId`。
+- 没做：重连/重发、`UpCmdMultiRequest`、WebSocket 通道、扫码登录（在原生 UG SDK 里，待逆向）。
+- 本库复刻的是客户端的协议行为：字段顺序、版本号、序号、串行发送、心跳节奏。不做用来规避服务器检测的功能，不伪造原生反作弊数据。

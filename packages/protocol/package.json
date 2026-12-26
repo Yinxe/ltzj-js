@@ -1,0 +1,29 @@
+{
+  "name": "@ltzj/protocol",
+  "version": "0.1.0",
+  "description": "Wire protocol of 雷霆战机：集结 without any game feature: command catalog, request layout, ns encryption, sequencing, serial transport, session, server clock, error codes",
+  "type": "module",
+  "license": "ISC",
+  "files": [
+    "dist",
+    "data"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

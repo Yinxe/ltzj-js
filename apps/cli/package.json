@@ -1,0 +1,28 @@
+{
+  "name": "@ltzj/cli",
+  "version": "0.1.0",
+  "description": "Command line for the 雷霆战机：集结 protocol toolkit: send requests, log in, heartbeat, read the announcements",
+  "type": "module",
+  "private": true,
+  "license": "ISC",
+  "bin": {
+    "ltzj": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@ltzj/features": "workspace:*",
+    "@ltzj/ns": "workspace:*",
+    "@ltzj/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

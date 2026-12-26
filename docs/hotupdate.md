@@ -65,7 +65,7 @@
 | 按逻辑路径（去掉文件名里的 hash） | 1196 变更、5401 新增、2309 移除；变更的 999 个在 `assets/resources/`（配置表和公共资源） |
 | 脚本 | bundle 脚本 155 → 202 个：122 个内容变了（文件名跟着换 hash）、33 个没变、47 个新 bundle，没有下线；`main.js`、`realMain.js`、`application.js` 各改一行 |
 | 配置 | `config/auto` 在包里，配置表 447 → 455 张；`cfg_zone_data` 只有两台开发机的内网 IP 变了 |
-| wasm | `ns` 的 wasm **不在包里**，没变；现有 `ns.mjs` 胶水继续可用 |
+| wasm | `ns` 的 wasm **不在包里**，没变；`packages/ns/ns.wasm` 继续可用 |
 | `.jsc` 加密 | 169 个全部用 1.30.5 的 XXTEA key 解开（key 在 `libcocos.so` 里，原生库不随热更改） |
 | 协议 | 上行命令 482 → 500，新增 18 条、删除 0 条、8 条既有命令字段有变、错误码 35 → 68 个，详见 [api-catalog.md](api-catalog.md) |
 
@@ -73,13 +73,13 @@
 
 `head.cmdVersion` 取的是 `Common.buildVersion`，这是 JS 里的常量：APK 里的脚本是 13005，热更到 `0af104ac` 后是 13301。服务器认为版本过低时回 `state 29`，客户端 `MaintainMgr.handleNetError` 把它映射成「客户端版本过低，请升级版本后体验游戏~」，断线并倒计时重启，重启后重新走热更检查。
 
-所以线上的接口报版本过低，不是 APK 需要重装，而是本地脚本落后了。对这个仓库里的客户端来说，热更只需要重建 `docs/api.json`：`buildVersion`、命令表、字段和配置表都从新主包重新生成，`client.mjs` 发请求时自动带上 13301。
+所以线上的接口报版本过低，不是 APK 需要重装，而是本地脚本落后了。对这个仓库来说，热更只需要重建接口目录：`packages/protocol/data/api.json`（连同 `command-names.ts` 和 `docs/api-catalog.md`）里的 `buildVersion`、命令表、字段和配置表都从新主包重新生成，`pnpm build` 之后命令行发请求时自动带上 13301。
 
 实测补充：不需要登录的请求（`UpCmdXsdkConfig`、`UpCmdMaintainInfo`、无会话的 `UpCmdIndex`）服务器**不**做版本校验，13005 和 13301 的响应一样（前两者成功，后者「会话参数错误」）。错误 29 只在带会话的请求上出现，我没有账号，没有亲手复现。
 
 ## 工具
 
-`scripts/hotupdate/`，只读 CDN，不碰游戏服务器。Node ≥ 18，无第三方依赖（LZ4 frame 解码和 xxh32 在 `lz4.mjs` 里自己实现，本机没有 lz4 库）。
+`scripts/hotupdate/`，只读 CDN，不碰游戏服务器。Node ≥ 18，无第三方依赖（LZ4 frame 解码和 xxh32 在 `lz4.mjs` 里自己实现，本机没有 lz4 库）。包里若带着新的 ns wasm，会被写进 `packages/ns/ns.wasm`（`@ltzj/ns` 包内自带的那一份，跟踪在 git 里），并打印新旧 sha256。
 
 ```bash
 node scripts/hotupdate/apply.mjs --check    # 只看本地/线上版本和包大小，不下载
@@ -101,7 +101,7 @@ node scripts/hotupdate/apply.mjs --from <hash> --to <hash> --base <url>       # 
 | `<新hash>.decrypted/` | `scripts/decrypt/jsc_all.py` 解出的 `.js`，主包在 `assets/main/index.*.js` |
 | `current.json` | 当前应用的 hash、主包路径、`buildVersion`、`clientVersion` |
 
-`scripts/net/catalog.py` 不带参数时会顺着 `current.json` 用热更后的主包和 `config/auto`；要 APK 版本的目录就显式传 `--bundle`/`--auto`。
+`scripts/net/catalog.py` 不带参数时会顺着 `current.json` 用热更后的主包和 `config/auto`；要 APK 版本的目录就显式传 `--bundle`/`--auto`。产物是 `packages/protocol/data/api.json`、`packages/protocol/src/generated/command-names.ts` 和 `docs/api-catalog.md`，改完要 `pnpm build`。
 
 ## 版本再升级后的 checklist
 
@@ -110,8 +110,8 @@ node scripts/hotupdate/apply.mjs --from <hash> --to <hash> --base <url>       # 
 | 0 | `node scripts/hotupdate/apply.mjs --check` | 显示 `up to date` 就结束 |
 | 1 | 若提示 `forceUpgrade`：APK 版本早于它 | 游戏会要求装新 APK，热更不可用，需要重新解包新 APK |
 | 2 | `node scripts/hotupdate/apply.mjs` | `extracted files match the manifest` 且没有 `MISMATCH`；`done: ok=N failed=0` |
-| 3 | 看 `wasm … is in the package` | 出现了就说明 `ns` 换了，按 [decrypt.md](decrypt.md) 过一遍 `ns.mjs` 自检 |
-| 4 | `node scripts/net/client.mjs selftest`，再发一条 `UpCmdXsdkConfig` | 全部 ok，响应可解密 |
+| 3 | 看 `wasm … is in the package` / `replaced` | 说明 `ns` 换了，脚本已把它写进 `packages/ns/ns.wasm`（跟踪文件，记得提交）；`pnpm cli selftest` 全部 ok |
+| 4 | `pnpm build && pnpm test`，再发一条 `UpCmdXsdkConfig` | 全部 ok，响应可解密 |
 | 5 | `diff-ver/<旧>-<新>.json` 返回 404 | CDN 只有它构建过的 起→止 对；用 `--manifest apk-extract/assets/manifest.json` 从 APK 版本出发再试 |
 
 ## 踩过的坑

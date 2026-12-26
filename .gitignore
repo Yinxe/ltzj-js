@@ -1,7 +1,8 @@
 apk-extract/
 apks/
 
-# 解密产物只跟踪核心主包 main/index.*.js，其余（空壳 bundle、internal、wasm 副本）忽略
+# 解密产物只跟踪核心主包 main/index.*.js，其余（空壳 bundle、internal、wasm 副本）忽略；
+# 运行时用的 wasm 是 packages/ns/ns.wasm 这一份（已跟踪）
 apk-decrypt/**
 !apk-decrypt/assets
 !apk-decrypt/assets/assets
@@ -9,6 +10,17 @@ apk-decrypt/**
 !apk-decrypt/assets/assets/main/index.*.js
 
 __pycache__/
+
+# Node / TypeScript 构建产物
+node_modules/
+dist/
+*.tsbuildinfo
+
+# CLI --log 落盘的日志
+*.log
+
+# ZCode 会话数据（计划文件、代理输出）
+.zcode/
 
 # 客户端会话（uid/sid），不要提交
 .ltzj-session.json
