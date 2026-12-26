@@ -6,7 +6,7 @@ import {
   decryptText, describeFailure, parseProperties, parseResponse,
   type Fetch, type GameResponse, type NsCodec, type ProtocolClient, type RequestInput,
 } from '@ltzj/protocol';
-import { Auth, type LoginResult, type LoginParams, type XsdkLoginResult } from './auth.ts';
+import { Auth, type CredentialProvider, type LoginResult, type LoginParams, type XsdkLoginResult } from './auth.ts';
 import { Heartbeat, type HeartbeatEvents, type HeartbeatOptions, type NsRuntime } from './heartbeat.ts';
 import { createLogger, logTraffic, noopLogger } from './log/index.ts';
 import type { Logger } from './log/types.ts';
@@ -38,6 +38,11 @@ export interface LoginOutcome {
   /** `DownCmdLateLogin`: what the WebSocket channel logs in with. */
   secret?: string;
   index?: GameResponse;
+}
+
+export interface CredentialLoginOutcome extends LoginOutcome {
+  /** What the provider came up with. */
+  loginResult: XsdkLoginResult;
 }
 
 /** Options of `loginWithXsdk()`: which pipeline steps after the handshake to run. */
@@ -100,6 +105,16 @@ export class Features {
     const index = options.index === false ? undefined : await this.player.index();
     if (options.heartbeat ?? this.autoHeartbeat) this.heartbeat.start();
     return { openId, login, secret, index };
+  }
+
+  /**
+   * `loginWithXsdk` with a `loginResult` a `CredentialProvider` obtains — `@ltzj/wechat-qr` for the
+   * QR code login, `StaticLoginResult` for one already at hand.
+   */
+  async loginWith(provider: CredentialProvider, options: LoginWithXsdkOptions = {}): Promise<CredentialLoginOutcome> {
+    const loginResult = await provider.obtainLoginResult();
+    const outcome = await this.loginWithXsdk(loginResult, options);
+    return { ...outcome, loginResult };
   }
 
   /** `UpCmdLogin` with an `openId`, then the heartbeat. A new process is a new front connection: log in again. */

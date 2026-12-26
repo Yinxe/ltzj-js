@@ -15,7 +15,7 @@
 
 ## 环境
 
-`unzip`、`python3`（只用标准库）、Node.js ≥ 22.18（实测 v24.21.0）。调用 wasm 的 `@ltzj/ns` 运行时零依赖；构建仓库里的包要先 `pnpm install`，装的是 `typescript` 和 `@types/node`。
+`unzip`、`python3`（只用标准库）、Node.js ≥ 22.18（实测 v24.21.0）。`@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features` 运行时零依赖，`@ltzj/wechat-qr` 带三个纯 JS 依赖；`pnpm install` 装这些和 `typescript`、`@types/node`。看 dex 另外需要 jadx 和 Java（见第 4 步）。
 
 Python 脚本一律用 `python3 -I` 运行，且不要在 `apk-extract/` 里执行解释器：解包内容是不可信数据。
 
@@ -85,15 +85,33 @@ const cipher = ns.e(new TextEncoder().encode(JSON.stringify(data))); // Uint8Arr
 
 第 2 步仍然会把 wasm 复制到 `apk-decrypt/wasm/ns.wasm`，那是换新 APK 时的来源：把它复制到 `packages/ns/ns.wasm`，`@ltzj/ns` 就用上了新版本。
 
+### 4. 原生代码（dex）
+
+游戏逻辑在 `.jsc` 里；登录 SDK（UG）、微信 OpenSDK、反作弊的 Java 桥在 dex 里。用 jadx 反编译成 Java：
+
+```bash
+R=$PWD
+JAR=/home/yinxin/tools/jadx/lib/jadx-1.5.7-all.jar     # 仓库外；从 GitHub Releases 下载，经 gh-proxy.com 镜像
+java -cp "$JAR" jadx.cli.JadxCLI -d "$R/apk-jadx/classes2" --no-res -j 4 --show-bad-code "$R/apk-extract/classes2.dex"
+```
+
+- `jadx-*-all.jar` 的默认入口是图形界面，命令行必须显式写 `jadx.cli.JadxCLI`，否则无头环境下抛 `HeadlessException`。
+- 在仓库外运行，路径当参数传，不要 `cd` 进 `apk-extract/`。输出 `apk-jadx/` 已忽略，一个 dex 约 31 MB、两千多个 `.java`，一两分钟。
+- UG SDK 在 `classes2.dex`（`com/game/sdk`、`com/cocos/game`），微信 OpenSDK 在 `classes4.dex`（`com/tencent/mm/opensdk`）。先用 Python 在 dex 里搜字符串定位，再只反编译需要的那一个。
+- 清单里的 meta-data：`apkanalyzer manifest print <APK> | grep -A1 meta-data`（`apkanalyzer` 在 Android SDK 的 `cmdline-tools/latest/bin/`）。
+
+扫码登录就是从这里读出来的，流程记在 [api.md](api.md) 的「扫码登录」。
+
 ## 目录与 git 跟踪
 
 | 路径 | 作用 | git |
 |---|---|---|
 | `apks/`、`apk-extract/` | 原始 APK、解包结果 | 忽略 |
+| `apk-jadx/` | jadx 反编译出的 Java 源码 | 忽略，由第 4 步重新产出 |
 | `apk-decrypt/assets/assets/main/index.*.js` | 核心游戏 JS | **跟踪** |
 | `apk-decrypt/` 其余 | 空壳 bundle、`internal`、`wasm/ns.wasm` | 忽略，由第 2 步重新产出 |
 | `packages/ns/ns.wasm` | `@ltzj/ns` 包内自带的 wasm，运行时用的就是它 | **跟踪** |
-| `packages/`、`apps/cli/` | `@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features` 与命令行 | 跟踪（`dist/`、`node_modules/` 忽略） |
+| `packages/`、`apps/cli/` | `@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features`、`@ltzj/wechat-qr` 与命令行 | 跟踪（`dist/`、`node_modules/` 忽略） |
 | `scripts/decrypt/`、`scripts/net/`、`scripts/hotupdate/` | Python 与热更工具 | 跟踪 |
 | `docs/` | 笔记 | 跟踪 |
 
@@ -204,7 +222,7 @@ python3 -I scripts/decrypt/bundle_grep.py "$B" ctx 'static getSign' -l 639 -w 60
 python3 -I scripts/decrypt/bundle_grep.py "$B" dep './ns.ts' -w 130 -m 5
 ```
 
-网络协议这一侧（命令目录、区服表、分层实现与命令行）见 [api.md](api.md)：`packages/` 里的 `@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features` 和 `apps/cli`，目录生成器在 `scripts/net/catalog.py`。线上脚本经热更新升级，不换 APK 时用 `scripts/hotupdate/apply.mjs` 拿新主包，见 [hotupdate.md](hotupdate.md)。
+网络协议这一侧（命令目录、区服表、分层实现、扫码登录与命令行）见 [api.md](api.md)：`packages/` 里的 `@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features`、`@ltzj/wechat-qr` 和 `apps/cli`，目录生成器在 `scripts/net/catalog.py`。线上脚本经热更新升级，不换 APK 时用 `scripts/hotupdate/apply.mjs` 拿新主包，见 [hotupdate.md](hotupdate.md)。
 
 ## 踩过的坑
 

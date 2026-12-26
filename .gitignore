@@ -1,6 +1,9 @@
 apk-extract/
 apks/
 
+# jadx 反编译出的 Java 源码（研究用），由 jadx 重新产出
+apk-jadx/
+
 # 解密产物只跟踪核心主包 main/index.*.js，其余（空壳 bundle、internal、wasm 副本）忽略；
 # 运行时用的 wasm 是 packages/ns/ns.wasm 这一份（已跟踪）
 apk-decrypt/**
@@ -22,8 +25,12 @@ dist/
 # ZCode 会话数据（计划文件、代理输出）
 .zcode/
 
-# 客户端会话（uid/sid），不要提交
+# 客户端会话（uid/sid）与 UG SDK 的设备 id，不要提交
 .ltzj-session.json
+.ltzj-device-id
+
+# `ltzj qr-login` 画不出二维码时落盘的图片
+ltzj-qrcode.jpg
 
 # 热更新下载/解包/解密产物，由 scripts/hotupdate/apply.mjs 重新产出
 hot-update/

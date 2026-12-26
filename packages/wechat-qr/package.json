@@ -1,0 +1,35 @@
+{
+  "name": "@ltzj/wechat-qr",
+  "version": "0.1.0",
+  "description": "WeChat QR-code login for 雷霆战机：集结 as a CredentialProvider for @ltzj/features: the UG SDK's wxLoginTicket/wxLogin calls, the WeChat OpenSDK's QR OAuth, and the QR code for a terminal",
+  "type": "module",
+  "license": "ISC",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@ltzj/features": "workspace:*",
+    "jpeg-js": "^0.4.4",
+    "jsqr": "^1.4.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/qrcode": "^1.5.6",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

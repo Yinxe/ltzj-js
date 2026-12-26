@@ -8,6 +8,7 @@ import {
 } from '@ltzj/features';
 import { loadNs, type Ns } from '@ltzj/ns';
 import { ProtocolClient, Session } from '@ltzj/protocol';
+import { DEVICE_ID_FILE } from '@ltzj/wechat-qr';
 import { has, numberFlag, text, type Args } from './args.ts';
 
 /** In the working directory; git-ignored in this repository. It holds `uid`, `sid` and `openId`. */
@@ -22,6 +23,8 @@ export interface Context {
   features: Features;
   session: Session;
   sessionFile: string | undefined;
+  /** Next to the session file: the UG SDK's `ug_device_id`, made on first use. Nothing is kept with `--no-state`. */
+  deviceIdFile: string | undefined;
   /** One line on stderr; silent with `--quiet`. */
   note(message: string): void;
   /** Masks a credential for the status lines; as is with `--no-redact`. */
@@ -70,6 +73,7 @@ export async function buildContext(args: Args): Promise<Context> {
     features,
     session,
     sessionFile,
+    deviceIdFile: sessionFile === undefined ? undefined : path.join(path.dirname(sessionFile), DEVICE_ID_FILE),
     note: (message) => {
       if (level !== 'silent') process.stderr.write(`# ${message}\n`);
     },

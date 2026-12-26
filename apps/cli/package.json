@@ -16,7 +16,8 @@
   "dependencies": {
     "@ltzj/features": "workspace:*",
     "@ltzj/ns": "workspace:*",
-    "@ltzj/protocol": "workspace:*"
+    "@ltzj/protocol": "workspace:*",
+    "@ltzj/wechat-qr": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

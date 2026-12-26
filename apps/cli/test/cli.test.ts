@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findCommand, loadCatalogSync } from '@ltzj/protocol';
 import { has, numberFlag, parseArgs, parsePairs, parseValue, text } from '../src/args.ts';
-import { LOGIN_CHANNEL_COMMANDS, noticeText, routeChannel } from '../src/commands.ts';
+import { DEFAULT_QR_FILE, LOGIN_CHANNEL_COMMANDS, noticeText, planQrDisplay, routeChannel } from '../src/commands.ts';
 import { main } from '../src/index.ts';
 
 const catalog = loadCatalogSync();
@@ -56,6 +56,24 @@ test('noticeText keeps short content and cuts long content', () => {
   assert.equal(noticeText({ title: 't', content: 'x'.repeat(250), channel: -1, device: -1, type: 1, tab: 0, version: 1 }, 10), 'xxxxxxxxxx…(+240)');
 });
 
+test('planQrDisplay: drawn in a terminal, otherwise an image file; --qr-out saves it either way', () => {
+  const code = { uuid: 'u', appName: 'a', image: new Uint8Array(), dataUrl: 'data:image/jpeg;base64,', url: 'https://x', terminal: '█▀' };
+  // a terminal: the code and a hint, nothing written
+  assert.deepEqual(planQrDisplay(code, { tty: true, draw: true }), {
+    file: undefined, qr: '█▀', notes: ['scan it with WeChat (微信 → 扫一扫)'],
+  });
+  assert.deepEqual(planQrDisplay(code, { tty: true, draw: true, file: 'qr.jpg' }), {
+    file: 'qr.jpg', qr: '█▀', notes: ['scan it with WeChat (微信 → 扫一扫); image saved to qr.jpg'],
+  });
+  // no terminal to draw in, --no-qr, or an image that could not be read: a file to open, and why
+  const hint = `open ${DEFAULT_QR_FILE} and scan it with WeChat`;
+  assert.deepEqual(planQrDisplay(code, { tty: false, draw: true }), { file: DEFAULT_QR_FILE, notes: [`the QR code is not drawn (no terminal to draw it in): ${hint}`] });
+  assert.deepEqual(planQrDisplay(code, { tty: true, draw: false }), { file: DEFAULT_QR_FILE, notes: [`the QR code is not drawn (--no-qr): ${hint}`] });
+  const unreadable = { ...code, terminal: undefined, url: undefined, error: 'not a JPEG (image/png)' };
+  assert.deepEqual(planQrDisplay(unreadable, { tty: true, draw: true }), { file: DEFAULT_QR_FILE, notes: [`the QR code is not drawn (not a JPEG (image/png)): ${hint}`] });
+  assert.equal(DEFAULT_QR_FILE, 'ltzj-qrcode.jpg');
+});
+
 test('main: --help prints the usage, no command at all is an error, an unknown command rejects', async () => {
   const lines: string[] = [];
   const write = process.stdout.write.bind(process.stdout);
@@ -69,5 +87,6 @@ test('main: --help prints the usage, no command at all is an error, an unknown c
   }
   assert.equal(lines.length, 3);
   assert.match(lines.join(''), /ltzj <command>/);
+  assert.match(lines.join(''), /qr-login \[--wait S\] \[--qr-out FILE\] \[--no-qr\]/);
   await assert.rejects(main(['nope']), /unknown command "nope"; run "ltzj --help"/);
 });

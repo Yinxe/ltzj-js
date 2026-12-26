@@ -5,7 +5,7 @@ export type {
   AppLoginOptions, CredentialProvider, LoginParams, LoginResult, XsdkChannel, XsdkLoginResult,
 } from './auth.ts';
 export { Features } from './client.ts';
-export type { FeaturesEvents, FeaturesOptions, LoginOutcome, LoginWithXsdkOptions } from './client.ts';
+export type { CredentialLoginOutcome, FeaturesEvents, FeaturesOptions, LoginOutcome, LoginWithXsdkOptions } from './client.ts';
 export {
   defaultTimers, HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS, Heartbeat, SomeDataRing,
 } from './heartbeat.ts';

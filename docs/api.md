@@ -12,7 +12,7 @@
 | 请求加密 | `JSON → ns.e()`；请求类继承 `PveGameRequestDataBase` 时用 `ns.ge()`（只有 `UpCmdPveGameEnd`、`UpCmdPveGameCheck`） |
 | 响应解密 | `ns.d(responseBytes) → UTF-8 → JSON.parse` |
 | 区服表 | `cfg_zone_data`，在 `config/auto` 合并配置里；共 31 个区服，`ZONE_RELEASE = 3` |
-| 线上验证 | 2026-12-26 用 `UpCmdXsdkConfig`、`UpCmdMaintainInfo` 走通完整往返：HTTP 200，`ns.d` 解出 `success: true`。这两条不带账号的请求服务器不做版本校验，13005 和 13301 结果相同。无会话发 `UpCmdIndex` 回 `state 50 会话参数错误` |
+| 线上验证 | 2026-12-26 用 `UpCmdXsdkConfig`、`UpCmdMaintainInfo` 走通完整往返：HTTP 200，`ns.d` 解出 `success: true`。这两条不带账号的请求服务器不做版本校验，13005 和 13301 结果相同。无会话发 `UpCmdIndex` 回 `state 50 会话参数错误`。扫码登录整条链路也已走通（见「扫码登录」） |
 
 ## 请求
 
@@ -84,9 +84,31 @@
 | 退出登录 | **没有协议**。设置界面的退出按钮调 SDK 的 `logout()` 再重启游戏，`UpCmdPlayerLogout` 客户端从不发送。库里的 `logout()` 停心跳、清会话 |
 | 心跳 | `UpCmdHeartbeat`，10 秒一次，30 秒内 3 次没有响应判定超时。字段 `maxSysNoticeId, maxGiftMsgId, maxSysMsgId, lastBulletinId`（已收到的最大消息 id）、`pt = 0`、`someData`（`M.ts` 环形缓冲区里最近 5 个 `ns.n()` 返回值，后跟 `debug`、`skipAD` 两个标志）、`data1`（原生采集队列，未开采集时是空数组）、三个星系战开关（默认 `false`）。响应增量下发 `giftMsgs / sysMsgs / sysBulletin` |
 | 公告 | **不走协议**。`NoticeData` 从 CDN 拉 `https://wxmini-cdn.jj5agame.com/clover/notice/cfg_news_news.json`，按 `channel`（-1 全部 / 0 微信 / 1 App / 2 抖音 / 3 支付宝）、`device`（-1 全部 / 0 非 iOS / 1 iOS）和起止时间过滤，时间是服务器时区（UTC+8）。不需要登录 |
-| 扫码登录 | 不在游戏协议里，在原生 UG SDK 里：`com.game.sdk.ui.activities.fragments.WXQRCodeFragment`，微信 OAuth 扫码（从字符串推断，未反编译确认），只对模拟器开放，输出同样是 `loginResult`。逆向 SDK 的流程之前做不出来，功能层留了 `CredentialProvider` 接口给后续的扫码包 |
+| 扫码登录 | 不在游戏协议里，在原生 UG SDK 里，输出同样是 `loginResult`。已实现为 `@ltzj/wechat-qr`，流程见下一节 |
 
 其他登录变体都在 `UILogin.ts`：`UpCmdOwnLogin { account }`、`UpCmdWxMiniLogin { code }`、`UpCmdZfbMiniLogin`、`UpCmdDyMiniLogin`、`UpCmdDyMgAppLogin { code }`，响应都含 `openId`。`UpCmdOwnLogin` 在正式服是否放行没有验证。
+
+### 扫码登录（`@ltzj/wechat-qr`）
+
+在原生 UG SDK 里，jadx 反编译 `classes2.dex` / `classes4.dex` 得出：`PhoneLoginFragment` 的二维码按钮 → `WXLoginPlugin.requireQRCode` → `LoginActivity.onWxQRCodeAuthFinish` → `WXLoginPlugin.onQRCodeLogin` → `UserApi.wxLogin`。输出就是普通的 `loginResult`（`accountType` 为 4），之后走上面流水线的第 3 步。
+
+| 步骤 | 请求 | 说明 |
+|---|---|---|
+| 1 | `POST <UG>/user/wxLoginTicket` | 回 `data.ticket`，86 字符 |
+| 2 | `GET https://open.weixin.qq.com/connect/sdk/qrconnect?appid=&noncestr=&timestamp=&scope=snsapi_userinfo&signature=` | 微信 OpenSDK 的 `OpenSdkGetQRCodeTask`。`signature = sha1("appid=…&noncestr=…&sdk_ticket=…&timestamp=…")`，`noncestr` 是 8 位随机串，`timestamp` 是秒。回 `{ errcode, uuid, appname, qrcode: { qrcodebase64 } }`；二维码编码的是 `https://open.weixin.qq.com/connect/confirm?uuid=…` |
+| 3 | `GET https://long.open.weixin.qq.com/connect/l/qrconnect?f=json&uuid=…[&last=N]` | `OpenSdkNoopingTask` 的长轮询，服务器约 15 秒返回一次：`wx_errcode` 408 继续等、404 已扫码、405 已确认并带 `wx_code`、402 过期、403 取消、500 失败。`last` 是上一次的 `wx_errcode`，第一次不带 |
+| 4 | `POST <UG>/user/wxLogin` | 表单 `deviceID`、`code`（就是 `wx_code`）、`channelID`，回 `loginResult` 的各个字段 |
+
+- `<UG>`、`appID`、`appKey` 就是 `UpCmdXsdkConfig` 的 `url`、`id`、`key`，`UGSDKForCocos.doInitAndLogin` 原样交给 SDK。UG 的接口是 UTF-8 表单 POST，`ApiRequest.execute` 补上 `appID`、`timestamp`（秒）和 `sign`。`SignUtils.sign`：参数按 key 排序拼成 `k=v&`（空值和 `sign` 本身不算），接上 `secretKey=<appKey>`，取 MD5 转大写。回 `{ code, msg, data }`，`code` 为 0 才成功，2 是 token 失效。
+- 微信 AppID `wx6673370e24cf0f9f` 不在 APK 里：SDK 初始化时 `/user/device/init` 下发的配置带 `wxAppID` 和 `wxLoginState`。包里把它作为默认值，`appId` 选项可以覆盖。
+- `deviceID` 是 SDK 的 `ug_device_id`：拿不到 IMEI 的设备（Android 10 起）上就是一个随机 UUID 去掉连字符，首次生成后存起来。命令行把它存在会话文件旁边的 `.ltzj-device-id`。
+- `channelID` 来自清单的 `XSDK_CHANNEL_ID`，这个包的清单里没有，所以是 0。
+- **更正**：早先写“只对模拟器开放”是错的。那句 `curr device is not simulator. no qrcode support.` 在 `PayFragment` 里，说的是扫码支付；登录面板的二维码按钮只看配置里的 `wxLoginState`。
+- 字段叫 `qrcodebase64`，解出来是 **JPEG**（470×470 灰度，版本 6），不是 PNG。
+
+2026-12-26 实测：第 1、2 步和一次长轮询先走通（`code=0`、`errcode=0`、15 秒后回 408）；随后真人扫码一次，整条链路走通：`/user/wxLogin` 回 `loginResult`，`UpCmdAppLogin → UpCmdLogin → UpCmdLateLogin → UpCmdIndex` 成功，会话落盘（`DownCmdLogin` 回的 `serverId` 是 `wxmini`，`flowType` 是 2）。不扫码时约 5 分钟后回 402，`ltzj qr-login` 以退出码 1 结束。线上心跳仍未验证（那次登录没带 `--seconds`）。
+
+一个观察：扫码后微信发来的登录通知写的是「网站登录操作」，「登录网址」一栏是 APP。扫码打开的确认页是微信里的 H5 页 `connect/confirm`，推断微信按这个页面把它归为网站登录、按 AppID 的类型填了 APP；这与本库的实现无关，发出的请求和官方 SDK 的 `requireQRCode` 完全相同。这是推断，没有找到微信官方对这条文案的说明。
 
 ## 风控相关（本库没有模拟的部分）
 
@@ -101,13 +123,14 @@
 
 ## 分层实现
 
-依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象。
+依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，命令行通过 `Features.loginWith(provider)` 用它；它是唯一带第三方依赖的包（`jpeg-js` 解 JPEG、`jsqr` 读出二维码内容、`qrcode` 为终端重新编码，都是纯 JS）。
 
 | 包 | 职责 |
 |---|---|
 | `@ltzj/ns` | wasm 加载器，包内自带 `ns.wasm`；`loadNs()` 无参可用，查找顺序：显式路径 → `$LTZJ_NS_WASM` → 包内副本 |
 | `@ltzj/protocol` | 纯协议：目录、请求构造、加解密、两条连接的序号、串行传输、会话、服务器时钟、错误码；只暴露 `request / response / error` 事件 |
 | `@ltzj/features` | 功能层：登录链路、退出、心跳、公告、拉取角色数据；日志（可插拔 logger、`[上行]`/`[下行]` 流量记录、脱敏、文件 sink） |
+| `@ltzj/wechat-qr` | 扫码登录：UG 的 `wxLoginTicket` / `wxLogin`、微信 OpenSDK 的扫码 OAuth、终端里的二维码。`qrcode` 事件带上原始图片（Web 端直接渲染 `dataUrl`）和终端文本 |
 
 ```ts
 import { createLogger, consoleSink, Features, fileSink } from '@ltzj/features';
@@ -127,11 +150,25 @@ const notices = await game.fetchNotices();       // CDN 公告，不需要登录
 game.logout();
 ```
 
+扫码登录只需要多一个 `CredentialProvider`：
+
+```ts
+import { WeChatQrLogin } from '@ltzj/wechat-qr';
+
+const config = await game.auth.xsdkConfig();     // { url, id, key }：UG SDK 的服务器、appID、appKey
+const qr = new WeChatQrLogin({ ug: { baseUrl: config.url, appId: config.id, appKey: config.key }, log });
+qr.on('qrcode', (code) => {                      // 终端打印 code.terminal；Web 端把 code.dataUrl 交给 <img>
+  process.stderr.write(`${code.terminal}\n`);
+});
+qr.on('scanned', () => console.error('已扫码，请在手机上确认'));
+const { openId, uid } = await game.loginWith(qr); // 等扫码确认 → loginResult → appLogin → login → lateLogin → index → 心跳
+```
+
 日志的级别：`error` 请求失败、心跳超时、传输错误；`warn` 服务器开启 `D007`、心跳被拒或漏响应；`info` 登录各步骤、心跳启停、公告条数；`debug` 每条请求与响应（脱敏后的明文）；`trace` 再加密文头。`sid`、`openId`、`token`、`secret`、`key`、`wxOpenID`、`password` 在进任何 sink 之前打码。外部日志库通过 `Sink` 接入。
 
 ## 命令行
 
-`apps/cli`（`@ltzj/cli`），Node ≥ 22.18（实测 v24.21.0）。运行时零依赖，构建只需要 `typescript` 和 `@types/node`：
+`apps/cli`（`@ltzj/cli`），Node ≥ 22.18（实测 v24.21.0）。除扫码登录用到的三个纯 JS 依赖（`jpeg-js`、`jsqr`、`qrcode`）外运行时零依赖；构建只需要 `typescript` 和 `@types/node`：
 
 ```bash
 pnpm install && pnpm build                 # 构建四个包
@@ -148,6 +185,8 @@ $B send UpCmdMaintainInfo --build-version 13005           # 临时换掉 head.cm
 $B send 11 --zone 12 --url http://127.0.0.1:18080/p.f     # 可按 id 指定、可换区服或地址
 $B app-login --result '{"uid":"…","token":"…"}'           # UpCmdAppLogin，openId 存进会话
 $B login --open-id <openId>                # UpCmdLogin，uid/sid 存进会话
+$B qr-login                                # 终端里打印微信二维码，扫码确认后登录并存会话
+$B qr-login --wait 120 --qr-out qr.jpg     # 最多等 120 秒；另存二维码图片
 $B send UpCmdIndex                         # 用会话里的 openId 重新握手，再按前台连接发送
 $B heartbeat --seconds 30                  # 每 10 秒一次心跳
 $B logout
@@ -156,6 +195,7 @@ $B decrypt response.bin                    # 解密一份抓包得到的响应�
 ```
 
 - 字段用 `key=value` 给，值能按 JSON 解析就按 JSON（`sdTargetData='{"a":1}'`）；复杂请求可用 `--json '{…}'`。没给的字段：类里有字面量默认值的用默认值，`void 0` 的不发送。
+- `qr-login`：二维码打印在 stderr（不是终端时改存 `ltzj-qrcode.jpg` 并提示路径），已扫码时提示在手机上确认。`--wait 秒` 超时放弃；`--no-qr` 不打印；`--wx-app-id`、`--device-id` 覆盖默认值；`--seconds N` 登录后保持心跳 N 秒，用来在线上观察心跳。
 - 路由：客户端走登录连接的命令（`UpCmdXsdkConfig`、`UpCmdMaintainInfo`、`UpCmdAppLogin`、`UpCmdLateLogin` 等）自动走登录连接；其余命令有会话时先用 `openId` 握手再走前台连接，没有会话时仍按登录连接发出以便探测（会有一条说明）。`--channel login|front` 可强制。
 - 标准输出只有结果（JSON），状态行和日志在 stderr。`--quiet` 只留结果；`--log-level`、`--verbose`、`--log FILE`（另写一份 debug 级 JSON 行）、`--no-redact` 控制日志。
 - 会话文件默认是当前目录的 `.ltzj-session.json`（权限 0600，已加入 `.gitignore`，里面是 `uid/sid/openId`，不要提交），`--state FILE` 换位置，`--no-state` 不读写。
@@ -173,6 +213,7 @@ $B decrypt response.bin                    # 解密一份抓包得到的响应�
 | `packages/ns/` | `@ltzj/ns`：wasm 加载器，`ns.wasm` 随包跟踪 | 跟踪 |
 | `packages/protocol/` | `@ltzj/protocol`：纯协议层；`data/api.json` 是目录数据，`src/generated/command-names.ts` 是命令名与错误码名的联合类型 | 跟踪 |
 | `packages/features/` | `@ltzj/features`：功能层与日志 | 跟踪 |
+| `packages/wechat-qr/` | `@ltzj/wechat-qr`：扫码登录 | 跟踪 |
 | `apps/cli/` | `@ltzj/cli`：命令行 | 跟踪 |
 | `scripts/net/catalog.py` | 从主包和 `config/auto` 生成目录（JSON、TS 类型、表格） | 跟踪 |
 | `scripts/hotupdate/` | 应用线上热更（下载、校验、解包、解密），见 [hotupdate.md](hotupdate.md) | 跟踪 |
@@ -198,3 +239,6 @@ $B decrypt response.bin                    # 解密一份抓包得到的响应�
 - **序号按连接分两套**：早先的 `client.mjs` 对所有请求用同一个递增计数，发无需登录的接口也能通，但不是客户端的行为。
 - **不带账号的请求不校验版本**：`UpCmdXsdkConfig`、`UpCmdMaintainInfo` 用旧版本号一样成功，所以错误 29 只会在登录后的请求上出现，排查版本问题时别拿它们当证据。
 - **处理模块/响应字段是启发式的**：很多响应走请求回调而不是 `case X.DownCmdY:`，目录里这部分会显示 `—`。
+- **UG 的二维码是 JPEG**：`qrcode.qrcodebase64` 解出来是 JPEG（470×470 灰度），不是字段名暗示的 PNG；`WXQRCodeFragment` 直接交给 `BitmapFactory`。
+- **`jadx-*-all.jar` 的默认入口是图形界面**：命令行要显式写 `jadx.cli.JadxCLI`，否则无头环境下抛 `HeadlessException`。
+- **微信 AppID 不在包里**：`wxae65611dd1391ed0` 在主包里，但那是微信小游戏的；手游微信登录用的移动应用 AppID 只在 UG 的 `/user/device/init` 配置里。

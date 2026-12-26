@@ -82,7 +82,7 @@ export class LoginLimitError extends Error {
   }
 }
 
-/** Where `loginResult` comes from. The UG SDK's WeChat QR login would be another implementation. */
+/** Where `loginResult` comes from; `Features.loginWith` takes one. The UG SDK's WeChat QR login is `@ltzj/wechat-qr`. */
 export interface CredentialProvider {
   readonly kind: string;
   obtainLoginResult(): Promise<XsdkLoginResult>;

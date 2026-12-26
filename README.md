@@ -9,6 +9,7 @@ packages/
   ns/         @ltzj/ns         ns wasm 的加载器，包内自带 ns.wasm
   protocol/   @ltzj/protocol   纯协议层：目录、请求构造、加解密、序号、串行传输、会话、服务器时钟、错误码
   features/   @ltzj/features   功能层：登录链路、退出、心跳、公告，以及日志
+  wechat-qr/  @ltzj/wechat-qr  扫码登录：微信二维码 → UG SDK 的 loginResult
 apps/
   cli/        @ltzj/cli        命令行 ltzj
 scripts/                       研究工具（不是库）
@@ -18,7 +19,7 @@ scripts/                       研究工具（不是库）
 docs/                          笔记：decrypt.md、api.md、hotupdate.md，以及生成的 api-catalog.md
 ```
 
-依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象，所以能用桩测试。运行时零依赖。
+依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象，所以能用桩测试。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，依赖三个纯 JS 的公开库（`jpeg-js`、`jsqr`、`qrcode`）；其余包运行时零依赖。
 
 ## 快速开始
 
@@ -27,12 +28,13 @@ docs/                          笔记：decrypt.md、api.md、hotupdate.md，以
 ```bash
 pnpm install                 # 只装 typescript 和 @types/node
 pnpm build                   # 构建四个包
-pnpm test                    # 72 个测试，不依赖网络和 wasm
+pnpm test                    # 99 个测试，不依赖网络和 wasm
 pnpm typecheck
 
 pnpm cli selftest                                 # 离线：ns 自检、请求布局、加密
 pnpm cli send UpCmdXsdkConfig --verbose            # 线上：不需要账号的请求，stderr 上看 [上行]/[下行]
 pnpm cli notices --text                            # 线上：CDN 上的游戏公告
+pnpm cli qr-login                                  # 线上：终端里打印微信二维码，扫码确认后登录
 ```
 
 `pnpm exec ltzj …` 与 `pnpm cli …` 等价。
@@ -44,6 +46,7 @@ pnpm cli notices --text                            # 线上：CDN 上的游戏�
 | `@ltzj/ns` | 加载 wasm，暴露 `d / e / ge / gs / ga / fp / n`，接口同游戏里的 `ns.ts`；`loadNs()` 无参可用 | — |
 | `@ltzj/protocol` | 把一条请求构造对、加密、发出去、解密回来；两条连接各自的 `cmdSequence` 规则；串行队列；`uid/sid` 会话；服务器时间偏移；错误码名称；`request / response / error` 事件 | 不知道任何命令的含义：哪条命令是握手、心跳由谁发，都在功能层 |
 | `@ltzj/features` | 登录链路（`appLogin → login → lateLogin → index → 心跳`）、退出、心跳、公告；日志 | 不模拟原生反作弊，不做规避检测 |
+| `@ltzj/wechat-qr` | 扫码登录：向 UG 取 ticket、向微信取二维码并轮询、拿微信的 code 换 `loginResult`；终端里打印二维码，Web 端直接用原始图片 | 不在终端以外的界面里做交互 |
 | `@ltzj/cli` | 命令行，见 [docs/api.md](docs/api.md) | — |
 
 ```ts
@@ -96,10 +99,11 @@ python3 -I scripts/net/catalog.py                                         # 只�
 
 - Python 脚本一律用 `python3 -I` 运行，不要在 `apk-extract/`、`apk-decrypt/`、`hot-update/` 里执行解释器：那些目录装的是解包出来的不可信数据，路径当参数传。
 - 测试直接跑 `.ts` 源码（靠 Node 的类型擦除，所以源码里不用 `enum`、参数属性这类不可擦除的语法）；包与包之间经 `exports` → `dist/` 互相引用，先 `pnpm build` 再 `pnpm test`。
-- 不提交：`apks/`、`apk-extract/`、`hot-update/`、`.ltzj-session.json`（会话凭据）、`*.log`、`dist/`、`node_modules/`。`packages/ns/ns.wasm` 是跟踪的。
+- 不提交：`apks/`、`apk-extract/`、`apk-jadx/`（jadx 反编译出的 Java 源码）、`hot-update/`、`.ltzj-session.json`（会话凭据）、`.ltzj-device-id`、`*.log`、`dist/`、`node_modules/`。`packages/ns/ns.wasm` 是跟踪的。
 
 ## 已知边界
 
-- 登录之后的链路（`appLogin → login → index → 心跳`）只有离线测试，没有拿真实账号在线上验证过，因为需要一个有效的 `openId`。
-- 没做：重连/重发、`UpCmdMultiRequest`、WebSocket 通道、扫码登录（在原生 UG SDK 里，待逆向）。
+- 登录之后的链路（`appLogin → login → lateLogin → index`）和扫码登录已在 2026-12-26 用真实账号扫码走通过一次，只有那一次。
+- 线上心跳没有验证过：`ltzj heartbeat --seconds 30` 可以在有会话时测。
+- 没做：重连/重发、`UpCmdMultiRequest`、WebSocket 通道。
 - 本库复刻的是客户端的协议行为：字段顺序、版本号、序号、串行发送、心跳节奏。不做用来规避服务器检测的功能，不伪造原生反作弊数据。

@@ -83,6 +83,35 @@ test('loginWithXsdk runs appLogin → login → lateLogin → index, then starts
   assert.equal(steps.length, 3, 'the login steps are logged by features.auth');
 });
 
+test('loginWith takes the loginResult from a CredentialProvider, then runs the same pipeline', async () => {
+  const { protocol, ns, sent } = harness(loginScript);
+  const features = new Features({ protocol, ns, heartbeat: false });
+  const asked: string[] = [];
+  const outcome = await features.loginWith({
+    kind: 'test-provider',
+    obtainLoginResult: async () => {
+      asked.push('obtain');
+      return { ...loginResult, accountType: 4, wxOpenID: 'wxo' };
+    },
+  }, { lateLogin: false, index: false });
+
+  assert.deepEqual(asked, ['obtain']);
+  assert.equal(outcome.loginResult.wxOpenID, 'wxo');
+  assert.equal(outcome.openId, 'oid-1');
+  assert.equal(outcome.login.uid, '7');
+  assert.deepEqual(sent.map((s) => headOf(s).cmdId), [301, 3]);
+  assert.equal(requestJson(sent[0]!).xsdkUid, 'u1');
+  assert.equal(requestJson(sent[0]!).loginType, 4, 'XSDKLoginType.WEIXIN');
+  assert.equal(requestJson(sent[0]!).wxOpenID, 'wxo');
+  assert.equal(features.heartbeat.isRunning, false, 'off unless asked for');
+
+  // nothing goes out until the provider has the loginResult
+  const bare = harness(loginScript);
+  const waiting = new Features({ protocol: bare.protocol, ns, heartbeat: false });
+  await assert.rejects(waiting.loginWith({ kind: 'none', obtainLoginResult: () => Promise.reject(new Error('no QR code')) }), /no QR code/);
+  assert.equal(bare.sent.length, 0);
+});
+
 test('login limit: LoginLimitError, no session, no heartbeat', async () => {
   const script = (request: { cmdId: number }) => request.cmdId === 3
     ? responseBytes(okResponse(1003, { limit: 1 }))

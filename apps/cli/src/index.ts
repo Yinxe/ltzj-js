@@ -8,6 +8,8 @@
 //                                                        encrypt with ns, POST, decrypt, print the response
 //   ltzj app-login --result '{"uid":…,"token":…}'        UpCmdAppLogin: SDK loginResult → openId (saved)
 //   ltzj login [--open-id ID] [--flow-type N]            UpCmdLogin: openId → uid/sid (saved)
+//   ltzj qr-login [--wait S] [--qr-out FILE] [--no-qr]   WeChat QR code in the terminal → scan → SDK login →
+//                                                        UpCmdAppLogin → UpCmdLogin → … (saved)
 //   ltzj logout                                           stop the heartbeat, forget the session
 //   ltzj heartbeat [--seconds N] [--interval MS]         UpCmdHeartbeat every 10 s until Ctrl-C or N seconds
 //   ltzj notices [--channel N] [--all] [--text]          the announcements from the CDN (no login needed)
@@ -22,6 +24,7 @@
 //          --timeout MS   --wasm PATH   --channel login|front           --quiet
 //          --log-level trace|debug|info|warn|error|silent (stderr)      --verbose (= --log-level debug)
 //          --log FILE (JSON lines, debug level)                         --no-redact
+//          --no-qr (qr-login: do not draw the code)   --qr-out FILE (save its image)   --wait S (give up after)
 //
 // stdout carries the result (JSON unless stated); status lines and logs go to stderr.
 // Exit code: 0 ok, 2 the server reports a failure, 1 anything else.
@@ -42,6 +45,8 @@ const USAGE = `ltzj <command> [arguments]
         [--json '{"k":v}'] [--dry-run] [--save-raw FILE] [--channel login|front] [--seq N]
   app-login --result '{"uid":…,"token":…}'    UpCmdAppLogin: SDK loginResult → openId, saved for login
   login [--open-id ID] [--flow-type N]       UpCmdLogin: openId → uid/sid
+  qr-login [--wait S] [--qr-out FILE] [--no-qr]  WeChat QR code to scan, then the whole login
+        [--seconds N] (keep the heartbeat going) [--wx-app-id ID] [--device-id ID]
   logout                                     stop the heartbeat, forget the session
   heartbeat [--seconds N] [--interval MS]    UpCmdHeartbeat every 10 s until Ctrl-C or N seconds
   notices [--channel N] [--all] [--text]     the announcements from the CDN (no login needed)
@@ -70,6 +75,7 @@ export async function main(argv: string[]): Promise<number> {
     case 'send': return commands.send(ctx, rest);
     case 'app-login': return commands.appLogin(ctx);
     case 'login': return commands.login(ctx);
+    case 'qr-login': return commands.qrLogin(ctx);
     case 'logout': return commands.logout(ctx);
     case 'heartbeat': return commands.heartbeat(ctx);
     case 'notices': return commands.notices(ctx);

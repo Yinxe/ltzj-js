@@ -6,6 +6,7 @@ import { NOTICE_CHANNEL, type NoticeEntry, type XsdkLoginResult } from '@ltzj/fe
 import {
   errorCodeName, findCommand, isOk, listFields, type Command, type SendOptions,
 } from '@ltzj/protocol';
+import { WeChatQrLogin, type QrCodeEvent } from '@ltzj/wechat-qr';
 import { has, numberFlag, parsePairs, parseValue, text } from './args.ts';
 import type { Context } from './context.ts';
 
@@ -176,6 +177,88 @@ export async function login(ctx: Context): Promise<number> {
   return 0;
 }
 
+/** In the working directory, when `qr-login` cannot draw the code and `--qr-out` is not given. */
+export const DEFAULT_QR_FILE = 'ltzj-qrcode.jpg';
+
+export interface QrDisplayPlan {
+  /** Where the image is written, when it is. */
+  file?: string;
+  /** The QR code, for a terminal. */
+  qr?: string;
+  /** Status lines. */
+  notes: string[];
+}
+
+/**
+ * How the QR code reaches the user: drawn in the terminal when there is one to draw in and the
+ * image could be read, otherwise as an image file to open; `file` (`--qr-out`) saves it either way.
+ */
+export function planQrDisplay(code: QrCodeEvent, options: { file?: string; tty: boolean; draw: boolean }): QrDisplayPlan {
+  const draw = options.draw && options.tty && code.terminal !== undefined;
+  const file = options.file ?? (draw ? undefined : DEFAULT_QR_FILE);
+  if (draw) {
+    return { file, qr: code.terminal, notes: [`scan it with WeChat (微信 → 扫一扫)${file === undefined ? '' : `; image saved to ${file}`}`] };
+  }
+  const reason = !options.draw ? '--no-qr' : !options.tty ? 'no terminal to draw it in' : code.error ?? 'the image could not be read';
+  return { file, notes: [`the QR code is not drawn (${reason}): open ${file} and scan it with WeChat`] };
+}
+
+function showQrcode(ctx: Context, code: QrCodeEvent): void {
+  const plan = planQrDisplay(code, {
+    file: text(ctx.flags, 'qr-out'),
+    tty: process.stderr.isTTY === true && process.env.NO_COLOR === undefined,
+    draw: !has(ctx.flags, 'no-qr'),
+  });
+  if (plan.file !== undefined) writeFileSync(plan.file, code.image);
+  // the code itself, not a status line: `--quiet` does not take it away
+  if (plan.qr !== undefined) process.stderr.write(`${plan.qr}\n`);
+  for (const note of plan.notes) ctx.note(note);
+}
+
+/**
+ * WeChat QR code login: `UpCmdXsdkConfig` names the UG SDK's server and key, `@ltzj/wechat-qr`
+ * obtains the `loginResult` through the QR code, then the login pipeline runs as after any SDK login.
+ */
+export async function qrLogin(ctx: Context): Promise<number> {
+  const seconds = numberFlag(ctx.flags, 'seconds') ?? 0;
+  const wait = numberFlag(ctx.flags, 'wait');
+  ctx.features.auth.beginPipeline();
+  const config = await ctx.features.auth.xsdkConfig();
+  const qr = new WeChatQrLogin({
+    appId: text(ctx.flags, 'wx-app-id'),
+    ug: { baseUrl: config.url, appId: String(config.id), appKey: config.key },
+    deviceId: text(ctx.flags, 'device-id'),
+    deviceIdFile: ctx.deviceIdFile,
+    log: ctx.log,
+    timeoutMs: wait === undefined ? undefined : wait * 1000,
+  });
+  qr.on('scanned', () => ctx.note('scanned; confirm the login on the phone'));
+  qr.on('qrcode', (code) => showQrcode(ctx, code));
+
+  const result = await ctx.features.loginWith(qr);
+  ctx.saveSession();
+  const { uid, name, accountType, newAccount } = result.loginResult;
+  const output: Record<string, unknown> = {
+    openId: result.openId,
+    uid: result.login.uid,
+    sid: result.login.sid,
+    serverId: result.login.serverId,
+    flowType: result.login.flowType,
+    registered: result.login.registered,
+    sdk: { uid, name, accountType, newAccount },
+  };
+  ctx.note(`logged in as uid ${result.login.uid} (SDK account type ${accountType}); ${sessionLine(ctx)}`);
+  if (seconds > 0) {
+    const beat = ctx.features.heartbeat;
+    beat.start();
+    ctx.note(`heartbeat every ${beat.intervalMs} ms for ${seconds} s`);
+    const { answered, timedOut } = await holdHeartbeat(ctx, seconds);
+    output.heartbeat = { sent: beat.sent, received: beat.received, answered, timedOut };
+  }
+  out(JSON.stringify(output, null, has(ctx.flags, 'quiet') ? undefined : 2));
+  return 0;
+}
+
 export function logout(ctx: Context): number {
   ctx.features.logout();
   ctx.saveSession();
@@ -187,8 +270,19 @@ export async function heartbeat(ctx: Context): Promise<number> {
   const seconds = numberFlag(ctx.flags, 'seconds') ?? 0;
   await ctx.features.ensureLoggedIn();
   const beat = ctx.features.heartbeat;
+  beat.start();
+  ctx.note(`every ${beat.intervalMs} ms, ${seconds > 0 ? `for ${seconds} s` : 'until Ctrl-C'}; ${sessionLine(ctx)}`);
+  const { answered, timedOut } = await holdHeartbeat(ctx, seconds);
+  out(JSON.stringify({ sent: beat.sent, received: beat.received, answered, timedOut }));
+  return timedOut ? 2 : 0;
+}
+
+/** Counts the heartbeat's answers until `seconds` are over or Ctrl-C arrives (Ctrl-C only when 0), then stops it. */
+function holdHeartbeat(ctx: Context, seconds: number): Promise<{ answered: number; timedOut: boolean }> {
+  const beat = ctx.features.heartbeat;
   let answered = 0;
   let timedOut = false;
+  let onInterrupt: () => void = () => undefined;
   beat.on('response', () => {
     answered += 1;
     ctx.log.child('cli').info(`heartbeat ${answered} answered`, { event: 'cli.heartbeat' });
@@ -196,23 +290,25 @@ export async function heartbeat(ctx: Context): Promise<number> {
   beat.on('timeout', () => {
     timedOut = true;
   });
-  beat.start();
-  ctx.note(`every ${beat.intervalMs} ms, ${seconds > 0 ? `for ${seconds} s` : 'until Ctrl-C'}; ${sessionLine(ctx)}`);
   const interrupted = new Promise<void>((resolve) => {
-    process.once('SIGINT', () => resolve());
-    process.once('SIGTERM', () => resolve());
+    onInterrupt = () => resolve();
+    process.once('SIGINT', onInterrupt);
+    process.once('SIGTERM', onInterrupt);
   });
   // the heartbeat's own timers are unref'd, so something has to hold the process up
   const keepAlive = setInterval(() => undefined, 60_000);
-  try {
-    if (seconds > 0) await Promise.race([interrupted, new Promise((resolve) => setTimeout(resolve, seconds * 1000))]);
-    else await interrupted;
-  } finally {
-    clearInterval(keepAlive);
-    beat.stop();
-  }
-  out(JSON.stringify({ sent: beat.sent, received: beat.received, answered, timedOut }));
-  return timedOut ? 2 : 0;
+  return (async () => {
+    try {
+      if (seconds > 0) await Promise.race([interrupted, new Promise((resolve) => setTimeout(resolve, seconds * 1000))]);
+      else await interrupted;
+    } finally {
+      clearInterval(keepAlive);
+      process.off('SIGINT', onInterrupt);
+      process.off('SIGTERM', onInterrupt);
+      beat.stop();
+    }
+    return { answered, timedOut };
+  })();
 }
 
 function channelName(channel: number): string {
