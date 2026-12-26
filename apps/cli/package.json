@@ -1,7 +1,7 @@
 {
   "name": "@ltzj/cli",
   "version": "0.1.0",
-  "description": "Command line for the 雷霆战机：集结 protocol toolkit: send requests, log in, heartbeat, read the announcements",
+  "description": "Command line for the 雷霆战机：集结 protocol toolkit: send requests, log in, heartbeat, read the announcements, list the cdkeys",
   "type": "module",
   "private": true,
   "license": "ISC",
@@ -14,6 +14,7 @@
     "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
+    "@ltzj/cdkey": "workspace:*",
     "@ltzj/features": "workspace:*",
     "@ltzj/ns": "workspace:*",
     "@ltzj/protocol": "workspace:*",

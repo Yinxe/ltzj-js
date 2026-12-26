@@ -2,6 +2,9 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { formatSelfCheck, selfCheck } from '@ltzj/ns';
+import {
+  activeCdkeys, fetchCdkeys, findCdkey, newCdkeys, type Cdkey, type CdkeyList,
+} from '@ltzj/cdkey';
 import { NOTICE_CHANNEL, type NoticeEntry, type XsdkLoginResult } from '@ltzj/features';
 import {
   errorCodeName, findCommand, isOk, listFields, type Command, type SendOptions,
@@ -332,6 +335,67 @@ export async function notices(ctx: Context): Promise<number> {
     }
   } else {
     out(JSON.stringify(list, null, has(ctx.flags, 'quiet') ? undefined : 2));
+  }
+  return 0;
+}
+
+export interface CdkeyView {
+  /** `--code`: that one code, whatever its expiry. */
+  code?: string;
+  /** `--all`: with the codes whose expiry day is over. */
+  all?: boolean;
+  /** `--new`: only the codes the source marks as new. */
+  fresh?: boolean;
+  /** Default now. */
+  at?: number;
+}
+
+/** Which of a list's codes a `cdkey` run shows: by default the ones that can still be used. */
+export function selectCdkeys(list: CdkeyList, view: CdkeyView = {}): Cdkey[] {
+  if (view.code !== undefined) {
+    const found = findCdkey(list.codes, view.code);
+    if (!found) throw new Error(`--code: "${view.code}" is not in the list`);
+    return [found];
+  }
+  const picked = view.fresh ? newCdkeys(list.codes) : list.codes;
+  return view.all ? picked : activeCdkeys(picked, view.at);
+}
+
+/** One line per code for `--text`: `*` marks the new ones, the note of a code stands in brackets. */
+export function cdkeyLines(codes: readonly Cdkey[]): string[] {
+  const width = Math.max(0, ...codes.map((code) => code.code.length));
+  return codes.map((code) => {
+    const { expiry } = code;
+    const until = expiry.permanent
+      ? 'permanent'
+      : expiry.endsAt === undefined ? `expiry ${expiry.text || 'unknown'}` : `until ${expiry.text}`;
+    const rewards = code.rewards.map((reward) => `${reward.name}×${reward.text ?? reward.amount}`).join('、');
+    return `${code.isNew ? '* ' : '  '}${code.code.padEnd(width)}  ${until.padEnd(17)}${rewards || '—'}${code.note ? `  (${code.note})` : ''}`;
+  });
+}
+
+function cdkeyHead(list: CdkeyList): string {
+  return `${list.codes.length} cdkey(s) from RunJS, updated ${list.updatedAt || '—'}${list.pageUrl ? ` (${list.pageUrl})` : ''}`;
+}
+
+/**
+ * The latest 兑换码 from the list on RunJS (`@ltzj/cdkey`), by default the ones that can still be
+ * used. Redeeming one is `UpCmdCdKey`, which this does not do.
+ */
+export async function cdkey(ctx: Context): Promise<number> {
+  const list = await fetchCdkeys({ timeoutMs: numberFlag(ctx.flags, 'timeout') });
+  const shown = selectCdkeys(list, {
+    code: text(ctx.flags, 'code'),
+    all: has(ctx.flags, 'all'),
+    fresh: has(ctx.flags, 'new'),
+  });
+  const head = cdkeyHead(list);
+  if (has(ctx.flags, 'text')) {
+    out(`${shown.length === list.codes.length ? head : `${shown.length} of ${head}`}; * marks the new ones`);
+    for (const line of cdkeyLines(shown)) out(line);
+  } else {
+    ctx.note(`${shown.length} shown of ${head}`);
+    out(JSON.stringify({ ...list, codes: shown }, null, has(ctx.flags, 'quiet') ? undefined : 2));
   }
   return 0;
 }

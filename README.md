@@ -10,6 +10,7 @@ packages/
   protocol/   @ltzj/protocol   纯协议层：目录、请求构造、加解密、序号、串行传输、会话、服务器时钟、错误码
   features/   @ltzj/features   功能层：登录链路、退出、心跳、公告，以及日志
   wechat-qr/  @ltzj/wechat-qr  扫码登录：微信二维码 → UG SDK 的 loginResult
+  cdkey/      @ltzj/cdkey      最新兑换码：RunJS 上的公开数据源 → 取回、解析、按有效期筛选
 apps/
   cli/        @ltzj/cli        命令行 ltzj
 scripts/                       研究工具（不是库）
@@ -19,22 +20,23 @@ scripts/                       研究工具（不是库）
 docs/                          笔记：decrypt.md、api.md、hotupdate.md，以及生成的 api-catalog.md
 ```
 
-依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象，所以能用桩测试。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，依赖三个纯 JS 的公开库（`jpeg-js`、`jsqr`、`qrcode`）；其余包运行时零依赖。
+依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象，所以能用桩测试。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，依赖三个纯 JS 的公开库（`jpeg-js`、`jsqr`、`qrcode`）；其余包运行时零依赖。`@ltzj/cdkey` 与游戏协议无关，也不依赖本仓库的其他包，可以单独拿去用。
 
 ## 快速开始
 
 需要 Node.js ≥ 22.18（实测 v24.21.0）和 pnpm。
 
 ```bash
-pnpm install                 # 只装 typescript 和 @types/node
-pnpm build                   # 构建四个包
-pnpm test                    # 99 个测试，不依赖网络和 wasm
+pnpm install                 # 除 typescript 和 @types 外，只装 wechat-qr 的三个纯 JS 库
+pnpm build                   # 构建五个包
+pnpm test                    # 122 个测试，不依赖网络和 wasm
 pnpm typecheck
 
 pnpm cli selftest                                 # 离线：ns 自检、请求布局、加密
 pnpm cli send UpCmdXsdkConfig --verbose            # 线上：不需要账号的请求，stderr 上看 [上行]/[下行]
 pnpm cli notices --text                            # 线上：CDN 上的游戏公告
 pnpm cli qr-login                                  # 线上：终端里打印微信二维码，扫码确认后登录
+pnpm cli cdkey --text                              # 线上：还能用的兑换码；--new 只看最新的，--all 连过期的
 ```
 
 `pnpm exec ltzj …` 与 `pnpm cli …` 等价。
@@ -47,6 +49,7 @@ pnpm cli qr-login                                  # 线上：终端里打印微
 | `@ltzj/protocol` | 把一条请求构造对、加密、发出去、解密回来；两条连接各自的 `cmdSequence` 规则；串行队列；`uid/sid` 会话；服务器时间偏移；错误码名称；`request / response / error` 事件 | 不知道任何命令的含义：哪条命令是握手、心跳由谁发，都在功能层 |
 | `@ltzj/features` | 登录链路（`appLogin → login → lateLogin → index → 心跳`）、退出、心跳、公告；日志 | 不模拟原生反作弊，不做规避检测 |
 | `@ltzj/wechat-qr` | 扫码登录：向 UG 取 ticket、向微信取二维码并轮询、拿微信的 code 换 `loginResult`；终端里打印二维码，Web 端直接用原始图片 | 不在终端以外的界面里做交互 |
+| `@ltzj/cdkey` | 最新兑换码：`GET runjs.work/transformer/project?id=e73c35`，解出每一行兑换码、奖励、有效期和「最新」标记；`activeCdkeys` 等筛选函数 | 不兑换（那是 `UpCmdCdKey`，属于协议层）；不保证数据源可用 |
 | `@ltzj/cli` | 命令行，见 [docs/api.md](docs/api.md) | — |
 
 ```ts
@@ -65,6 +68,17 @@ const session = await game.login({ openId });   // UpCmdLogin → uid/sid，随�
 const index = await game.player.index();
 const notices = await game.fetchNotices();      // CDN 公告，不需要登录
 game.logout();
+```
+
+兑换码与协议无关，单独一个包，拿去别的项目里也能用：
+
+```ts
+import { activeCdkeys, fetchCdkeys } from '@ltzj/cdkey';
+
+const list = await fetchCdkeys();               // 第三方在 RunJS 上维护的公开列表
+for (const code of activeCdkeys(list.codes)) {
+  console.log(code.code, code.rewards, code.expiry);
+}
 ```
 
 ## 日志
@@ -106,4 +120,5 @@ python3 -I scripts/net/catalog.py                                         # 只�
 - 登录之后的链路（`appLogin → login → lateLogin → index`）和扫码登录已在 2026-12-26 用真实账号扫码走通过一次，只有那一次。
 - 线上心跳没有验证过：`ltzj heartbeat --seconds 30` 可以在有会话时测。
 - 没做：重连/重发、`UpCmdMultiRequest`、WebSocket 通道。
+- 兑换码列表来自第三方（RunJS 项目「数据备份-ltzj」，手工维护），不是官方数据源：地址、格式都可能变，也可能停更；2026-12-26 实测可用，格式和推断见 [docs/api.md](docs/api.md)。
 - 本库复刻的是客户端的协议行为：字段顺序、版本号、序号、串行发送、心跳节奏。不做用来规避服务器检测的功能，不伪造原生反作弊数据。

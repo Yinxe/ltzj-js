@@ -191,6 +191,9 @@ importers:
 
   apps/cli:
     dependencies:
+      '@ltzj/cdkey':
+        specifier: workspace:*
+        version: link:../../packages/cdkey
       '@ltzj/features':
         specifier: workspace:*
         version: link:../../packages/features
@@ -203,6 +206,15 @@ importers:
       '@ltzj/wechat-qr':
         specifier: workspace:*
         version: link:../../packages/wechat-qr
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
+  packages/cdkey:
     devDependencies:
       '@types/node':
         specifier: ^24.0.0

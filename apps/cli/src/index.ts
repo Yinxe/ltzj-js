@@ -13,6 +13,7 @@
 //   ltzj logout                                           stop the heartbeat, forget the session
 //   ltzj heartbeat [--seconds N] [--interval MS]         UpCmdHeartbeat every 10 s until Ctrl-C or N seconds
 //   ltzj notices [--channel N] [--all] [--text]          the announcements from the CDN (no login needed)
+//   ltzj cdkey [--all] [--new] [--code CODE] [--text]    the latest 兑换码 from the list on RunJS (no login needed)
 //   ltzj decrypt FILE                                     decrypt a saved response body
 //   ltzj selftest                                         offline: ns self-check, request layout, encryption
 //
@@ -50,6 +51,8 @@ const USAGE = `ltzj <command> [arguments]
   logout                                     stop the heartbeat, forget the session
   heartbeat [--seconds N] [--interval MS]    UpCmdHeartbeat every 10 s until Ctrl-C or N seconds
   notices [--channel N] [--all] [--text]     the announcements from the CDN (no login needed)
+  cdkey [--all] [--new] [--code CODE]        the latest 兑换码 from the list on RunJS, those that can
+        [--text]                             still be used; --all with the expired, --new the new ones
   decrypt FILE                               decrypt a saved response body
   selftest                                   offline: ns self-check, request layout, encryption
 
@@ -79,6 +82,7 @@ export async function main(argv: string[]): Promise<number> {
     case 'logout': return commands.logout(ctx);
     case 'heartbeat': return commands.heartbeat(ctx);
     case 'notices': return commands.notices(ctx);
+    case 'cdkey': return commands.cdkey(ctx);
     case 'decrypt': return commands.decrypt(ctx, rest);
     case 'selftest': return commands.selftest(ctx);
     default:

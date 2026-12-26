@@ -1,6 +1,6 @@
 # 网络接口与协议（雷霆战机：集结）
 
-游戏与服务器之间的全部接口、加解密方式，以及分层的实现：`packages/` 里的 `@ltzj/ns`（wasm）、`@ltzj/protocol`（纯协议）、`@ltzj/features`（功能层与日志），加命令行 `@ltzj/cli`。接口目录 `packages/protocol/data/api.json` / [api-catalog.md](api-catalog.md) 当前由**热更后的线上版本 1.33.1（`0af104ac`，buildVersion 13301）**生成；APK 自带的 1.30.5（`69b3e070`，buildVersion 13005）比它少 18 条命令、8 条命令字段不同，版本升级见 [hotupdate.md](hotupdate.md)。事实均为实测或从主包静态分析得出，推断处单独标注。
+游戏与服务器之间的全部接口、加解密方式，以及分层的实现：`packages/` 里的 `@ltzj/ns`（wasm）、`@ltzj/protocol`（纯协议）、`@ltzj/features`（功能层与日志）、`@ltzj/wechat-qr`（扫码登录）、`@ltzj/cdkey`（兑换码），加命令行 `@ltzj/cli`。接口目录 `packages/protocol/data/api.json` / [api-catalog.md](api-catalog.md) 当前由**热更后的线上版本 1.33.1（`0af104ac`，buildVersion 13301）**生成；APK 自带的 1.30.5（`69b3e070`，buildVersion 13005）比它少 18 条命令、8 条命令字段不同，版本升级见 [hotupdate.md](hotupdate.md)。事实均为实测或从主包静态分析得出，推断处单独标注。
 
 ## 结论速览
 
@@ -69,7 +69,7 @@
 - 客户端不校验响应里的 `cmdSequence`。非 2xx–3xx 状态码或解密失败，客户端按网络异常/重连处理，没有额外的错误体格式。
 - 错误码之后客户端怎么做：`ErrorSequence`(3)、`SessionInvalid`(4) → 放弃会话回登录；`Maintain`(17)、`ClientVersionTooLow`(29) → 弹框后重启；`BattleCheat`(63) → 重启；其余由配置表 `httpTipsData[state].deal` 决定（刷新游戏 / 返回登录 / 只提示）。
 
-## 登录、退出、公告、扫码
+## 登录、退出、公告、扫码、兑换码
 
 客户端的登录流水线（`UILogin.startOwnAccountLogin`，Android 官方包 `cloverEnv.channel = "android-official"`）：
 
@@ -85,6 +85,7 @@
 | 心跳 | `UpCmdHeartbeat`，10 秒一次，30 秒内 3 次没有响应判定超时。字段 `maxSysNoticeId, maxGiftMsgId, maxSysMsgId, lastBulletinId`（已收到的最大消息 id）、`pt = 0`、`someData`（`M.ts` 环形缓冲区里最近 5 个 `ns.n()` 返回值，后跟 `debug`、`skipAD` 两个标志）、`data1`（原生采集队列，未开采集时是空数组）、三个星系战开关（默认 `false`）。响应增量下发 `giftMsgs / sysMsgs / sysBulletin` |
 | 公告 | **不走协议**。`NoticeData` 从 CDN 拉 `https://wxmini-cdn.jj5agame.com/clover/notice/cfg_news_news.json`，按 `channel`（-1 全部 / 0 微信 / 1 App / 2 抖音 / 3 支付宝）、`device`（-1 全部 / 0 非 iOS / 1 iOS）和起止时间过滤，时间是服务器时区（UTC+8）。不需要登录 |
 | 扫码登录 | 不在游戏协议里，在原生 UG SDK 里，输出同样是 `loginResult`。已实现为 `@ltzj/wechat-qr`，流程见下一节 |
+| 兑换码 | 兑换是协议命令 `UpCmdCdKey`(109)：`CdKeyMgr.sendCdkeyRequestData` 用 `sendFront` 发 `CdKeyRequestData { cdkeyCode }`，`PopupCdKey.onBtnCdKeyClick` 把输入框的文本原样交出去（不去空白、不改大小写）。**最新的码不在游戏里**，由第三方在 RunJS 上手工维护，取回它已实现为 `@ltzj/cdkey`，见下文；功能层没有封装兑换这条命令 |
 
 其他登录变体都在 `UILogin.ts`：`UpCmdOwnLogin { account }`、`UpCmdWxMiniLogin { code }`、`UpCmdZfbMiniLogin`、`UpCmdDyMiniLogin`、`UpCmdDyMgAppLogin { code }`，响应都含 `openId`。`UpCmdOwnLogin` 在正式服是否放行没有验证。
 
@@ -110,6 +111,54 @@
 
 一个观察：扫码后微信发来的登录通知写的是「网站登录操作」，「登录网址」一栏是 APP。扫码打开的确认页是微信里的 H5 页 `connect/confirm`，推断微信按这个页面把它归为网站登录、按 AppID 的类型填了 APP；这与本库的实现无关，发出的请求和官方 SDK 的 `requireQRCode` 完全相同。这是推断，没有找到微信官方对这条文案的说明。
 
+### 兑换码（`@ltzj/cdkey`）
+
+兑换码在游戏里怎么用见上表；这个包只管把最新的码取回来。码由第三方整理后放在 RunJS 的公开项目「数据备份-ltzj」（`id` 为 `e73c35`，昵称「小灰灰」，2024-12-06 创建）里**手工维护**，不是官方数据源，地址和格式都可能变。包不依赖本仓库的其他包，也没有第三方依赖，只用 Web 标准的 `fetch` 和 `AbortSignal`；接口允许跨域，所以浏览器里应当也能直接调（没有在浏览器里实测）。
+
+| 项 | 值 |
+|---|---|
+| 请求 | `GET https://runjs.work/transformer/project?id=e73c35`。不需要任何请求头，Node 自带的 `fetch` 就能通；响应带 `access-control-allow-origin: *`。2026-12-26 实测 145–274 ms，3.8 KB |
+| 外层 | HTTP 200，JSON `{ code: 0, data: { projectId, title, js: { source }, changedAt, … } }`。项目的 JS 不是程序：`data.js.source` 是一段 JSON 文本，数据都在里面 |
+| 内层 | `{ url, updateTime, rewardKeyMap, IDList, data: [{ c, r, e, t?, n? }] }` |
+| 出错 | 项目不存在或不公开时**仍是 HTTP 200**，body 是 `{ code: 1, message: "项目不存在" }`。不带 `id` 请求时服务器不回（25 秒没有响应），所以客户端带超时（默认 10 秒） |
+
+2026-12-26 读到 26 个码：8 个永久码，其余到期日从当天到 2027/01/31，3 个标了 `n`。
+
+| 字段 | 含义 | 包里的字段 |
+|---|---|---|
+| `c` | 兑换码 | `code`（去掉首尾空白） |
+| `r` | 奖励，下标对齐 `rewardKeyMap`（钻石、金币、体力、扫荡卡、银钥匙、金钥匙、爆弹、次级魔方）；空串表示没有这一项，所以 `["", "", "50", "10"]` 是体力×50、扫荡卡×10 | `rewards: { name, amount }[]`，空位略去 |
+| `e` | 有效期：`永久`，或 `YYYY/MM/DD` | `expiry`：`permanent`、`text`（原文）、`date`（`YYYY-MM-DD`）、`endsAt` |
+| `t` | 奖励表里放不下的内容，如 `6烈火,6圣光,6灰烬,6小矿石` | `note` |
+| `n` | 数据源标的「新」 | `isNew` |
+| `updateTime` | 维护者更新列表的日期，`YYYY/MM/DD` | `updatedAt` |
+| `url` | 给人看的页面 `https://runjs.work/projects/e73c35` | `pageUrl` |
+| `IDList` | 空数组，用途不明 | `idList`（原样保留） |
+
+- **推断**：`e` 的日期按北京时间算，到期日当天仍有效，`endsAt` 是次日的 0 点（UTC+8）。依据只有一条：到期日等于读取当天（2026/12/26）的码还在列表里；数据源没有说明。
+- 行是手写的，可选字段读得宽：没有 `r` 当作奖励未知；`e` 认不出（既不是 `永久` 也不是日期）就没有 `endsAt`，也永远不会被判为过期；`r` 里不是数字的项原样留在 `text`。只有缺 `c` 的行会报错——整个格式变了时应当立刻发现，而不是悄悄返回空列表。
+- **不做条件请求**：RunJS 对 `If-None-Match` 会回 304，但 `fetch` 只要带上这个头就会自动加 `Cache-Control: no-cache`，RunJS 以它为准，总是回 200（见「踩过的坑」）。所以每次都取完整的 4 KB。
+
+```ts
+import { activeCdkeys, CdkeyClient, CdkeyError, fetchCdkeys, newCdkeys } from '@ltzj/cdkey';
+
+const list = await fetchCdkeys();               // { codes, updatedAt, rewardKeys, pageUrl, idList, url, fetchedAt }
+const usable = activeCdkeys(list.codes);        // 现在还能用的；expiredCdkeys 反过来，at 参数可指定时刻
+const latest = newCdkeys(list.codes);           // 数据源标了 n 的
+
+// 要换数据源、超时或中止时用客户端；fetch 可注入，测试不联网
+const client = new CdkeyClient({ projectId: 'e73c35', timeoutMs: 5000 });
+const other = await client.list({ signal: AbortSignal.timeout(3000) });
+
+try {
+  await fetchCdkeys();
+} catch (err) {
+  // CdkeyError.kind：network（没发出去 / 读到一半断开）、timeout、http（非 200）、
+  //                 source（RunJS 的 code≠0，code 属性是它）、parse（不是约定的结构）
+  if (err instanceof CdkeyError) console.log(err.kind, err.code, err.message);
+}
+```
+
 ## 风控相关（本库没有模拟的部分）
 
 | 机制 | 位置 | 作用 |
@@ -123,7 +172,7 @@
 
 ## 分层实现
 
-依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，命令行通过 `Features.loginWith(provider)` 用它；它是唯一带第三方依赖的包（`jpeg-js` 解 JPEG、`jsqr` 读出二维码内容、`qrcode` 为终端重新编码，都是纯 JS）。
+依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，命令行通过 `Features.loginWith(provider)` 用它；它是唯一带第三方依赖的包（`jpeg-js` 解 JPEG、`jsqr` 读出二维码内容、`qrcode` 为终端重新编码，都是纯 JS）。兑换码 `@ltzj/cdkey` 与协议无关，不依赖任何包。
 
 | 包 | 职责 |
 |---|---|
@@ -131,6 +180,7 @@
 | `@ltzj/protocol` | 纯协议：目录、请求构造、加解密、两条连接的序号、串行传输、会话、服务器时钟、错误码；只暴露 `request / response / error` 事件 |
 | `@ltzj/features` | 功能层：登录链路、退出、心跳、公告、拉取角色数据；日志（可插拔 logger、`[上行]`/`[下行]` 流量记录、脱敏、文件 sink） |
 | `@ltzj/wechat-qr` | 扫码登录：UG 的 `wxLoginTicket` / `wxLogin`、微信 OpenSDK 的扫码 OAuth、终端里的二维码。`qrcode` 事件带上原始图片（Web 端直接渲染 `dataUrl`）和终端文本 |
+| `@ltzj/cdkey` | 最新兑换码：`GET runjs.work/transformer/project?id=e73c35`，解出每个码的奖励、有效期、备注和「新」标记；`activeCdkeys` / `newCdkeys` / `findCdkey` 等筛选函数。取回与解析分开，`parseEnvelope` / `parseCdkeys` 可对保存下来的文本单独用 |
 
 ```ts
 import { createLogger, consoleSink, Features, fileSink } from '@ltzj/features';
@@ -171,8 +221,8 @@ const { openId, uid } = await game.loginWith(qr); // 等扫码确认 → loginRe
 `apps/cli`（`@ltzj/cli`），Node ≥ 22.18（实测 v24.21.0）。除扫码登录用到的三个纯 JS 依赖（`jpeg-js`、`jsqr`、`qrcode`）外运行时零依赖；构建只需要 `typescript` 和 `@types/node`：
 
 ```bash
-pnpm install && pnpm build                 # 构建四个包
-pnpm test                                  # ns、protocol、features、cli 的测试
+pnpm install && pnpm build                 # 构建五个包
+pnpm test                                  # ns、protocol、features、wechat-qr、cdkey、cli 的测试
 B="node apps/cli/dist/index.js"            # 也可以 pnpm cli …
 $B selftest                                # 离线：ns 自检、请求布局、加密
 $B zones                                   # 区服表
@@ -191,11 +241,14 @@ $B send UpCmdIndex                         # 用会话里的 openId 重新握手
 $B heartbeat --seconds 30                  # 每 10 秒一次心跳
 $B logout
 $B notices --text                          # CDN 公告；--channel N 过滤渠道，--all 不过滤
+$B cdkey --text                            # RunJS 上最新的兑换码，默认只列还能用的；--all 连过期的，--new 只看新的
+$B cdkey --code rBoMjEUS                   # 一个码的奖励与有效期（JSON）
 $B decrypt response.bin                    # 解密一份抓包得到的响应体
 ```
 
 - 字段用 `key=value` 给，值能按 JSON 解析就按 JSON（`sdTargetData='{"a":1}'`）；复杂请求可用 `--json '{…}'`。没给的字段：类里有字面量默认值的用默认值，`void 0` 的不发送。
 - `qr-login`：二维码打印在 stderr（不是终端时改存 `ltzj-qrcode.jpg` 并提示路径），已扫码时提示在手机上确认。`--wait 秒` 超时放弃；`--no-qr` 不打印；`--wx-app-id`、`--device-id` 覆盖默认值；`--seconds N` 登录后保持心跳 N 秒，用来在线上观察心跳。
+- `cdkey`：数据来自第三方在 RunJS 上维护的列表（见「兑换码」），不需要登录。标准输出默认是 JSON：列表的元信息（`updatedAt`、`pageUrl`、`fetchedAt` 等）加筛选后的 `codes`；`--text` 改成一行一个码，`*` 表示数据源标的新码，备注放在括号里。`--all` 连过期的一起列，`--new` 只列新的，`--code CODE` 列指定的那个（过期也列，列表里没有则报错）。`--timeout MS` 同样管这个请求。
 - 路由：客户端走登录连接的命令（`UpCmdXsdkConfig`、`UpCmdMaintainInfo`、`UpCmdAppLogin`、`UpCmdLateLogin` 等）自动走登录连接；其余命令有会话时先用 `openId` 握手再走前台连接，没有会话时仍按登录连接发出以便探测（会有一条说明）。`--channel login|front` 可强制。
 - 标准输出只有结果（JSON），状态行和日志在 stderr。`--quiet` 只留结果；`--log-level`、`--verbose`、`--log FILE`（另写一份 debug 级 JSON 行）、`--no-redact` 控制日志。
 - 会话文件默认是当前目录的 `.ltzj-session.json`（权限 0600，已加入 `.gitignore`，里面是 `uid/sid/openId`，不要提交），`--state FILE` 换位置，`--no-state` 不读写。
@@ -214,6 +267,7 @@ $B decrypt response.bin                    # 解密一份抓包得到的响应�
 | `packages/protocol/` | `@ltzj/protocol`：纯协议层；`data/api.json` 是目录数据，`src/generated/command-names.ts` 是命令名与错误码名的联合类型 | 跟踪 |
 | `packages/features/` | `@ltzj/features`：功能层与日志 | 跟踪 |
 | `packages/wechat-qr/` | `@ltzj/wechat-qr`：扫码登录 | 跟踪 |
+| `packages/cdkey/` | `@ltzj/cdkey`：最新兑换码，取自 RunJS 上的公开列表；`test/fixtures/project.json` 是 2026-12-26 的一份真实响应 | 跟踪 |
 | `apps/cli/` | `@ltzj/cli`：命令行 | 跟踪 |
 | `scripts/net/catalog.py` | 从主包和 `config/auto` 生成目录（JSON、TS 类型、表格） | 跟踪 |
 | `scripts/hotupdate/` | 应用线上热更（下载、校验、解包、解密），见 [hotupdate.md](hotupdate.md) | 跟踪 |
@@ -242,3 +296,5 @@ $B decrypt response.bin                    # 解密一份抓包得到的响应�
 - **UG 的二维码是 JPEG**：`qrcode.qrcodebase64` 解出来是 JPEG（470×470 灰度），不是字段名暗示的 PNG；`WXQRCodeFragment` 直接交给 `BitmapFactory`。
 - **`jadx-*-all.jar` 的默认入口是图形界面**：命令行要显式写 `jadx.cli.JadxCLI`，否则无头环境下抛 `HeadlessException`。
 - **微信 AppID 不在包里**：`wxae65611dd1391ed0` 在主包里，但那是微信小游戏的；手游微信登录用的移动应用 AppID 只在 UG 的 `/user/device/init` 配置里。
+- **`fetch` 带 `If-None-Match` 时会自带 `Cache-Control: no-cache`**：runjs.work 的接口用 curl 带 `If-None-Match` 能拿到 304，用 Node 的 `fetch` 带同一个 ETag 却总是 200。Fetch 规范规定，请求里出现条件请求头时附上 `Cache-Control: no-cache`，undici 照做；RunJS 见到它就不再按 ETag 判断（实测：只加 `Cache-Control: no-cache` 回 200，只加 `Pragma: no-cache` 仍是 304）。省不下这 4 KB，所以 `@ltzj/cdkey` 不做条件请求。
+- **runjs.work 的错误也是 HTTP 200**：项目不存在时状态码不变，只有 body 里的 `code` 是 1；只看状态码会把它当成一份空数据。

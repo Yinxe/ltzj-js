@@ -1,0 +1,28 @@
+{
+  "name": "@ltzj/cdkey",
+  "version": "0.1.0",
+  "description": "The latest 兑换码 (cdkey) of 雷霆战机：集结 from the community list on RunJS, as a package on its own: fetch, parse, expiry in Beijing time, and the codes that can still be used",
+  "type": "module",
+  "license": "ISC",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}
