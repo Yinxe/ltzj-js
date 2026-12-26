@@ -382,6 +382,7 @@ $B qr-login --pipeline                     # 扫码登录 + 完整序列
 | `packages/wechat-qr/` | `@ltzj/wechat-qr`：扫码登录 | 跟踪 |
 | `packages/cdkey/` | `@ltzj/cdkey`：最新兑换码，取自 RunJS 上的公开列表；`test/fixtures/project.json` 是 2026-12-26 的一份真实响应 | 跟踪 |
 | `apps/cli/` | `@ltzj/cli`：命令行 | 跟踪 |
+| `apps/web/` | `@ltzj/web`：Web 控制台骨架（Hono API + React 单进程），区服表与事件流两个示例，12 个 `node --test` 测试；README 的「Web 服务」 | 跟踪 |
 | `scripts/net/catalog.py` | 从主包和 `config/auto` 生成目录（JSON、TS 类型、表格） | 跟踪 |
 | `scripts/hotupdate/` | 应用线上热更（下载、校验、解包、解密），见 [hotupdate.md](hotupdate.md) | 跟踪 |
 | `docs/api-catalog.md` | 目录表格 | 跟踪，勿手改 |

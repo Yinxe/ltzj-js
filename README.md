@@ -13,6 +13,7 @@ packages/
   cdkey/      @ltzj/cdkey      最新兑换码：RunJS 上的公开数据源 → 取回、解析、按有效期筛选
 apps/
   cli/        @ltzj/cli        命令行 ltzj
+  web/        @ltzj/web        Web 控制台骨架：Hono API + React，一个进程（见「Web 服务」）
 scripts/                       研究工具（不是库）
   decrypt/                     解密 .jsc、在主包里搜代码
   net/catalog.py               从主包生成接口目录
@@ -20,16 +21,16 @@ scripts/                       研究工具（不是库）
 docs/                          笔记：decrypt.md、api.md、hotupdate.md，以及生成的 api-catalog.md
 ```
 
-依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象，所以能用桩测试。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，依赖三个纯 JS 的公开库（`jpeg-js`、`jsqr`、`qrcode`）；其余包运行时零依赖。`@ltzj/cdkey` 与游戏协议无关，也不依赖本仓库的其他包，可以单独拿去用。
+依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象，所以能用桩测试。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，依赖三个纯 JS 的公开库（`jpeg-js`、`jsqr`、`qrcode`）；其余包运行时零依赖。`@ltzj/cdkey` 与游戏协议无关，也不依赖本仓库的其他包，可以单独拿去用。`apps/web` 的运行时依赖只有后端四个（hono、@hono/node-server、zod、@ltzj/protocol），前端与构建工具的依赖全在 devDependencies 里（打包后只是静态文件），见「Web 服务」。
 
 ## 快速开始
 
 需要 Node.js ≥ 22.18（实测 v24.21.0）和 pnpm。
 
 ```bash
-pnpm install                 # 除 typescript 和 @types 外，只装 wechat-qr 的三个纯 JS 库
-pnpm build                   # 构建五个包
-pnpm test                    # 141 个测试，不依赖网络和 wasm
+pnpm install                 # 装所有包的依赖：库的运行时第三方依赖只有 wechat-qr 的 3 个纯 JS 库，web 另有 hono / @hono/node-server / zod
+pnpm build                   # 构建所有包（含 apps/web 的前后端）
+pnpm test                    # 153 个测试，不依赖网络和 wasm
 pnpm typecheck
 
 pnpm cli selftest                                 # 离线：ns 自检、请求布局、加密
@@ -41,6 +42,28 @@ pnpm cli cdkey --text                              # 线上：还能用的兑换
 ```
 
 `pnpm exec ltzj …` 与 `pnpm cli …` 等价。
+
+## Web 服务
+
+`apps/web`（`@ltzj/web`）是一个单体 Web 骨架：后端 Hono 提供 `/api/*`，前端 React（Vite + Tailwind 4 + shadcn/ui）打包成静态文件，由同一个 Node 进程托管。业务页面还没做，骨架里留了两个示例当模板：区服表（TanStack Query + 表格）和事件流（SSE + 表单提交），接口目前有 health、zones（区服表，来自包内目录，不发任何游戏请求）、echo、events（SSE）。事件流里只有 `/api/*` 的请求（`/api/events` 自己除外），页面与静态资源不进事件流，但每个请求都会在 stderr 记一行。
+
+```bash
+pnpm build                     # 构建之后就是一个进程
+pnpm web                       # http://127.0.0.1:3000：API + 页面
+pnpm --filter @ltzj/web dev    # 开发：API 在 127.0.0.1:3000，vite 在 127.0.0.1:5173，/api 走代理
+
+# 单独拿走：只装运行时依赖 + dist，拷到哪里都能 node 起来
+pnpm deploy --filter @ltzj/web --prod /tmp/ltzj-web
+node /tmp/ltzj-web/dist/server/main.js
+```
+
+| 环境 | 值 |
+|---|---|
+| `LTZJ_WEB_PORT` / `LTZJ_WEB_HOST` | 端口与监听地址，默认 3000 / 127.0.0.1（非回环地址启动会提示） |
+| `LTZJ_WEB_STATIC` | 前端产物目录，默认 `dist/client`；目录不存在时只提供 API |
+| `LTZJ_WEB_API` | 开发时 vite 的 `/api` 代理目标 |
+
+加一个接口：`apps/web/server/routes/` 写路由，在 `server/index.ts` 装配，请求与响应的类型进 `apps/web/shared/schemas.ts`（前后端共用，前端只 `import type`）。加一个页面：`apps/web/src/pages/` 写组件，注册到 `src/App.tsx`，导航在 `src/components/layout/AppShell.tsx`。测试和 CLI 一样是 `node --test`（`createApp()` 不占端口，`app.request()` 直接应答）。
 
 ## 分层
 

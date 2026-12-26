@@ -1,0 +1,50 @@
+{
+  "name": "@ltzj/web",
+  "version": "0.1.0",
+  "description": "Web console skeleton for the 雷霆战机：集结 protocol toolkit: a Hono API and a React app served by one Node process",
+  "type": "module",
+  "private": true,
+  "license": "ISC",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && vite build",
+    "typecheck": "tsc -p tsconfig.server.json && tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "dev": "pnpm --filter \"@ltzj/web^...\" run build && { pnpm run dev:server & pnpm run dev:client & wait; }",
+    "dev:server": "node --watch server/main.ts",
+    "dev:client": "vite",
+    "start": "node dist/server/main.js"
+  },
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.2.0",
+    "@ltzj/protocol": "workspace:*",
+    "hono": "^5.0.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@fontsource-variable/geist": "^6.0.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-query": "^5.108.9",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.5",
+    "shadcn": "^4.24.1",
+    "tailwindcss": "^4.3.5",
+    "tw-animate-css": "^1.5.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
