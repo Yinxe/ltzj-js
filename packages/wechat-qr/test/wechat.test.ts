@@ -8,14 +8,17 @@ import {
 } from '../src/wechat.ts';
 import { hang, json, stubFetch } from './helpers.ts';
 
-const ticketInput = { appId: 'wx6673370e24cf0f9f', nonce: 'Ab12Cd34', timestamp: '1700000000', ticket: 'ticket-86-chars' };
+/** A stand-in for the appid: the real one is a public identifier, but there is no reason to keep it in a test. */
+const TEST_APP_ID = 'wx_test_app_id';
+
+const ticketInput = { appId: TEST_APP_ID, nonce: 'Ab12Cd34', timestamp: '1700000000', ticket: 'ticket-86-chars' };
 
 test('qrSignature is the sha1 of the string requireQRCode signs', () => {
   const expected = createHash('sha1')
-    .update('appid=wx6673370e24cf0f9f&noncestr=Ab12Cd34&sdk_ticket=ticket-86-chars&timestamp=1700000000', 'utf8')
+    .update('appid=wx_test_app_id&noncestr=Ab12Cd34&sdk_ticket=ticket-86-chars&timestamp=1700000000', 'utf8')
     .digest('hex');
   assert.equal(qrSignature(ticketInput.appId, ticketInput.nonce, ticketInput.ticket, ticketInput.timestamp), expected);
-  assert.equal(expected, '8d493e6fbe3e452c249539d7920f4ab7f9113d14');
+  assert.equal(expected, 'd68ba5367b955c04c5d63030b296a8a289293d3e');
 });
 
 test('randomNonce is eight characters of the alphabet', () => {
@@ -28,7 +31,7 @@ test('randomNonce is eight characters of the alphabet', () => {
 test('the two URLs are the ones the OpenSDK tasks build', () => {
   assert.equal(
     qrConnectUrl({ ...ticketInput, signature: 'sig' }),
-    `${WECHAT_QRCONNECT_URL}?appid=wx6673370e24cf0f9f&noncestr=Ab12Cd34&timestamp=1700000000&scope=snsapi_userinfo&signature=sig`,
+    `${WECHAT_QRCONNECT_URL}?appid=wx_test_app_id&noncestr=Ab12Cd34&timestamp=1700000000&scope=snsapi_userinfo&signature=sig`,
   );
   // the first poll has no `last`; then it is the `wx_errcode` of the poll before
   assert.equal(pollUrl('u1'), `${WECHAT_QR_POLL_URL}?f=json&uuid=u1`);
@@ -50,7 +53,7 @@ test('fetchQrcode sends the signed query and unpacks the answer', async () => {
   assert.equal(call.method, 'GET');
   assert.equal(call.url.origin + call.url.pathname, WECHAT_QRCONNECT_URL);
   assert.deepEqual(Object.fromEntries(call.url.searchParams), {
-    appid: 'wx6673370e24cf0f9f', noncestr: 'Ab12Cd34', timestamp: '1700000000', scope: 'snsapi_userinfo',
+    appid: 'wx_test_app_id', noncestr: 'Ab12Cd34', timestamp: '1700000000', scope: 'snsapi_userinfo',
     signature: qrSignature(ticketInput.appId, ticketInput.nonce, ticketInput.ticket, ticketInput.timestamp),
   });
   assert.deepEqual(answer, { uuid: 'uuid1', appName: '雷霆战机集结', image: new Uint8Array(Buffer.from('JPEGDATA')) });

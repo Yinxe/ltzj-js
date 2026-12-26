@@ -16,6 +16,10 @@ import { WeChatQrClient, WX_QR_STATUS, randomNonce, stoppedError, type QrPoll } 
 /**
  * `wxAppID` of the UG config (`/user/device/init`), as read on 2026-12-26: the 移动应用 the Android
  * build of this game logs in with.
+ *
+ * 公开标识符，不是密钥：它就在每个微信 OAuth 链接的 `appid=` 里（包括扫码确认页），也在 APK 里。
+ * GitHub 的 secret scanning 会把它当 “Tencent WeChat API App ID” 报出来，那是误报——它没有可泄露的
+ * 权限，需要保密的是 AppSecret，那个不在本仓库里。
  */
 export const DEFAULT_WECHAT_APP_ID = 'wx6673370e24cf0f9f';
 
