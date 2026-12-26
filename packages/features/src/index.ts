@@ -26,3 +26,7 @@ export type {
   ClientPipelineOptions, ClientPipelineReport, ClientVarKey, PipelineStep, PipelineStepName,
 } from './pipeline.ts';
 export { Player } from './player.ts';
+export { BATTLE_EVENT, classSignature, SIGNATURE_CODES, Telemetry } from './telemetry.ts';
+export type {
+  BattleEventName, NsTelemetry, SignatureRegistry, TelemetryCounts,
+} from './telemetry.ts';

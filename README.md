@@ -29,7 +29,7 @@ docs/                          笔记：decrypt.md、api.md、hotupdate.md，以
 ```bash
 pnpm install                 # 除 typescript 和 @types 外，只装 wechat-qr 的三个纯 JS 库
 pnpm build                   # 构建五个包
-pnpm test                    # 134 个测试，不依赖网络和 wasm
+pnpm test                    # 141 个测试，不依赖网络和 wasm
 pnpm typecheck
 
 pnpm cli selftest                                 # 离线：ns 自检、请求布局、加密
@@ -48,7 +48,7 @@ pnpm cli cdkey --text                              # 线上：还能用的兑换
 |---|---|---|
 | `@ltzj/ns` | 加载 wasm，暴露 `d / e / ge / gs / ga / fp / n`，接口同游戏里的 `ns.ts`；`loadNs()` 无参可用 | — |
 | `@ltzj/protocol` | 把一条请求构造对、加密、发出去、解密回来；两条连接各自的 `cmdSequence` 规则；串行队列；`uid/sid` 会话；服务器时间偏移；错误码名称；`request / response / error` 事件；默认就是 Android 的 HTTP/TLS 指纹传输 | 不知道任何命令的含义：哪条命令是握手、心跳由谁发，都在功能层；不假装 Node 能改 ClientHello 的扩展顺序（见 docs/api.md） |
-| `@ltzj/features` | 登录链路（`appLogin → login → lateLogin → index → 心跳`）、登录后完整请求序列与节奏（`ClientPipeline` / `Pacing`，需要显式打开）、退出、心跳、公告；日志 | 不模拟原生反作弊，不伪造 `data1` / `data2` |
+| `@ltzj/features` | 登录链路（`appLogin → login → lateLogin → index → 心跳`）、登录后完整请求序列与节奏（`ClientPipeline` / `Pacing`，需要显式打开）、退出、心跳、公告；wasm 反作弊通道的封装（`telemetry`，库不自己调）；日志 | 不模拟原生反作弊，不伪造 `data1` / `data2`；不预置 22 个类的签名（那些类不在本仓库） |
 | `@ltzj/wechat-qr` | 扫码登录：向 UG 取 ticket、向微信取二维码并轮询、拿微信的 code 换 `loginResult`；终端里打印二维码，Web 端直接用原始图片 | 不在终端以外的界面里做交互 |
 | `@ltzj/cdkey` | 最新兑换码：`GET runjs.work/transformer/project?id=e73c35`，解出每一行兑换码、奖励、有效期和「最新」标记；`activeCdkeys` 等筛选函数 | 不兑换（那是 `UpCmdCdKey`，属于协议层）；不保证数据源可用 |
 | `@ltzj/cli` | 命令行，见 [docs/api.md](docs/api.md) | — |
@@ -123,4 +123,4 @@ python3 -I scripts/net/catalog.py                                         # 只�
 - 线上心跳没有验证过：`ltzj heartbeat --seconds 30` 可以在有会话时测。
 - 没做：重连/重发、`UpCmdMultiRequest`、WebSocket 通道。
 - 兑换码列表来自第三方（RunJS 项目「数据备份-ltzj」，手工维护），不是官方数据源：地址、格式都可能变，也可能停更；2026-12-26 实测可用，格式和推断见 [docs/api.md](docs/api.md)。
-- 本库复刻的是客户端的协议行为：字段顺序、版本号、序号、串行发送、心跳节奏。网络层默认就按 Android 客户端的指纹发：请求头顺序、`Dalvik/…` 的 `User-Agent`、Conscrypt 形状的 TLS 参数（`--no-fingerprint` 才换回 `fetch`）。登录后那一串请求与随机间隔是可选的（`--pipeline`；客户端本身发固定 10 秒心跳，所以心跳不加抖动）。这些依据都来自读代码，**没有和真机抓包对比过**，抖动的默认范围也是猜的。不伪造原生反作弊数据（`data1`、`head.data2`）。
+- 本库复刻的是客户端的协议行为：字段顺序、版本号、序号、串行发送、心跳节奏。网络层默认就按 Android 客户端的指纹发：请求头顺序、`Dalvik/…` 的 `User-Agent`、Conscrypt 形状的 TLS 参数（`--no-fingerprint` 才换回 `fetch`）。登录后那一串请求与随机间隔是可选的（`--pipeline`；客户端本身发固定 10 秒心跳，所以心跳不加抖动）。这些依据都来自读代码，**没有和真机抓包对比过**，抖动的默认范围也是猜的。不伪造原生反作弊数据（`data1`、`head.data2`）。wasm 里的 `ga` / `fp` / `gs` 是真 wasm，封在 `Features.telemetry` 里但库里不自己调；那 22 个类的签名算不出来，因为类的源码在游戏包里。

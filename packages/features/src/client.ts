@@ -13,11 +13,12 @@ import type { Logger } from './log/types.ts';
 import { ClientPipeline, type ClientPipelineOptions, type ClientPipelineReport } from './pipeline.ts';
 import { Notices, type FetchNoticesOptions, type NoticesResult } from './notice.ts';
 import { Player } from './player.ts';
+import { Telemetry, type NsTelemetry } from './telemetry.ts';
 
 export interface FeaturesOptions {
   protocol: ProtocolClient;
   /** Used directly for `ns.n()` (the heartbeat's `someData`); `@ltzj/ns` satisfies it. */
-  ns: NsRuntime;
+  ns: NsRuntime & Partial<NsTelemetry>;
   /** Default: logs nothing. */
   log?: Logger;
   /** Start the heartbeat once `login()` succeeded, as the client does after `DownCmdLogin`. Default true. */
@@ -78,6 +79,8 @@ export class Features {
   readonly pipeline: ClientPipeline;
   /** State of the native collector as the server last set it. */
   readonly anticheat = { enabled: false, raw: '' };
+  /** The wasm's own anti-cheat channel: `ns.ga` / `ns.fp` / `ns.gs`. */
+  readonly telemetry: Telemetry;
 
   private readonly autoHeartbeat: boolean;
   private readonly events = new EventEmitter();
@@ -88,6 +91,7 @@ export class Features {
     this.protocol = options.protocol;
     this.ns = options.ns;
     this.log = (options.log ?? noopLogger).child('features');
+    this.telemetry = new Telemetry(options.ns, this.log);
     this.autoHeartbeat = options.heartbeat ?? true;
     this.auth = new Auth(this.protocol, this.log);
     this.heartbeat = new Heartbeat(this.protocol, options.ns, this.log, options.heartbeatOptions);

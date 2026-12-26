@@ -169,6 +169,24 @@ try {
 | `ga` / `fp` | `CommonUtilsImpl.registerFunc` | 上报 22 个类的源码签名和战斗事件 |
 | `gs` | `BattleData` | 提交整份战斗数据，配合 `battleMode` |
 
+前面两行是 TP2（`com.tencent.tersafe2.TP2Sdk` → `TssSdk.getsdkantidata` → `libtersafe2.so`）的 native 采集：`getReportData()`（`data1`，不超过 1024 字节）和 `getReportData2()`（`data2`，不超过 128 字节），`CloverUtils` Base64 之后交给 JS。`D007` 只开关这一条。
+
+`ga` / `fp` / `gs` 是另一条，在 wasm 里，没有开关，一直在调。`@ltzj/ns` 里有同一份 wasm，所以这一条可以按客户端的方式真调：`Features.telemetry`（`packages/features/src/telemetry.ts`）把它们封出来了，`ltzj selftest` 也会各调一次。
+
+### wasm 通道：`ga` / `fp` / `gs`
+
+| 导出 | wasm 签名 | 调用处 | 传的东西 |
+|---|---|---|---|
+| `gs` | `(ptr, len, retptr, mode)`，无返回 | `BattleData` | 整份战斗数据 JSON + `battleMode` |
+| `ga` | `(i32, i32)` | BattleMgr / StageMgr / DashMgr / Bomb / PlaneMgr / EntityMgr / BossMgr，以及 `CommonUtilsImpl.registerFunc` | 战斗事件 0–7、类签名 10001–10022 |
+| `fp` | `(i32, i32)` | `CommonUtilsImpl.registerFunc(true)` | 同格式的第二张登记表（同样 10001–10022） |
+
+`ga` 的战斗事件（编号从调用点读出来，含义是推断）：`0` BattleMgr 每帧 `ga(0, state)`、`1` StageMgr 每个 action `ga(1, dashNum>0?1:0)`、`2` DashMgr 冲刺结束、`3` Bomb 手动炸弹、`5` PlaneMgr 复活、`6` EntityMgr 清敌人、`7` BossMgr Boss 动作；`4` 没有调用点。对应 `BATTLE_EVENT`，`telemetry.event('bomb')` 之类。
+
+`10001`–`10022` 是类签名：`getSign` 取类原型上每个 getter / setter / 方法的 `toString()`（含 `constructor`），按 UTF-16 码元做 `n = (n<<5) - n + c` 的 32 位滚动哈希（客户端的 `n &= n` 只是把值压成 int32）。所以它查的是**这些方法的源码文本有没有被改**，格式变了哈希就变。`telemetry.classSignature(prototype)` 是逐字移植，`registerSignatures('ga' | 'fp', [...])` 按 `10001 + i` 递进去。
+
+**本库没有的东西**：那 22 个类的源码在游戏包里，不在这个仓库，所以库里不预置任何签名值——编一个是假的，会给出一条比不发更糟的信号。库里也没有实现战斗相关请求（`UpCmdPveGame1` / `UpCmdPveGameEnd` / `UpCmdPveGameCheck`），这些导出只封了封装与调用点，**没有接进任何请求**，跑普通脚本时 `calls` 一直是 0。
+
 也就是说：单条请求（登录、拉数据、查询类）只依赖 `head` 和请求体本身；战斗结算类接口的校验在 wasm 内部，本库不覆盖。
 
 ## 指纹与节奏
@@ -261,7 +279,7 @@ console.log(outcome.pipeline?.steps);                                       // �
 |---|---|
 | `@ltzj/ns` | wasm 加载器，包内自带 `ns.wasm`；`loadNs()` 无参可用，查找顺序：显式路径 → `$LTZJ_NS_WASM` → 包内副本 |
 | `@ltzj/protocol` | 纯协议：目录、请求构造、加解密、两条连接的序号、串行传输、会话、服务器时钟、错误码；只暴露 `request / response / error` 事件；传输默认是 Android 的 HTTP/TLS 指纹（`fingerprint.ts` / `transport-http1.ts`） |
-| `@ltzj/features` | 功能层：登录链路、登录后的完整请求序列与节奏（`ClientPipeline` / `Pacing`）、退出、心跳、公告、拉取角色数据；日志（可插拔 logger、`[上行]`/`[下行]` 流量记录、脱敏、文件 sink） |
+| `@ltzj/features` | 功能层：登录链路、登录后的完整请求序列与节奏（`ClientPipeline` / `Pacing`）、退出、心跳、公告、拉取角色数据、wasm 反作弊通道（`Telemetry` / `classSignature`）；日志（可插拔 logger、`[上行]`/`[下行]` 流量记录、脱敏、文件 sink） |
 | `@ltzj/wechat-qr` | 扫码登录：UG 的 `wxLoginTicket` / `wxLogin`、微信 OpenSDK 的扫码 OAuth、终端里的二维码。`qrcode` 事件带上原始图片（Web 端直接渲染 `dataUrl`）和终端文本 |
 | `@ltzj/cdkey` | 最新兑换码：`GET runjs.work/transformer/project?id=e73c35`，解出每个码的奖励、有效期、备注和「新」标记；`activeCdkeys` / `newCdkeys` / `findCdkey` 等筛选函数。取回与解析分开，`parseEnvelope` / `parseCdkeys` 可对保存下来的文本单独用 |
 
@@ -297,7 +315,16 @@ qr.on('scanned', () => console.error('已扫码，请在手机上确认'));
 const { openId, uid } = await game.loginWith(qr); // 等扫码确认 → loginResult → appLogin → login → lateLogin → index → 心跳
 ```
 
-日志的级别：`error` 请求失败、心跳超时、传输错误；`warn` 服务器开启 `D007`、心跳被拒或漏响应；`info` 登录各步骤、心跳启停、公告条数；`debug` 每条请求与响应（脱敏后的明文）；`trace` 再加密文头。`sid`、`openId`、`token`、`secret`、`key`、`wxOpenID`、`password` 在进任何 sink 之前打码。外部日志库通过 `Sink` 接入。
+日志的级别：`error` 请求失败、心跳超时、传输错误；`warn` 服务器开启 `D007`、心跳被拒或漏响应；`info` 登录各步骤、心跳启停、公告条数；`debug` 每条请求与响应（脱敏后的明文）、`telemetry.ga` / `fp` / `gs`；`trace` 再加密文头。`sid`、`openId`、`token`、`secret`、`key`、`wxOpenID`、`password` 在进任何 sink 之前打码。外部日志库通过 `Sink` 接入。
+
+wasm 的 `ga` / `fp` / `gs` 要自己发的时候：
+
+```ts
+game.telemetry.event('bomb');                      // ga(3, 0)，编号见 BATTLE_EVENT
+game.telemetry.gs({ battleMode: 1 }, 1);           // 整份战斗数据 + battleMode
+game.telemetry.registerSignatures('fp', sigs);     // 10001…，sigs 是 classSignature(prototype) 的真值
+game.telemetry.calls;                             // { ga, fp, gs }，默认全是 0：库不自己调
+```
 
 ## 命令行
 
