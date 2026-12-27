@@ -3,8 +3,11 @@
 
 import { AppShell } from '@/components/layout/AppShell';
 import { Events } from '@/pages/Events';
+import { Login } from '@/pages/Login';
 import { NotFound } from '@/pages/NotFound';
 import { Overview } from '@/pages/Overview';
+import { Register } from '@/pages/Register';
+import { Users } from '@/pages/admin/Users';
 import { Zones } from '@/pages/Zones';
 import { Route, Routes } from 'react-router';
 
@@ -15,6 +18,9 @@ export function App() {
         <Route index element={<Overview />} />
         <Route path="zones" element={<Zones />} />
         <Route path="events" element={<Events />} />
+        <Route path="login" element={<Login />} />
+        <Route path="register" element={<Register />} />
+        <Route path="admin/users" element={<Users />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

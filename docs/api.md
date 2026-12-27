@@ -114,7 +114,7 @@
 
 ### 兑换码（`@ltzj/cdkey`）
 
-兑换码在游戏里怎么用见上表；这个包只管把最新的码取回来。码由第三方整理后放在 RunJS 的公开项目「数据备份-ltzj」（`id` 为 `e73c35`，昵称「小灰灰」，2024-12-06 创建）里**手工维护**，不是官方数据源，地址和格式都可能变。包不依赖本仓库的其他包，也没有第三方依赖，只用 Web 标准的 `fetch` 和 `AbortSignal`；接口允许跨域，所以浏览器里应当也能直接调（没有在浏览器里实测）。
+兑换码在游戏里怎么用见上表；这个包只管把最新的码取回来。码由第三方整理后放在 RunJS 的公开项目「数据备份-ltzj」（`id` 为 `e73c35`，昵称「小灰灰」，2024-12-06 创建）里**手工维护**，不是官方数据源，地址和格式都可能变。包不依赖本仓库的其他包，也没有第三方依赖，只用 Web 标准的 `fetch` 和 `AbortSignal`；接口允许跨域，浏览器里可以直接调：2026-12-27 在控制台概览页的兑换码卡片里实测直连成功（26 个码，源 `updateTime` 2026/12/27）。
 
 | 项 | 值 |
 |---|---|
@@ -382,7 +382,7 @@ $B qr-login --pipeline                     # 扫码登录 + 完整序列
 | `packages/wechat-qr/` | `@ltzj/wechat-qr`：扫码登录 | 跟踪 |
 | `packages/cdkey/` | `@ltzj/cdkey`：最新兑换码，取自 RunJS 上的公开列表；`test/fixtures/project.json` 是 2026-12-26 的一份真实响应 | 跟踪 |
 | `apps/cli/` | `@ltzj/cli`：命令行 | 跟踪 |
-| `apps/web/` | `@ltzj/web`：Web 控制台骨架（Hono API + React 单进程），区服表与事件流两个示例，12 个 `node --test` 测试；README 的「Web 服务」 | 跟踪 |
+| `apps/web/` | `@ltzj/web`：Web 控制台骨架（Hono API + React 单进程），区服表与事件流两个示例，账号（注册/登录/长期会话）与 `admin`/`user` 角色，概览页兑换码卡片（浏览器直连 RunJS + `localStorage` 记录已使用/历史）；28 个 `node --test` 测试；README 的「Web 服务」 | 跟踪 |
 | `scripts/net/catalog.py` | 从主包和 `config/auto` 生成目录（JSON、TS 类型、表格） | 跟踪 |
 | `scripts/hotupdate/` | 应用线上热更（下载、校验、解包、解密），见 [hotupdate.md](hotupdate.md) | 跟踪 |
 | `docs/api-catalog.md` | 目录表格 | 跟踪，勿手改 |

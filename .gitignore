@@ -34,3 +34,6 @@ ltzj-qrcode.jpg
 
 # 热更新下载/解包/解密产物，由 scripts/hotupdate/apply.mjs 重新产出
 hot-update/
+
+# Web 控制台的账号库（SQLite），运行后由 server/main.ts 生成
+apps/web/data/

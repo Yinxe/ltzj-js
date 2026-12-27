@@ -6,15 +6,28 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context, type Next } from 'hono';
 import type { ApiError } from '../shared/schemas.ts';
 import { EventBus } from './events.ts';
-import { isApiPath, requestLog, type Note } from './middleware.ts';
+import type { Mailer } from './mailer.ts';
+import { isApiPath, requestLog, sessionAuth, type AppEnv, type Note } from './middleware.ts';
+import { adminRoute } from './routes/admin.ts';
+import { authRoute } from './routes/auth.ts';
 import { echoRoute } from './routes/echo.ts';
 import { eventsRoute } from './routes/events.ts';
 import { healthRoute } from './routes/health.ts';
 import { zonesRoute } from './routes/zones.ts';
+import { UserStore } from './store.ts';
 
 export interface AppOptions {
   /** Default: a new one. */
   bus?: EventBus;
+  /**
+   * Where the accounts live. Default: an in-memory SQLite, which is right for tests and for a
+   * server you restart without wanting anything kept; main.ts passes a file for real deployments.
+   */
+  store?: UserStore;
+  /** The email that always registers as admin. Default: none — the first user becomes admin. */
+  adminEmail?: string;
+  /** Sends verification codes. Default: the development fallback that logs and echoes them. */
+  mailer?: Mailer;
   /**
    * Where the built client is (dist/client), as an absolute path. Given, the pages and their assets
    * are served from it; left out (development, when vite serves them), only the API is.
@@ -36,26 +49,39 @@ function errorBody(error: unknown): ApiError {
   return { error: error instanceof Error ? error.message : String(error) };
 }
 
+export interface ApiDependencies {
+  bus: EventBus;
+  note: Note;
+  store: UserStore;
+  adminEmail?: string;
+  mailer: Mailer;
+}
+
 /** The API alone, as mounted at /api. */
-export function createApi(bus: EventBus, note: Note): Hono {
-  const api = new Hono()
+export function createApi(deps: ApiDependencies): Hono<AppEnv> {
+  const api = new Hono<AppEnv>()
     .route('/health', healthRoute())
     .route('/zones', zonesRoute())
-    .route('/echo', echoRoute(bus))
-    .route('/events', eventsRoute(bus));
+    .route('/echo', echoRoute(deps.bus))
+    .route('/events', eventsRoute(deps.bus))
+    .route('/auth', authRoute({ store: deps.store, mailer: deps.mailer, adminEmail: deps.adminEmail }))
+    .route('/admin', adminRoute(deps.store));
   api.onError((error, c) => {
-    note(`error: ${errorBody(error).error}`);
+    deps.note(`error: ${errorBody(error).error}`);
     return c.json<ApiError>({ error: 'internal error' }, 500);
   });
   return api;
 }
 
-export function createApp(options: AppOptions = {}): Hono {
+export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   const bus = options.bus ?? new EventBus();
   const note = options.log ?? ((line: string) => process.stderr.write(`${line}\n`));
-  const app = new Hono();
+  const store = options.store ?? new UserStore({ path: ':memory:' });
+  const mailer = options.mailer ?? { mode: 'dev', sendCode: () => Promise.resolve() };
+  const app = new Hono<AppEnv>();
   app.use('*', requestLog(bus, note));
-  app.route('/api', createApi(bus, note));
+  app.use('/api/*', sessionAuth(store));
+  app.route('/api', createApi({ bus, note, store, adminEmail: options.adminEmail, mailer }));
   app.notFound((c) => {
     if (isApiPath(c.req.path)) return c.json<ApiError>({ error: 'not found' }, 404);
     return c.body('Not Found', 404);

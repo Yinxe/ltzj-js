@@ -1,8 +1,10 @@
-// The start page: what this process is, and where the example pages are.
+// The start page: what this process is, the 兑换码 of the day straight from the browser, and
+// where the example pages are.
 
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Globe, Radio } from 'lucide-react';
 import { Link } from 'react-router';
+import { CdkeyCard } from '@/components/cdkeys/CdkeyCard';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api';
@@ -72,6 +74,8 @@ export function Overview() {
           </Link>
         </CardContent>
       </Card>
+
+      <CdkeyCard />
 
       <Card className="md:col-span-2">
         <CardHeader>

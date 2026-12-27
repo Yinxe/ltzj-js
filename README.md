@@ -21,16 +21,16 @@ scripts/                       研究工具（不是库）
 docs/                          笔记：decrypt.md、api.md、hotupdate.md，以及生成的 api-catalog.md
 ```
 
-依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象，所以能用桩测试。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，依赖三个纯 JS 的公开库（`jpeg-js`、`jsqr`、`qrcode`）；其余包运行时零依赖。`@ltzj/cdkey` 与游戏协议无关，也不依赖本仓库的其他包，可以单独拿去用。`apps/web` 的运行时依赖只有后端四个（hono、@hono/node-server、zod、@ltzj/protocol），前端与构建工具的依赖全在 devDependencies 里（打包后只是静态文件），见「Web 服务」。
+依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象，所以能用桩测试。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，依赖三个纯 JS 的公开库（`jpeg-js`、`jsqr`、`qrcode`）；其余包运行时零依赖。`@ltzj/cdkey` 与游戏协议无关，也不依赖本仓库的其他包，可以单独拿去用。`apps/web` 的运行时依赖只有后端五个（hono、@hono/node-server、zod、@ltzj/protocol、nodemailer），前端与构建工具的依赖全在 devDependencies 里（打包后只是静态文件；概览页的 `@ltzj/cdkey` 也由前端打包进去），见「Web 服务」。
 
 ## 快速开始
 
 需要 Node.js ≥ 22.18（实测 v24.21.0）和 pnpm。
 
 ```bash
-pnpm install                 # 装所有包的依赖：库的运行时第三方依赖只有 wechat-qr 的 3 个纯 JS 库，web 另有 hono / @hono/node-server / zod
+pnpm install                 # 装所有包的依赖：库的运行时第三方依赖只有 wechat-qr 的 3 个纯 JS 库，web 另有 hono / @hono/node-server / zod / nodemailer
 pnpm build                   # 构建所有包（含 apps/web 的前后端）
-pnpm test                    # 153 个测试，不依赖网络和 wasm
+pnpm test                    # 169 个测试，不依赖网络和 wasm
 pnpm typecheck
 
 pnpm cli selftest                                 # 离线：ns 自检、请求布局、加密
@@ -47,6 +47,15 @@ pnpm cli cdkey --text                              # 线上：还能用的兑换
 
 `apps/web`（`@ltzj/web`）是一个单体 Web 骨架：后端 Hono 提供 `/api/*`，前端 React（Vite + Tailwind 4 + shadcn/ui）打包成静态文件，由同一个 Node 进程托管。业务页面还没做，骨架里留了两个示例当模板：区服表（TanStack Query + 表格）和事件流（SSE + 表单提交），接口目前有 health、zones（区服表，来自包内目录，不发任何游戏请求）、echo、events（SSE）。事件流里只有 `/api/*` 的请求（`/api/events` 自己除外），页面与静态资源不进事件流，但每个请求都会在 stderr 记一行。
 
+**兑换码。** 概览页（`/`）有一张「兑换码」卡片：浏览器直接用 `@ltzj/cdkey` 的 `fetchCdkeys()` 请求 RunJS 公开列表（接口允许跨域，不经过本服务的 API）。本机 `localStorage['ltzj-cdkeys']` 按 `code` 去重保存所有见过的码（含已过期/下架的历史码，`version: 1`）；每次刷新把新列表合并进去，`firstSeenAt` 与 `usedAt` 保留不变。复制一次就记 `usedAt`（显示「已使用」，可再次复制）；卡片里用「可用」「历史」两个页签（shadcn Tabs）：「可用」是最新列表里的限时未过期码，源数据标新的（`n`）置顶，其余按到期时间从晚到早排（快到期的在下面），距到期 24 小时内的带「即将过期」徽章；「历史」是永久码、已过期和已下架的码（新的同样置顶）。「新」徽章来自源数据的 `n` 标记（`cdkey.isNew`）；某个码在本机第一次出现的时间记在 `firstSeenAt`（按 `code` 去重，同一个码只有一条）。来源是第三方手工维护的列表，不保证可用。
+
+**账号与权限。** 有注册、登录、退出和两种角色（`admin` / `user`），账号存在 SQLite 里（Node 自带的 `node:sqlite`，默认 `apps/web/data/web.sqlite3`，不进 git）。规则：
+
+- 注册只接受 `@qq.com`，两步：`POST /api/auth/request-code` 发 6 位验证码（10 分钟有效，同邮箱 60 秒内不能重发，最多试错 5 次），`POST /api/auth/register` 带邮箱、验证码、密码（≥ 8 位）、可选昵称。密码用 `crypto.scrypt` 加盐存哈希，会话 token 也只存 sha256。
+- 登录会话**不过期**：服务端只有退出登录（`POST /api/auth/logout`）才删会话；浏览器 Cookie `ltzj_session` 是 HttpOnly、SameSite=Lax、保留 1 年。`GET /api/auth/me` 认 Cookie 返回当前用户，否则 401。
+- 管理员：配置了 `LTZJ_WEB_ADMIN_EMAIL` 时只有那个邮箱注册为 `admin`；没配时**第一个注册的用户**自动是 `admin`，之后都是 `user`。示例权限接口 `GET /api/admin/users`（顶栏出现「用户」页）只有 `admin` 能看：匿名 401、普通用户 403。
+- 验证码默认**控制台兜底**（开发用）：没配 SMTP 时验证码打到服务端 stderr，接口应答里也带 `devCode`，注册页会直接显示。配了 `LTZJ_WEB_SMTP_*` 就用 nodemailer 走真邮件，`devCode` 不再出现。
+
 ```bash
 pnpm build                     # 构建之后就是一个进程
 pnpm web                       # http://127.0.0.1:3000：API + 页面
@@ -62,6 +71,9 @@ node /tmp/ltzj-web/dist/server/main.js
 | `LTZJ_WEB_PORT` / `LTZJ_WEB_HOST` | 端口与监听地址，默认 3000 / 127.0.0.1（非回环地址启动会提示） |
 | `LTZJ_WEB_STATIC` | 前端产物目录，默认 `dist/client`；目录不存在时只提供 API |
 | `LTZJ_WEB_API` | 开发时 vite 的 `/api` 代理目标 |
+| `LTZJ_WEB_DB` | SQLite 文件路径，默认 `data/web.sqlite3`（相对 `apps/web`，部署目录下也在包内） |
+| `LTZJ_WEB_ADMIN_EMAIL` | 设为管理员角色的邮箱（小写）；不设则首个注册用户是管理员 |
+| `LTZJ_WEB_SMTP_HOST` / `_PORT` / `_USER` / `_PASS` / `_FROM` | 注册验证码的 SMTP（`HOST` 不设就不发信、改走控制台兜底；QQ 邮箱用 `smtp.qq.com` + 授权码，`FROM` 默认同 `USER`） |
 
 加一个接口：`apps/web/server/routes/` 写路由，在 `server/index.ts` 装配，请求与响应的类型进 `apps/web/shared/schemas.ts`（前后端共用，前端只 `import type`）。加一个页面：`apps/web/src/pages/` 写组件，注册到 `src/App.tsx`，导航在 `src/components/layout/AppShell.tsx`。测试和 CLI 一样是 `node --test`（`createApp()` 不占端口，`app.request()` 直接应答）。
 
