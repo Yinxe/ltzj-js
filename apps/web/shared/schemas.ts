@@ -1,6 +1,7 @@
 // What the client and the server agree on: the request bodies with their rules, and the shapes of the
 // JSON answers. The client imports the types only (`import type`), so zod stays on the server.
 
+import type { ClaimJudgement, ClaimVerdict, DailyGroup } from '@ltzj/features';
 import type { Zone } from '@ltzj/protocol';
 import { z } from 'zod';
 
@@ -124,4 +125,242 @@ export interface ApiError {
   error: string;
   /** The zod issues of a request body that did not validate. */
   issues?: unknown[];
+}
+
+// ── game ─────────────────────────────────────────────────────────────────────
+
+export type QrStatus = 'starting' | 'qrcode' | 'scanned' | 'success' | 'error' | 'cancelled';
+
+/** One WeChat QR login attempt: `POST /api/game/qr`, `GET /api/game/qr/:id`, SSE `kind: "qr"`. */
+export interface QrState {
+  id: string;
+  status: QrStatus;
+  /** The QR code as an `<img src>` data URL, from `qrcode` on. */
+  dataUrl?: string;
+  /** What the QR code encodes, when it could be read. */
+  url?: string;
+  appName?: string;
+  /** Why it failed. */
+  error?: string;
+  /** The account once the login succeeded. */
+  accountId?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** `POST /api/game/qr` and `GET /api/game/qr/:id`. */
+export interface QrResult {
+  qr: QrState;
+}
+
+/** A bound game account as the API shows it: no `sid`, no `openId`. */
+export interface GameAccount {
+  id: number;
+  ownerId: number;
+  ownerName: string;
+  ownerEmail: string;
+  /** The in-game nickname of the last snapshot (`DownCmdFriendList` self entry, else `playerPo.nick`); "" without one. */
+  nickname: string;
+  /** The UG SDK identity from the QR login's `loginResult`: `name` is what `UpCmdAppLogin` sends as `loginId` — an id, not a display name. */
+  name: string;
+  loginName: string;
+  xsdkUid: string;
+  /** This account's own `ug_device_id` (32 hex): one per game account, never shared. */
+  deviceId: string;
+  /** `DownCmdLogin.uid`; "" before the first login. */
+  gameUid: string;
+  serverId?: number;
+  online: boolean;
+  /** Unix ms, while online. */
+  onlineSince?: number;
+  createdAt: number;
+  updatedAt: number;
+  /** Unix ms of the last `DownCmdLogin`. */
+  lastLoginAt?: number;
+}
+
+/** `GET /api/game/accounts`. */
+export interface GameAccountsResult {
+  accounts: GameAccount[];
+}
+
+/** `kind: "account"` on the SSE stream, and what the game service broadcasts. */
+export interface AccountEventData {
+  /** `updated`: the stored player snapshot changed (a heartbeat brought new mail). */
+  action: 'online' | 'offline' | 'removed' | 'updated';
+  accountId: number;
+  account?: GameAccount;
+  /** e.g. `timeout` when the heartbeat gave up. */
+  reason?: string;
+}
+
+/** One announcement from the CDN list. */
+export interface GameNotice {
+  title: string;
+  content: string;
+  channel: number;
+  device: number;
+  startDate?: string;
+  endDate?: string;
+  type: number;
+  tab: number;
+  version: number;
+  remark?: string | null;
+}
+
+/** `GET /api/game/notices`; no login needed. */
+export interface GameNotices {
+  notices: GameNotice[];
+  /** How many the CDN sent before the channel/time filter. */
+  total: number;
+  url: string;
+  fetchedAt: number;
+  source: 'cdn' | 'fallback';
+}
+
+/** `GET /api/game/version`: from the packaged catalog, no network. */
+export interface GameVersion {
+  clientVersion: string;
+  buildVersion: number;
+  /** `head.headVersion` (`NetConstant.CLIENT_REQUEST_HEAD_VERSION`). */
+  protocolVersion: number;
+  /** Hash of the game bundle the catalog was read from, e.g. `0af104ac`. */
+  bundleHash: string;
+  httpCommands: number;
+  wsCommands: number;
+  /** Release zone id. */
+  zone: number;
+  cdnUrl: string;
+}
+
+// ── account detail ───────────────────────────────────────────────────────────
+
+/** `POST /api/game/accounts/:id/claim`: what to claim; the fields mirror the client's requests. */
+export const claimInput = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('reward'), type: z.number().int(), id: z.number().int() }),
+  z.object({ kind: z.literal('actionAward'), actionId: z.number().int() }),
+  z.object({ kind: z.literal('mail'), id: z.number().int() }),
+  /** One entry of `AccountRewards.daily`, by its `key`. */
+  z.object({ kind: z.literal('daily'), key: z.string().min(1).max(64) }),
+]);
+export type ClaimInput = z.infer<typeof claimInput>;
+
+/** The player data the client reads out of `DownCmdIndex`, flattened. */
+export interface PlayerSummary {
+  nickname: string;
+  headUrl: string;
+  power: number;
+  coin: number;
+  diamond: number;
+  energy: number;
+  pvpCoin: number;
+  coupon: number;
+  skinFragment: number;
+  personalFragment: number;
+  privilegeAllLife: number;
+  vipLevel: number;
+  vipRecharge: number;
+  /** `playerPo.stageState`, e.g. `12-3`. */
+  stage: string;
+  packUsed: number;
+  packCapacity: number;
+  guideStep: number;
+  pilots: number;
+  equips: number;
+  items: number;
+  friends: number;
+  endlessWeekScore: number;
+  /** `gainedAidReward` / `aidRewardLimit`: the help gold gained today and its cap. */
+  aidGold: { gained: number; limit: number };
+  /** `elM1` / `elM1Limit`: the endless coin gained today and its cap. */
+  endlessCoin: { gained: number; limit: number };
+}
+
+export type { ClaimJudgement, ClaimVerdict, DailyGroup };
+
+/**
+ * One daily free item — a 商城 free good or pack, a store fund, a 寻宝 free draw, a 转盘 free
+ * spin, the 星辉兑换 free item, a 星际探索 bonus, a 十年集结 reward — with whether the client's
+ * own panel would send its claim.
+ */
+export interface DailyItem {
+  /** What the claim takes (`kind: 'daily'`): `storeFree:3`, `fund`, `wheel`, … */
+  key: string;
+  group: DailyGroup;
+  /** The group's name in the game: 商城, 商店基金, 寻宝, … */
+  groupName: string;
+  name: string;
+  /** What it gives and how often, in short. */
+  detail: string;
+  progress?: number;
+  max?: number;
+  /** Server time (ms) it is free again at; the page counts down to it. */
+  availableAt?: number;
+  /** The client only sends this claim after a rewarded video ad: the page shows an 「广告」 badge. */
+  ad?: boolean;
+  judgment: ClaimJudgement;
+}
+
+/**
+ * One entry of the reward center that is in progress (`rewardStatePo.doing`), with what the
+ * config table says about it and whether the real client would claim it.
+ */
+export interface RewardCenterItem {
+  /** `RewardType`: 1 Task, 2 Achievement, 3 Activity — what `UpCmdGainReward` takes. */
+  type: number;
+  category: 'task' | 'achievement' | 'activity';
+  categoryName: string;
+  id: number;
+  /** The config row's name; `奖励 #id` when the table has no such row. */
+  name: string;
+  desc?: string;
+  /** `rewardList[].collect`, when the list has the entry, and the row's `maxNum`. */
+  progress?: number;
+  max?: number;
+  judgment: ClaimJudgement;
+}
+
+/** One unclaimed action award (`actionAwards[].status === 0`). */
+export interface ActionAwardItem {
+  actionId: number;
+  name: string;
+  status: number;
+  judgment: ClaimJudgement;
+}
+
+/** One unclaimed system mail from the heartbeat's `sysMsgs` (`state === 1`). */
+export interface SystemMail {
+  id: number;
+  title: string;
+  msg: string;
+  type: number;
+  /** 0 已领取 (`HasGain`), 1 未领取 (`HasNotGain`). */
+  state: number;
+  reward: string;
+  /** `endDt`, when the mail expires. */
+  endTime?: number;
+  judgment: ClaimJudgement;
+}
+
+/**
+ * What the reward center, the action awards, the mail and the daily items hold for the account.
+ * Only an item whose `judgment.verdict` is `claimable` is claimed; the others say why not.
+ */
+export interface AccountRewards {
+  rewards: RewardCenterItem[];
+  actionAwards: ActionAwardItem[];
+  mails: SystemMail[];
+  daily: DailyItem[];
+}
+
+/** `GET /api/game/accounts/:id`, `POST .../refresh`, `POST .../claim`. */
+export interface AccountDetail {
+  account: GameAccount;
+  /** `null` before the first snapshot (never online yet). */
+  player: PlayerSummary | null;
+  rewards: AccountRewards | null;
+  /** Unix ms of the stored snapshot. */
+  snapshotAt?: number;
+  /** The game server's time (Unix ms) the verdicts were judged at: online the server's own clock, else this machine's. */
+  serverNow: number;
 }

@@ -8,7 +8,7 @@ import type { ServerEvent } from '@shared/schemas';
 export type StreamStatus = 'connecting' | 'open' | 'closed';
 
 /** The event kinds the server publishes today; a new kind goes here so that pages receive it. */
-const KINDS: readonly string[] = ['request', 'echo'];
+const KINDS: readonly string[] = ['request', 'echo', 'qr', 'account'];
 
 export function useServerEvents(onEvent: (event: ServerEvent) => void): StreamStatus {
   const [status, setStatus] = useState<StreamStatus>('connecting');

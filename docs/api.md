@@ -1,13 +1,13 @@
 # 网络接口与协议（雷霆战机：集结）
 
-游戏与服务器之间的全部接口、加解密方式，以及分层的实现：`packages/` 里的 `@ltzj/ns`（wasm）、`@ltzj/protocol`（纯协议）、`@ltzj/features`（功能层与日志）、`@ltzj/wechat-qr`（扫码登录）、`@ltzj/cdkey`（兑换码），加命令行 `@ltzj/cli`。接口目录 `packages/protocol/data/api.json` / [api-catalog.md](api-catalog.md) 当前由**热更后的线上版本 1.33.1（`0af104ac`，buildVersion 13301）**生成；APK 自带的 1.30.5（`69b3e070`，buildVersion 13005）比它少 18 条命令、8 条命令字段不同，版本升级见 [hotupdate.md](hotupdate.md)。事实均为实测或从主包静态分析得出，推断处单独标注。
+游戏与服务器之间的全部接口、加解密方式，以及分层的实现：`packages/` 里的 `@ltzj/ns`（wasm）、`@ltzj/protocol`（纯协议）、`@ltzj/features`（功能层与日志）、`@ltzj/wechat-qr`（扫码登录）、`@ltzj/cdkey`（兑换码），以及把它们接起来的 Web 控制台 `apps/web`（Hono API + React：账号、扫码登录、游戏账号管理、公告、版本、兑换码）。奖励为什么不能贸然领、客户端怎么判定、配置表怎么读，见 [claims.md](claims.md)。接口目录 `packages/protocol/data/api.json` / [api-catalog.md](api-catalog.md) 当前由**热更后的线上版本 1.33.1（`0af104ac`，buildVersion 13301）**生成；APK 自带的 1.30.5（`69b3e070`，buildVersion 13005）比它少 18 条命令、8 条命令字段不同，版本升级见 [hotupdate.md](hotupdate.md)。事实均为实测或从主包静态分析得出，推断处单独标注。
 
 ## 结论速览
 
 | 项 | 值 |
 |---|---|
 | HTTP 主通道 | `POST <zone.url>`，正式服 `https://wxmini.jj5agame.com/p.f`，`content-type: application/octet-stream` |
-| 传输 | 默认 `http1Transport`：`node:https`，HTTP/1.1、一个 keep-alive 连接、Android 客户端的请求头与 TLS 参数（见「指纹与节奏」）；`--no-fingerprint` 才换回平台 `fetch` |
+| 传输 | 默认 `http1Transport`：`node:https`，HTTP/1.1、一个 keep-alive 连接、Android 客户端的请求头与 TLS 参数（见「指纹与节奏」）；传 `fetch`/`transport` 才换回平台 `fetch` |
 | 命令数 | `NetCmdEnum`：500 个上行命令，498 个有对应的下行（`UpCmdRemovePlayer`=1000、`UpCmdRegCnt`=10000 没有），498 个对应到了请求类。APK 版 1.30.5 是 482 / 480 |
 | WebSocket 通道 | Pomelo 客户端，`wss://wxmini-unit.jj5agame.com/p.u`，`NetCmdEnumWS` 12 个上行（多人塔、诅咒之战同步等） |
 | 请求加密 | `JSON → ns.e()`；请求类继承 `PveGameRequestDataBase` 时用 `ns.ge()`（只有 `UpCmdPveGameEnd`、`UpCmdPveGameCheck`） |
@@ -103,12 +103,12 @@
 
 - `<UG>`、`appID`、`appKey` 就是 `UpCmdXsdkConfig` 的 `url`、`id`、`key`，`UGSDKForCocos.doInitAndLogin` 原样交给 SDK。UG 的接口是 UTF-8 表单 POST，`ApiRequest.execute` 补上 `appID`、`timestamp`（秒）和 `sign`。`SignUtils.sign`：参数按 key 排序拼成 `k=v&`（空值和 `sign` 本身不算），接上 `secretKey=<appKey>`，取 MD5 转大写。回 `{ code, msg, data }`，`code` 为 0 才成功，2 是 token 失效。
 - 微信 AppID（`wx6673…0f9f`，全文见 `packages/wechat-qr/src/login.ts` 的 `DEFAULT_WECHAT_APP_ID`；文档里打码了，GitHub 的 secret scanning 会把它当密钥报出来）不在 APK 里：SDK 初始化时 `/user/device/init` 下发的配置带 `wxAppID` 和 `wxLoginState`。包里把它作为默认值，`appId` 选项可以覆盖。
-- `deviceID` 是 SDK 的 `ug_device_id`：拿不到 IMEI 的设备（Android 10 起）上就是一个随机 UUID 去掉连字符，首次生成后存起来。命令行把它存在会话文件旁边的 `.ltzj-device-id`。
+- `deviceID` 是 SDK 的 `ug_device_id`：拿不到 IMEI 的设备（Android 10 起）上就是一个随机 UUID 去掉连字符，首次生成后存起来。Web 控制台给**每个游戏账号**各存一个（`game_accounts.device_id`）：每次扫码用 `newDeviceId()` 生成一个新的，登录成功后记到该账号上，不同账号互不共用；不再写文件。
 - `channelID` 来自清单的 `XSDK_CHANNEL_ID`，这个包的清单里没有，所以是 0。
 - **更正**：早先写“只对模拟器开放”是错的。那句 `curr device is not simulator. no qrcode support.` 在 `PayFragment` 里，说的是扫码支付；登录面板的二维码按钮只看配置里的 `wxLoginState`。
 - 字段叫 `qrcodebase64`，解出来是 **JPEG**（470×470 灰度，版本 6），不是 PNG。
 
-2026-12-26 实测：第 1、2 步和一次长轮询先走通（`code=0`、`errcode=0`、15 秒后回 408）；随后真人扫码一次，整条链路走通：`/user/wxLogin` 回 `loginResult`，`UpCmdAppLogin → UpCmdLogin → UpCmdLateLogin → UpCmdIndex` 成功，会话落盘（`DownCmdLogin` 回的 `serverId` 是 `wxmini`，`flowType` 是 2）。不扫码时约 5 分钟后回 402，`ltzj qr-login` 以退出码 1 结束。线上心跳仍未验证（那次登录没带 `--seconds`）。
+2026-12-26 实测：第 1、2 步和一次长轮询先走通（`code=0`、`errcode=0`、15 秒后回 408）；随后真人扫码一次，整条链路走通：`/user/wxLogin` 回 `loginResult`，`UpCmdAppLogin → UpCmdLogin → UpCmdLateLogin → UpCmdIndex` 成功（`DownCmdLogin` 回的 `serverId` 是 `wxmini`，`flowType` 是 2）。不扫码时约 5 分钟后回 402。线上心跳仍未验证。
 
 一个观察：扫码后微信发来的登录通知写的是「网站登录操作」，「登录网址」一栏是 APP。扫码打开的确认页是微信里的 H5 页 `connect/confirm`，推断微信按这个页面把它归为网站登录、按 AppID 的类型填了 APP；这与本库的实现无关，发出的请求和官方 SDK 的 `requireQRCode` 完全相同。这是推断，没有找到微信官方对这条文案的说明。
 
@@ -171,7 +171,7 @@ try {
 
 前面两行是 TP2（`com.tencent.tersafe2.TP2Sdk` → `TssSdk.getsdkantidata` → `libtersafe2.so`）的 native 采集：`getReportData()`（`data1`，不超过 1024 字节）和 `getReportData2()`（`data2`，不超过 128 字节），`CloverUtils` Base64 之后交给 JS。`D007` 只开关这一条。
 
-`ga` / `fp` / `gs` 是另一条，在 wasm 里，没有开关，一直在调。`@ltzj/ns` 里有同一份 wasm，所以这一条可以按客户端的方式真调：`Features.telemetry`（`packages/features/src/telemetry.ts`）把它们封出来了，`ltzj selftest` 也会各调一次。
+`ga` / `fp` / `gs` 是另一条，在 wasm 里，没有开关，一直在调。`@ltzj/ns` 里有同一份 wasm，所以这一条可以按客户端的方式真调：`Features.telemetry`（`packages/features/src/telemetry.ts`）把它们封出来了。
 
 ### wasm 通道：`ga` / `fp` / `gs`
 
@@ -218,7 +218,7 @@ try {
 
 **Node 做不到的地方**：`node:tls` 由 OpenSSL 决定 ClientHello 里扩展的**顺序**，所以这样握出来的 JA3 不会等于 Conscrypt 的 JA3；套件表、组、签名算法、TLS 版本、ALPN 这几项是对得上的。想要 JA3 完全一致得换 TLS 栈（`curl-impersonate` 之类，或自己发 ClientHello），本库没有做，`fingerprint.ts` 里也没有假装做了——`TlsFingerprint` 结构留在那儿，换栈时按它填即可。
 
-实现：`packages/protocol/src/fingerprint.ts`（profile）、`transport-http1.ts`（用 `node:https` 发，保持头顺序、复用一个 socket）。`ProtocolClient` 不传 `fetch`/`transport` 时用的就是它；`fetch` 选项仍在，给测试和自带 `fetch` 的调用方。命令行默认就是这套，`--device xiaomi-13|pixel-6|huawei-11` 换机型，`--user-agent UA` 直接给 UA，`--no-keep-alive` 不重用连接，`--no-fingerprint` 换回平台 `fetch`（调试、对比用）；`ltzj fingerprint` 打印当前会发出的整套设置。
+实现：`packages/protocol/src/fingerprint.ts`（profile）、`transport-http1.ts`（用 `node:https` 发，保持头顺序、复用一个 socket）。`ProtocolClient` 不传 `fetch`/`transport` 时用的就是它；`fetch` 选项仍在，给测试和自带 `fetch` 的调用方（Web 控制台的测试就靠它注入假 fetch）。`ANDROID_DEVICES` 里有几款机型可换 `dalvikUserAgent`。
 
 ### 行为层：登录后的请求序列与节奏
 
@@ -249,7 +249,7 @@ loadConfig → loadRemoteConfig → clearSingletonData → checkReview → check
 
 四个 key 的原文：`RecoverBattleData.ts` 的 `b = "RECOVER_BATTLE"`、`ReportCheatData.ts` 的 `p = "REPORT_CHEAT"`、`ClientData.ts` 的 `P = "CLIENT_DATA"`、`ClientDataNew.ts` 的 `clientVarKey = "CLIENT_DATA_KEY_NEW"`。`DownCmdGetClientVars` 的值在响应的 `value` 字段。`loadNoticeData` 是 CDN 上的 `cfg_news_news.json`，不进协议，对应 `Features.fetchNotices()`。
 
-节奏：客户端发下一条是因为上一条回来了，间隔是 RTT 加加载耗时，不是常数。库里的 `Pacing` 在 `[min, max]` 里均匀取值，默认 80–260 ms（**这个范围是猜的**，没有测过真机的间隔）。命令行 `--pipeline` 打开这条序列，`--jitter MIN,MAX` 换范围（`--jitter 0` 不等待）。
+节奏：客户端发下一条是因为上一条回来了，间隔是 RTT 加加载耗时，不是常数。库里的 `Pacing` 在 `[min, max]` 里均匀取值，默认 80–260 ms（**这个范围是猜的**，没有测过真机的间隔）。`ClientPipeline` 打开这条序列，`Pacing` 换范围。
 
 心跳**不加抖动**：客户端的 `setDoHeartbeat(true, 10, 30)` 就是固定 10 秒的定时器，抖动反而更不像它。
 
@@ -263,17 +263,9 @@ const outcome = await game.loginWithXsdk(loginResult, { pipeline: true });   // 
 console.log(outcome.pipeline?.steps);                                       // 每一步的命令、通道、等了多久
 ```
 
-| 命令行 | 作用 |
-|---|---|
-| `ltzj login --pipeline` | `UpCmdLogin` 之后跑完整序列，结果里带 `pipeline` |
-| `ltzj qr-login --pipeline` | 同上，扫码登录那次 |
-| `ltzj --jitter 120,400 login --pipeline` | 换抖动的范围 |
-| `ltzj fingerprint` | 离线看网络层会发什么 |
-| `ltzj send … --no-fingerprint` | 单个请求改回平台 `fetch`（默认已经是指纹传输） |
-
 ## 分层实现
 
-依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，命令行通过 `Features.loginWith(provider)` 用它；它是唯一带第三方依赖的包（`jpeg-js` 解 JPEG、`jsqr` 读出二维码内容、`qrcode` 为终端重新编码，都是纯 JS）。兑换码 `@ltzj/cdkey` 与协议无关，不依赖任何包。
+依赖方向：`@ltzj/wechat-qr → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`；`apps/web` 在这几层之上。协议层不依赖 ns 包，只要求传入结构相同的对象。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，Web 控制台通过 `Features.loginWith(provider)`（扫码）用它；它是唯一带第三方依赖的包（`jpeg-js` 解 JPEG、`jsqr` 读出二维码内容、`qrcode` 为终端重新编码，都是纯 JS）。兑换码 `@ltzj/cdkey` 与协议无关，不依赖任何包。
 
 | 包 | 职责 |
 |---|---|
@@ -326,48 +318,6 @@ game.telemetry.registerSignatures('fp', sigs);     // 10001…，sigs 是 classS
 game.telemetry.calls;                             // { ga, fp, gs }，默认全是 0：库不自己调
 ```
 
-## 命令行
-
-`apps/cli`（`@ltzj/cli`），Node ≥ 22.18（实测 v24.21.0）。除扫码登录用到的三个纯 JS 依赖（`jpeg-js`、`jsqr`、`qrcode`）外运行时零依赖；构建只需要 `typescript` 和 `@types/node`：
-
-```bash
-pnpm install && pnpm build                 # 构建五个包
-pnpm test                                  # ns、protocol、features、wechat-qr、cdkey、cli 的测试
-B="node apps/cli/dist/index.js"            # 也可以 pnpm cli …
-$B selftest                                # 离线：ns 自检、请求布局、加密
-$B zones                                   # 区服表
-$B cmds Shop                               # 按关键字列命令：id、请求类、字段
-$B show UpCmdBuy                           # 一条命令的完整字段与默认值（JSON）
-$B send UpCmdXsdkConfig                    # 登录连接上的命令，cmdSequence 0
-$B send UpCmdBuy shopIndex=3 --dry-run     # 只构造、加密，不发送
-$B send UpCmdXsdkConfig --verbose          # stderr 上看 [上行]/[下行]，敏感字段打码
-$B send UpCmdMaintainInfo --build-version 13005           # 临时换掉 head.cmdVersion
-$B send 11 --zone 12 --url http://127.0.0.1:18080/p.f     # 可按 id 指定、可换区服或地址
-$B app-login --result '{"uid":"…","token":"…"}'           # UpCmdAppLogin，openId 存进会话
-$B login --open-id <openId>                # UpCmdLogin，uid/sid 存进会话
-$B qr-login                                # 终端里打印微信二维码，扫码确认后登录并存会话
-$B qr-login --wait 120 --qr-out qr.jpg     # 最多等 120 秒；另存二维码图片
-$B send UpCmdIndex                         # 用会话里的 openId 重新握手，再按前台连接发送
-$B heartbeat --seconds 30                  # 每 10 秒一次心跳
-$B logout
-$B notices --text                          # CDN 公告；--channel N 过滤渠道，--all 不过滤
-$B cdkey --text                            # RunJS 上最新的兑换码，默认只列还能用的；--all 连过期的，--new 只看新的
-$B cdkey --code rBoMjEUS                   # 一个码的奖励与有效期（JSON）
-$B decrypt response.bin                    # 解密一份抓包得到的响应体
-$B fingerprint --device pixel-6            # 离线：每条请求会发什么头、什么 TLS 参数
-$B login --pipeline --jitter 120,400       # 握手后把真机那串请求发完，每条前等 120–400 ms
-$B qr-login --pipeline                     # 扫码登录 + 完整序列
-```
-
-- 字段用 `key=value` 给，值能按 JSON 解析就按 JSON（`sdTargetData='{"a":1}'`）；复杂请求可用 `--json '{…}'`。没给的字段：类里有字面量默认值的用默认值，`void 0` 的不发送。
-- `qr-login`：二维码打印在 stderr（不是终端时改存 `ltzj-qrcode.jpg` 并提示路径），已扫码时提示在手机上确认。`--wait 秒` 超时放弃；`--no-qr` 不打印；`--wx-app-id`、`--device-id` 覆盖默认值；`--seconds N` 登录后保持心跳 N 秒，用来在线上观察心跳。
-- `cdkey`：数据来自第三方在 RunJS 上维护的列表（见「兑换码」），不需要登录。标准输出默认是 JSON：列表的元信息（`updatedAt`、`pageUrl`、`fetchedAt` 等）加筛选后的 `codes`；`--text` 改成一行一个码，`*` 表示数据源标的新码，备注放在括号里。`--all` 连过期的一起列，`--new` 只列新的，`--code CODE` 列指定的那个（过期也列，列表里没有则报错）。`--timeout MS` 同样管这个请求。
-- 路由：客户端走登录连接的命令（`UpCmdXsdkConfig`、`UpCmdMaintainInfo`、`UpCmdAppLogin`、`UpCmdLateLogin` 等）自动走登录连接；其余命令有会话时先用 `openId` 握手再走前台连接，没有会话时仍按登录连接发出以便探测（会有一条说明）。`--channel login|front` 可强制。
-- 标准输出只有结果（JSON），状态行和日志在 stderr。`--quiet` 只留结果；`--log-level`、`--verbose`、`--log FILE`（另写一份 debug 级 JSON 行）、`--no-redact` 控制日志。
-- 会话文件默认是当前目录的 `.ltzj-session.json`（权限 0600，已加入 `.gitignore`，里面是 `uid/sid/openId`，不要提交），`--state FILE` 换位置，`--no-state` 不读写。
-- `--save-raw FILE` 保存解密前的响应字节，`decrypt` 子命令可以再解一次。`--seq N` 手动指定 `cmdSequence`（此时不自动握手）。
-- 退出码：0 成功，2 服务器返回失败（`success` 为假或 `state` 非 0）或心跳超时，1 其他错误。
-
 ### WebSocket 通道（未实现）
 
 `NetConnectionPomelo` 用 `pomelo-creator-client` 连 `wss://…/p.u`，消息体是 `JSON.stringify(msg)` 再 `NetUtils.xorBytes`（用 `[len & 255, (len >> 8) & 255]` 或 `[len, 255 - len]` 逐字节异或），不经 `ns`。登录消息 `UpCmdLoginWS { secret, sessionGroup, realTimeBattleType }` 的 `secret` 来自 `DownCmdLateLogin`。这条通道的 12 条命令和字段在目录里，收发没有做。
@@ -378,15 +328,15 @@ $B qr-login --pipeline                     # 扫码登录 + 完整序列
 |---|---|---|
 | `packages/ns/` | `@ltzj/ns`：wasm 加载器，`ns.wasm` 随包跟踪 | 跟踪 |
 | `packages/protocol/` | `@ltzj/protocol`：纯协议层；`data/api.json` 是目录数据，`src/generated/command-names.ts` 是命令名与错误码名的联合类型 | 跟踪 |
-| `packages/features/` | `@ltzj/features`：功能层与日志 | 跟踪 |
+| `packages/features/` | `@ltzj/features`：功能层与日志；`rewards.ts` / `unlock.ts` 是领取判定（真机 `RewardMgr` / `SystemUnlockMgr` 的规则），`src/generated/game-tables.ts` 是它读的配置表 | 跟踪 |
 | `packages/wechat-qr/` | `@ltzj/wechat-qr`：扫码登录 | 跟踪 |
 | `packages/cdkey/` | `@ltzj/cdkey`：最新兑换码，取自 RunJS 上的公开列表；`test/fixtures/project.json` 是 2026-12-26 的一份真实响应 | 跟踪 |
-| `apps/cli/` | `@ltzj/cli`：命令行 | 跟踪 |
-| `apps/web/` | `@ltzj/web`：Web 控制台骨架（Hono API + React 单进程），区服表与事件流两个示例，账号（注册/登录/长期会话）与 `admin`/`user` 角色，概览页兑换码卡片（浏览器直连 RunJS + `localStorage` 记录已使用/历史）；28 个 `node --test` 测试；README 的「Web 服务」 | 跟踪 |
+| `apps/web/` | `@ltzj/web`：Web 控制台（Hono API + React 单进程）：账号（注册/登录/长期会话）与 `admin`/`user` 角色，游戏接入（扫码登录、完整真机后登录序列、游戏账号上线/下线/移除、玩家快照与奖励查看/按判定领取、CDN 公告、版本），概览页兑换码卡片（浏览器直连 RunJS + `localStorage`）；47 个 `node --test` 测试；README 的「Web 服务」 | 跟踪 |
 | `scripts/net/catalog.py` | 从主包和 `config/auto` 生成目录（JSON、TS 类型、表格） | 跟踪 |
+| `scripts/config/` | 解码游戏的二进制配置表，提取领取判定要用的表，见 [claims.md](claims.md) | 跟踪 |
 | `scripts/hotupdate/` | 应用线上热更（下载、校验、解包、解密），见 [hotupdate.md](hotupdate.md) | 跟踪 |
 | `docs/api-catalog.md` | 目录表格 | 跟踪，勿手改 |
-| `hot-update/`、`.ltzj-session.json`、`*.log` | 热更产物、客户端会话、日志留档 | 忽略 |
+| `hot-update/`、`apps/web/data/`、`*.log` | 热更产物、SQLite 数据（账号与会话）、日志留档 | 忽略 |
 
 ## 版本升级后的 checklist
 
@@ -396,7 +346,7 @@ $B qr-login --pipeline                     # 扫码登录 + 完整序列
 |---|---|---|
 | 0 | `node scripts/hotupdate/apply.mjs` | 按 [decrypt.md](decrypt.md) 重新解包、解密，再把新的 wasm 复制到 `packages/ns/ns.wasm` |
 | 1 | 看 `done: ok=N failed=0`、`MISMATCH`；`wasm … replaced` 表示包里换了 wasm，已自动写进 `packages/ns/` | XXTEA key 可能变：`jsc_all.py --only` 先试一个；`sha256sum packages/ns/ns.wasm` 和之前是否一致 |
-| 2 | 目录已自动重建：`packages/protocol/data/api.json`、`command-names.ts`、`docs/api-catalog.md`；`pnpm build` | `pnpm build`；要 APK 版的目录时 `python3 -I scripts/net/catalog.py --bundle … --auto …` |
+| 2 | 目录已自动重建：`packages/protocol/data/api.json`、`command-names.ts`、`docs/api-catalog.md`，以及领取判定的配置表 `packages/features/src/generated/game-tables.ts`；`pnpm build` | `pnpm build`；要 APK 版的目录时 `python3 -I scripts/net/catalog.py --bundle … --auto …`，配置表 `node scripts/config/extract.mjs --bundle …` |
 | 3 | `pnpm test`，再发一条 `UpCmdXsdkConfig` | 同左 |
 
 ## 踩过的坑

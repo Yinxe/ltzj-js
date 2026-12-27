@@ -5,7 +5,7 @@ import { getCookie } from 'hono/cookie';
 import type { MiddlewareHandler } from 'hono';
 import { sha256 } from './auth.ts';
 import type { EventBus } from './events.ts';
-import type { UserStore } from './store.ts';
+import type { Store } from './store.ts';
 import type { RequestEventData, User } from '../shared/schemas.ts';
 
 export type Note = (line: string) => void;
@@ -26,7 +26,7 @@ export const isApiPath = (path: string): boolean => path === '/api' || path.star
 const QUIET_PATHS: ReadonlySet<string> = new Set(['/api/events']);
 
 /** Resolves the session cookie to a user (or not) before every API request. */
-export function sessionAuth(store: UserStore): MiddlewareHandler<AppEnv> {
+export function sessionAuth(store: Store): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const token = getCookie(c, SESSION_COOKIE);
     c.set('user', token === undefined ? undefined : store.userByTokenHash(sha256(token)));

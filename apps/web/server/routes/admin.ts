@@ -4,9 +4,9 @@
 import { Hono } from 'hono';
 import type { ApiError, UsersResult } from '../../shared/schemas.ts';
 import type { AppEnv } from '../middleware.ts';
-import type { UserStore } from '../store.ts';
+import type { Store } from '../store.ts';
 
-export function adminRoute(store: UserStore): Hono<AppEnv> {
+export function adminRoute(store: Store): Hono<AppEnv> {
   return new Hono<AppEnv>().get('/users', (c) => {
     const user = c.get('user');
     if (user === undefined) return c.json<ApiError>({ error: '先登录' }, 401);

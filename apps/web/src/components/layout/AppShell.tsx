@@ -12,6 +12,7 @@ import { ThemeToggle } from './ThemeToggle.tsx';
 
 const LINKS = [
   { to: '/', label: '概览', end: true },
+  { to: '/game', label: '游戏', end: false },
   { to: '/zones', label: '区服', end: false },
   { to: '/events', label: '事件流', end: false },
 ] as const;

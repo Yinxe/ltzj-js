@@ -1,10 +1,12 @@
-// The start page: what this process is, the 兑换码 of the day straight from the browser, and
-// where the example pages are.
+// The start page: what this process is, the game's announcements and versions, the 兑换码 of the
+// day straight from the browser, and where the example pages are.
 
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Globe, Radio } from 'lucide-react';
 import { Link } from 'react-router';
 import { CdkeyCard } from '@/components/cdkeys/CdkeyCard';
+import { GameNoticesCard } from '@/components/game/GameNoticesCard';
+import { GameVersionCard } from '@/components/game/GameVersionCard';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api';
@@ -74,6 +76,10 @@ export function Overview() {
           </Link>
         </CardContent>
       </Card>
+
+      <GameNoticesCard />
+
+      <GameVersionCard />
 
       <CdkeyCard />
 

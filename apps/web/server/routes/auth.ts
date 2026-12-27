@@ -19,13 +19,13 @@ import {
 import { hashPassword, newCode, randomToken, sha256, verifyPassword } from '../auth.ts';
 import type { Mailer } from '../mailer.ts';
 import { SESSION_COOKIE, type AppEnv } from '../middleware.ts';
-import { CODE_RESEND_AFTER_SECONDS, CODE_TTL_SECONDS, type UserStore } from '../store.ts';
+import { CODE_RESEND_AFTER_SECONDS, CODE_TTL_SECONDS, type Store } from '../store.ts';
 
 /** A year. The server keeps the session until logout; the cookie is what eventually forgets it. */
 const COOKIE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60;
 
 export interface AuthRouteOptions {
-  store: UserStore;
+  store: Store;
   mailer: Mailer;
   /** When set, this email registers as admin; otherwise the first user does. */
   adminEmail?: string;
@@ -97,7 +97,7 @@ export function authRoute(options: AuthRouteOptions): Hono<AppEnv> {
 }
 
 /** Issues a session for that user, sets the cookie, and returns the answer body. */
-function withSession(c: Context<AppEnv>, store: UserStore, user: User): AuthResult {
+function withSession(c: Context<AppEnv>, store: Store, user: User): AuthResult {
   const token = randomToken();
   store.createSession({ tokenHash: sha256(token), userId: user.id, now: Date.now() });
   setCookie(c, SESSION_COOKIE, token, {

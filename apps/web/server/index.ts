@@ -6,24 +6,29 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context, type Next } from 'hono';
 import type { ApiError } from '../shared/schemas.ts';
 import { EventBus } from './events.ts';
+import { GameManager } from './game/manager.ts';
+import type { GameService } from './game/service.ts';
 import type { Mailer } from './mailer.ts';
 import { isApiPath, requestLog, sessionAuth, type AppEnv, type Note } from './middleware.ts';
 import { adminRoute } from './routes/admin.ts';
 import { authRoute } from './routes/auth.ts';
 import { echoRoute } from './routes/echo.ts';
 import { eventsRoute } from './routes/events.ts';
+import { gameRoute } from './routes/game.ts';
 import { healthRoute } from './routes/health.ts';
 import { zonesRoute } from './routes/zones.ts';
-import { UserStore } from './store.ts';
+import { Store } from './store.ts';
 
 export interface AppOptions {
   /** Default: a new one. */
   bus?: EventBus;
   /**
-   * Where the accounts live. Default: an in-memory SQLite, which is right for tests and for a
+   * Where everything is kept. Default: an in-memory SQLite, which is right for tests and for a
    * server you restart without wanting anything kept; main.ts passes a file for real deployments.
    */
-  store?: UserStore;
+  store?: Store;
+  /** The game layer. Default: a `GameManager` over that store and bus. */
+  game?: GameService;
   /** The email that always registers as admin. Default: none — the first user becomes admin. */
   adminEmail?: string;
   /** Sends verification codes. Default: the development fallback that logs and echoes them. */
@@ -52,7 +57,8 @@ function errorBody(error: unknown): ApiError {
 export interface ApiDependencies {
   bus: EventBus;
   note: Note;
-  store: UserStore;
+  store: Store;
+  game: GameService;
   adminEmail?: string;
   mailer: Mailer;
 }
@@ -65,7 +71,8 @@ export function createApi(deps: ApiDependencies): Hono<AppEnv> {
     .route('/echo', echoRoute(deps.bus))
     .route('/events', eventsRoute(deps.bus))
     .route('/auth', authRoute({ store: deps.store, mailer: deps.mailer, adminEmail: deps.adminEmail }))
-    .route('/admin', adminRoute(deps.store));
+    .route('/admin', adminRoute(deps.store))
+    .route('/game', gameRoute(deps.game));
   api.onError((error, c) => {
     deps.note(`error: ${errorBody(error).error}`);
     return c.json<ApiError>({ error: 'internal error' }, 500);
@@ -76,12 +83,13 @@ export function createApi(deps: ApiDependencies): Hono<AppEnv> {
 export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   const bus = options.bus ?? new EventBus();
   const note = options.log ?? ((line: string) => process.stderr.write(`${line}\n`));
-  const store = options.store ?? new UserStore({ path: ':memory:' });
+  const store = options.store ?? new Store({ path: ':memory:' });
+  const game = options.game ?? new GameManager({ store, bus });
   const mailer = options.mailer ?? { mode: 'dev', sendCode: () => Promise.resolve() };
   const app = new Hono<AppEnv>();
   app.use('*', requestLog(bus, note));
   app.use('/api/*', sessionAuth(store));
-  app.route('/api', createApi({ bus, note, store, adminEmail: options.adminEmail, mailer }));
+  app.route('/api', createApi({ bus, note, store, game, adminEmail: options.adminEmail, mailer }));
   app.notFound((c) => {
     if (isApiPath(c.req.path)) return c.json<ApiError>({ error: 'not found' }, 404);
     return c.body('Not Found', 404);

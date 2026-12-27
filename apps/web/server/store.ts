@@ -1,6 +1,7 @@
-// The account store: users, sessions and pending verification codes in SQLite (node:sqlite,
-// built into Node — nothing to install). Time is always passed in as `now` (Unix ms) so that
-// expiry rules can be tested without fake timers.
+// The store: everything the console keeps in SQLite (node:sqlite, built into Node — nothing to
+// install). Console accounts, their login sessions and email codes; game accounts (the UG SDK's
+// `loginResult`, the game session of each, and its own device id). Time is always passed in as
+// `now` (Unix ms) so that expiry rules can be tested without fake timers.
 
 import { DatabaseSync } from 'node:sqlite';
 import type { User, UserRole } from '../shared/schemas.ts';
@@ -10,14 +11,102 @@ export interface StoreOptions {
   path: string;
 }
 
-/** A user as the row is stored; the hash never leaves this module's callers. */
+/** A console user as the row is stored; the hash never leaves this module's callers. */
 export interface StoredUser extends User {
   passwordHash: string;
+}
+
+/** A game account row, credentials included. Callers turn it into the public shape themselves. */
+export interface GameAccountRow {
+  id: number;
+  /** The console user who bound it. */
+  userId: number;
+  /** `DownCmdAppLogin.openId`: what `UpCmdLogin` is sent with. Renewed by the server at every login — not an identity. */
+  openId: string;
+  /** The zone url the session was opened on. */
+  url: string;
+  /** `DownCmdLogin.uid` */
+  uid: string;
+  /** `DownCmdLogin.sid` */
+  sid: string;
+  serverId: number | null;
+  flowType: number | null;
+  registered: number | null;
+  loggedInAt: number | null;
+  /** This account's own `ug_device_id`: one per game account, never shared. */
+  deviceId: string;
+  /** The UG SDK identity from the QR login's `loginResult`: the one stable id of a game account. */
+  xsdkUid: string;
+  /** What `UpCmdAppLogin` needs; refreshed by `/user/autoLogin` on every 「上线」. */
+  xsdkToken: string;
+  name: string;
+  loginName: string;
+  wxOpenId: string | null;
+  accountType: string;
+  /** `loginResult.newAccount`, as 0 or 1; null before the first QR login. */
+  newAccount: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NewGameAccount {
+  userId: number;
+  openId: string;
+  url: string;
+  uid: string;
+  sid: string;
+  serverId: number | null;
+  flowType: number | null;
+  registered: number | null;
+  loggedInAt: number | null;
+  deviceId: string;
+  xsdkUid: string;
+  xsdkToken: string;
+  name: string;
+  loginName: string;
+  wxOpenId: string | null;
+  accountType: string;
+  newAccount: number | null;
+  now: number;
+}
+
+export interface GameAccountUpdate {
+  openId: string;
+  url: string;
+  uid: string;
+  sid: string;
+  serverId: number | null;
+  flowType: number | null;
+  registered: number | null;
+  loggedInAt: number | null;
+  deviceId: string;
+  xsdkUid: string;
+  xsdkToken: string;
+  name: string;
+  loginName: string;
+  wxOpenId: string | null;
+  accountType: string;
+  newAccount: number | null;
+  now: number;
 }
 
 export const CODE_TTL_SECONDS = 10 * 60;
 export const CODE_RESEND_AFTER_SECONDS = 60;
 export const CODE_MAX_ATTEMPTS = 5;
+
+/**
+ * The last player snapshot of an account: the raw `DownCmdIndex`, the self friend entry, `sysMsgs`,
+ * and the answers of the panels' `*Info` requests behind the daily items (`Panels.fetch`).
+ */
+export interface PlayerSnapshot {
+  accountId: number;
+  indexJson: string;
+  friendJson: string;
+  messagesJson: string;
+  /** A `PanelData` as JSON; `{}` before the panels were ever asked. */
+  panelsJson: string;
+  updatedAt: number;
+}
 
 interface UserRow {
   id: number;
@@ -35,10 +124,33 @@ interface CodeRow {
   last_sent_at: number;
 }
 
+interface GameAccountDbRow {
+  id: number;
+  user_id: number;
+  open_id: string;
+  url: string;
+  uid: string;
+  sid: string;
+  server_id: number | null;
+  flow_type: number | null;
+  registered: number | null;
+  logged_in_at: number | null;
+  xsdk_uid: string;
+  xsdk_token: string;
+  name: string;
+  login_name: string;
+  wx_open_id: string | null;
+  account_type: string;
+  new_account: number | null;
+  device_id: string;
+  created_at: number;
+  updated_at: number;
+}
+
 export type CodeRequest = { ok: true } | { ok: false; retryAfterSeconds: number };
 export type CodeConsumption = 'ok' | 'wrong' | 'expired';
 
-export class UserStore {
+export class Store {
   readonly #db: DatabaseSync;
   readonly #byEmail;
   readonly #byId;
@@ -53,6 +165,19 @@ export class UserStore {
   readonly #bumpCodeAttempts;
   readonly #deleteCode;
   readonly #deleteOldCodes;
+  readonly #allGameAccounts;
+  readonly #gameAccountById;
+  readonly #gameAccountByOpenId;
+  readonly #gameAccountBySdkUid;
+  readonly #gameAccountByGameUid;
+  readonly #insertGameAccount;
+  readonly #updateGameAccount;
+  readonly #deleteGameAccount;
+  readonly #snapshotByAccount;
+  readonly #snapshotSelves;
+  readonly #upsertSnapshot;
+  readonly #updateSnapshotMessages;
+  readonly #updateSnapshotPanels;
 
   constructor(options: StoreOptions) {
     this.#db = new DatabaseSync(options.path);
@@ -79,7 +204,44 @@ export class UserStore {
         attempts integer not null default 0,
         last_sent_at integer not null
       );
+      create table if not exists game_accounts (
+        id integer primary key autoincrement,
+        user_id integer not null references users(id) on delete cascade,
+        open_id text not null unique,
+        url text not null default '',
+        uid text not null default '',
+        sid text not null default '',
+        server_id integer,
+        flow_type integer,
+        registered integer,
+        logged_in_at integer,
+        xsdk_uid text not null default '',
+        xsdk_token text not null default '',
+        name text not null default '',
+        login_name text not null default '',
+        wx_open_id text,
+        account_type text not null default '',
+        new_account integer,
+        device_id text not null default '',
+        created_at integer not null,
+        updated_at integer not null
+      );
+      create table if not exists player_snapshots (
+        account_id integer primary key references game_accounts(id) on delete cascade,
+        index_json text not null default '',
+        friend_json text not null default '{}',
+        messages_json text not null default '[]',
+        panels_json text not null default '{}',
+        updated_at integer not null
+      );
     `);
+    // tables created before these columns existed get them added in place
+    const columns = new Set((this.#db.prepare('pragma table_info(game_accounts)').all() as Array<{ name: string }>).map((column) => column.name));
+    if (!columns.has('device_id')) this.#db.exec("alter table game_accounts add column device_id text not null default ''");
+    if (!columns.has('xsdk_token')) this.#db.exec("alter table game_accounts add column xsdk_token text not null default ''");
+    if (!columns.has('new_account')) this.#db.exec('alter table game_accounts add column new_account integer');
+    const snapshotColumns = new Set((this.#db.prepare('pragma table_info(player_snapshots)').all() as Array<{ name: string }>).map((column) => column.name));
+    if (!snapshotColumns.has('panels_json')) this.#db.exec("alter table player_snapshots add column panels_json text not null default '{}'");
     this.#byEmail = this.#db.prepare('select * from users where email = ?');
     this.#byId = this.#db.prepare('select id, email, name, role, created_at from users where id = ?');
     this.#insertUser = this.#db.prepare(
@@ -107,6 +269,48 @@ export class UserStore {
     this.#bumpCodeAttempts = this.#db.prepare('update email_codes set attempts = attempts + 1 where email = ?');
     this.#deleteCode = this.#db.prepare('delete from email_codes where email = ?');
     this.#deleteOldCodes = this.#db.prepare('delete from email_codes where created_at < ?');
+    this.#allGameAccounts = this.#db.prepare('select * from game_accounts order by id');
+    this.#gameAccountById = this.#db.prepare('select * from game_accounts where id = ?');
+    this.#gameAccountByOpenId = this.#db.prepare('select * from game_accounts where open_id = ?');
+    this.#gameAccountBySdkUid = this.#db.prepare("select * from game_accounts where xsdk_uid = ? and xsdk_uid <> ''");
+    // a row from before accounts had an SDK uid is recognised by its game uid
+    this.#gameAccountByGameUid = this.#db.prepare("select * from game_accounts where uid = ? and xsdk_uid = ''");
+    this.#insertGameAccount = this.#db.prepare(`
+      insert into game_accounts (
+        user_id, open_id, url, uid, sid, server_id, flow_type, registered, logged_in_at,
+        device_id, xsdk_uid, xsdk_token, name, login_name, wx_open_id, account_type, new_account,
+        created_at, updated_at
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    this.#updateGameAccount = this.#db.prepare(`
+      update game_accounts set
+        open_id = ?, url = ?, uid = ?, sid = ?, server_id = ?, flow_type = ?, registered = ?, logged_in_at = ?,
+        device_id = ?, xsdk_uid = ?, xsdk_token = ?, name = ?, login_name = ?, wx_open_id = ?,
+        account_type = ?, new_account = ?, updated_at = ?
+      where id = ?
+    `);
+    this.#deleteGameAccount = this.#db.prepare('delete from game_accounts where id = ?');
+    this.#snapshotByAccount = this.#db.prepare('select * from player_snapshots where account_id = ?');
+    this.#upsertSnapshot = this.#db.prepare(`
+      insert into player_snapshots (account_id, index_json, friend_json, messages_json, panels_json, updated_at)
+      values (?, ?, ?, ?, ?, ?)
+      on conflict(account_id) do update set
+        index_json = excluded.index_json,
+        friend_json = excluded.friend_json,
+        messages_json = excluded.messages_json,
+        panels_json = excluded.panels_json,
+        updated_at = excluded.updated_at
+    `);
+    this.#updateSnapshotMessages = this.#db.prepare(
+      'update player_snapshots set messages_json = ?, updated_at = ? where account_id = ?',
+    );
+    this.#updateSnapshotPanels = this.#db.prepare(
+      'update player_snapshots set panels_json = ?, updated_at = ? where account_id = ?',
+    );
+    this.#snapshotSelves = this.#db.prepare('select account_id, friend_json from player_snapshots');
+    // rows that are the same account under different open_ids (re-scanned before 2026-12-27) fold into one
+    this.mergeDuplicateGameAccounts();
+    this.#db.exec("create unique index if not exists game_accounts_sdk_uid on game_accounts(xsdk_uid) where xsdk_uid <> ''");
   }
 
   close(): void {
@@ -199,6 +403,155 @@ export class UserStore {
     return 'wrong';
   }
 
+  gameAccounts(): GameAccountRow[] {
+    return (this.#allGameAccounts.all() as unknown as GameAccountDbRow[]).map((row) => this.#gameRow(row));
+  }
+
+  gameAccount(id: number): GameAccountRow | undefined {
+    const row = this.#gameAccountById.get(id) as GameAccountDbRow | undefined;
+    return row === undefined ? undefined : this.#gameRow(row);
+  }
+
+  gameAccountByOpenId(openId: string): GameAccountRow | undefined {
+    const row = this.#gameAccountByOpenId.get(openId) as GameAccountDbRow | undefined;
+    return row === undefined ? undefined : this.#gameRow(row);
+  }
+
+  /**
+   * The account of a UG SDK user: `xsdk_uid` is what stays the same between logins (`open_id` is
+   * renewed at every `UpCmdAppLogin`). A row that predates the SDK uid is matched by its game uid.
+   */
+  gameAccountByIdentity(xsdkUid: string, gameUid: string): GameAccountRow | undefined {
+    if (xsdkUid !== '') {
+      const bySdk = this.#gameAccountBySdkUid.get(xsdkUid) as GameAccountDbRow | undefined;
+      if (bySdk !== undefined) return this.#gameRow(bySdk);
+    }
+    if (gameUid !== '') {
+      const byUid = this.#gameAccountByGameUid.get(gameUid) as GameAccountDbRow | undefined;
+      if (byUid !== undefined) return this.#gameRow(byUid);
+    }
+    return undefined;
+  }
+
+  /**
+   * Accounts this console once told apart by `open_id`, which the server renews at every login, so
+   * that re-scanning one made a second row. Per identity (SDK uid, else game uid) the oldest row
+   * stays and keeps its id and owner; the credentials of the newest login and the newest snapshot
+   * move onto it, the other rows go. Runs once when the store opens; returns how many rows went.
+   */
+  mergeDuplicateGameAccounts(): number {
+    const groups = new Map<string, GameAccountDbRow[]>();
+    for (const row of this.#allGameAccounts.all() as unknown as GameAccountDbRow[]) {
+      const key = row.xsdk_uid !== '' ? `sdk:${row.xsdk_uid}` : row.uid !== '' ? `uid:${row.uid}` : `id:${row.id}`;
+      const group = groups.get(key);
+      if (group === undefined) groups.set(key, [row]);
+      else group.push(row);
+    }
+    const snapshotTime = this.#db.prepare('select updated_at from player_snapshots where account_id = ?');
+    const moveSnapshot = this.#db.prepare(`
+      insert into player_snapshots (account_id, index_json, friend_json, messages_json, panels_json, updated_at)
+      select :keeper, index_json, friend_json, messages_json, panels_json, updated_at from player_snapshots where account_id = :other
+      on conflict(account_id) do update set
+        index_json = excluded.index_json,
+        friend_json = excluded.friend_json,
+        messages_json = excluded.messages_json,
+        panels_json = excluded.panels_json,
+        updated_at = excluded.updated_at
+      where excluded.updated_at > player_snapshots.updated_at
+    `);
+    const timeOf = (accountId: number): number =>
+      Number((snapshotTime.get(accountId) as { updated_at: number } | undefined)?.updated_at ?? 0);
+    let removed = 0;
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      const [keeper, ...others] = [...group].sort((a, b) => Number(a.id) - Number(b.id));
+      if (keeper === undefined) continue;
+      const newest = this.#gameRow([...group].reduce((best, row) => (Number(row.updated_at) > Number(best.updated_at) ? row : best)));
+      // the newest snapshot of the group ends up on the keeper (`open_id` is unique, so the others go first)
+      for (const row of [...others].sort((a, b) => timeOf(Number(a.id)) - timeOf(Number(b.id)))) {
+        moveSnapshot.run({ keeper: keeper.id, other: Number(row.id) });
+      }
+      for (const row of others) {
+        this.#deleteGameAccount.run(row.id);
+        removed += 1;
+      }
+      this.#updateGameAccount.run(
+        newest.openId, newest.url, newest.uid, newest.sid, newest.serverId, newest.flowType, newest.registered,
+        newest.loggedInAt, newest.deviceId, newest.xsdkUid, newest.xsdkToken, newest.name, newest.loginName,
+        newest.wxOpenId, newest.accountType, newest.newAccount, newest.updatedAt, keeper.id,
+      );
+    }
+    return removed;
+  }
+
+  createGameAccount(input: NewGameAccount): GameAccountRow {
+    const result = this.#insertGameAccount.run(
+      input.userId, input.openId, input.url, input.uid, input.sid, input.serverId, input.flowType,
+      input.registered, input.loggedInAt, input.deviceId, input.xsdkUid, input.xsdkToken, input.name,
+      input.loginName, input.wxOpenId, input.accountType, input.newAccount, input.now, input.now,
+    );
+    const account = this.gameAccount(Number(result.lastInsertRowid));
+    if (account === undefined) throw new Error(`game account row vanished after insert (id ${result.lastInsertRowid})`);
+    return account;
+  }
+
+  updateGameAccount(id: number, input: GameAccountUpdate): void {
+    this.#updateGameAccount.run(
+      input.openId, input.url, input.uid, input.sid, input.serverId, input.flowType, input.registered,
+      input.loggedInAt, input.deviceId, input.xsdkUid, input.xsdkToken, input.name, input.loginName,
+      input.wxOpenId, input.accountType, input.newAccount, input.now, id,
+    );
+  }
+
+  deleteGameAccount(id: number): void {
+    this.#deleteGameAccount.run(id);
+  }
+
+  /** A new index; the panels are kept when `panelsJson` is left out. */
+  saveSnapshot(input: { accountId: number; indexJson: string; friendJson: string; messagesJson: string; panelsJson?: string; updatedAt: number }): void {
+    const panelsJson = input.panelsJson ?? this.snapshot(input.accountId)?.panelsJson ?? '{}';
+    this.#upsertSnapshot.run(input.accountId, input.indexJson, input.friendJson, input.messagesJson, panelsJson, input.updatedAt);
+  }
+
+  snapshot(accountId: number): PlayerSnapshot | undefined {
+    const row = this.#snapshotByAccount.get(accountId) as
+      | { account_id: number; index_json: string; friend_json: string; messages_json: string; panels_json?: string; updated_at: number }
+      | undefined;
+    if (row === undefined) return undefined;
+    return {
+      accountId: Number(row.account_id),
+      indexJson: row.index_json,
+      friendJson: row.friend_json,
+      messagesJson: row.messages_json,
+      panelsJson: row.panels_json ?? '{}',
+      updatedAt: Number(row.updated_at),
+    };
+  }
+
+  /** The heartbeat brought new `sysMsgs`: update only the messages of an existing snapshot. */
+  saveSnapshotMessages(accountId: number, messagesJson: string, updatedAt: number): void {
+    this.#updateSnapshotMessages.run(messagesJson, updatedAt, accountId);
+  }
+
+  /** The panels were asked (or brought up to date after a claim): update only those. */
+  saveSnapshotPanels(accountId: number, panelsJson: string, updatedAt: number): void {
+    this.#updateSnapshotPanels.run(panelsJson, updatedAt, accountId);
+  }
+
+  /** The in-game nickname (`friendJson.nick`) of every account that has a snapshot, by account id. */
+  playerNicknames(): Map<number, string> {
+    const names = new Map<number, string>();
+    for (const row of this.#snapshotSelves.all() as Array<{ account_id: number; friend_json: string }>) {
+      try {
+        const nick = (JSON.parse(row.friend_json) as { nick?: unknown }).nick;
+        if (typeof nick === 'string' && nick !== '') names.set(Number(row.account_id), nick);
+      } catch {
+        // a snapshot without a readable self entry has no nickname to show
+      }
+    }
+    return names;
+  }
+
   #stored(row: UserRow | undefined): StoredUser | undefined {
     if (row === undefined) return undefined;
     return { ...this.#public(row), passwordHash: row.password_hash };
@@ -206,5 +559,31 @@ export class UserStore {
 
   #public(row: UserRow): User {
     return { id: Number(row.id), email: row.email, name: row.name, role: row.role as UserRole, createdAt: Number(row.created_at) };
+  }
+
+  #gameRow(row: GameAccountDbRow): GameAccountRow {
+    const nullable = (value: number | null): number | null => (value === null ? null : Number(value));
+    return {
+      id: Number(row.id),
+      userId: Number(row.user_id),
+      openId: row.open_id,
+      url: row.url,
+      uid: row.uid,
+      sid: row.sid,
+      serverId: nullable(row.server_id),
+      flowType: nullable(row.flow_type),
+      registered: nullable(row.registered),
+      loggedInAt: nullable(row.logged_in_at),
+      deviceId: row.device_id,
+      xsdkUid: row.xsdk_uid,
+      xsdkToken: row.xsdk_token,
+      name: row.name,
+      loginName: row.login_name,
+      wxOpenId: row.wx_open_id,
+      accountType: row.account_type,
+      newAccount: nullable(row.new_account),
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+    };
   }
 }

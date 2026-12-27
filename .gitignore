@@ -19,21 +19,19 @@ node_modules/
 dist/
 *.tsbuildinfo
 
-# CLI --log 落盘的日志
+# 日志
 *.log
 
 # ZCode 会话数据（计划文件、代理输出）
 .zcode/
 
-# 客户端会话（uid/sid）与 UG SDK 的设备 id，不要提交
+# 旧的客户端会话（uid/sid）与 UG SDK 的设备 id 文件：代码已不再读写（数据都在 SQLite 里），
+# 留在忽略列表里避免旧文件被误提交
 .ltzj-session.json
 .ltzj-device-id
-
-# `ltzj qr-login` 画不出二维码时落盘的图片
-ltzj-qrcode.jpg
 
 # 热更新下载/解包/解密产物，由 scripts/hotupdate/apply.mjs 重新产出
 hot-update/
 
-# Web 控制台的账号库（SQLite），运行后由 server/main.ts 生成
+# Web 控制台的数据库（SQLite：账号、游戏账号、设备 id），运行后由 server/main.ts 生成
 apps/web/data/

@@ -1,6 +1,6 @@
 export { DEFAULT_WECHAT_APP_ID, POLL_RETRY_DELAY_MS, WeChatQrLogin } from './login.ts';
 export type { QrCodeEvent, WeChatQrLoginEvents, WeChatQrLoginOptions } from './login.ts';
-export { DEVICE_ID_FILE, loadDeviceId, newDeviceId, resolveDeviceId } from './device.ts';
+export { newDeviceId, resolveDeviceId } from './device.ts';
 export type { DeviceIdOptions } from './device.ts';
 export { QrLoginError, UgApiError, describeError } from './errors.ts';
 export type { QrLoginErrorCode, UgApiErrorKind } from './errors.ts';

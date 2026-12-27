@@ -183,17 +183,13 @@ settings:
 
 importers:
 
-  .:
-    devDependencies:
-      '@ltzj/cli':
-        specifier: workspace:*
-        version: link:apps/cli
+  .: {}
 
-  apps/cli:
+  apps/web:
     dependencies:
-      '@ltzj/cdkey':
-        specifier: workspace:*
-        version: link:../../packages/cdkey
+      '@hono/node-server':
+        specifier: ^2.2.0
+        version: 2.2.0(hono@5.0.5)
       '@ltzj/features':
         specifier: workspace:*
         version: link:../../packages/features
@@ -206,22 +202,6 @@ importers:
       '@ltzj/wechat-qr':
         specifier: workspace:*
         version: link:../../packages/wechat-qr
-    devDependencies:
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.19.5
-      typescript:
-        specifier: ^7.1.2
-        version: 7.1.2
-
-  apps/web:
-    dependencies:
-      '@hono/node-server':
-        specifier: ^2.2.0
-        version: 2.2.0(hono@5.0.5)
-      '@ltzj/protocol':
-        specifier: workspace:*
-        version: link:../../packages/protocol
       hono:
         specifier: ^5.0.5
         version: 5.0.5

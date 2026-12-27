@@ -2,12 +2,20 @@
 // answer looks like. Pages never call fetch() directly.
 
 import type {
+  AccountDetail,
   AuthResult,
+  ClaimInput,
   EchoEventData,
   EchoInput,
+  GameAccount,
+  GameAccountsResult,
+  GameNotices,
+  GameVersion,
   Health,
   LoginInput,
   MeResult,
+  QrResult,
+  QrState,
   RegisterInput,
   RequestCodeResult,
   ServerEvent,
@@ -77,5 +85,25 @@ export const api = {
   },
   admin: {
     users: async (): Promise<User[]> => (await request<UsersResult>('/api/admin/users')).users,
+  },
+  game: {
+    notices: (): Promise<GameNotices> => request<GameNotices>('/api/game/notices'),
+    version: (): Promise<GameVersion> => request<GameVersion>('/api/game/version'),
+    accounts: async (): Promise<GameAccount[]> => (await request<GameAccountsResult>('/api/game/accounts')).accounts,
+    startQr: async (): Promise<QrState> => (await postJson<QrResult>('/api/game/qr', undefined)).qr,
+    qr: async (id: string): Promise<QrState> => (await request<QrResult>(`/api/game/qr/${encodeURIComponent(id)}`)).qr,
+    cancelQr: (id: string): Promise<{ ok: true }> =>
+      request<{ ok: true }>(`/api/game/qr/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    online: async (id: number): Promise<GameAccount> =>
+      (await postJson<{ account: GameAccount }>(`/api/game/accounts/${id}/online`, undefined)).account,
+    offline: async (id: number): Promise<GameAccount> =>
+      (await postJson<{ account: GameAccount }>(`/api/game/accounts/${id}/offline`, undefined)).account,
+    remove: (id: number): Promise<{ ok: true }> =>
+      request<{ ok: true }>(`/api/game/accounts/${id}`, { method: 'DELETE' }),
+    account: (id: number): Promise<AccountDetail> => request<AccountDetail>(`/api/game/accounts/${id}`),
+    refreshAccount: (id: number): Promise<AccountDetail> =>
+      postJson<AccountDetail>(`/api/game/accounts/${id}/refresh`, undefined),
+    claim: (id: number, input: ClaimInput): Promise<AccountDetail> =>
+      postJson<AccountDetail>(`/api/game/accounts/${id}/claim`, input),
   },
 };

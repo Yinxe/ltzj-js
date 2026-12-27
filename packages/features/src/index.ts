@@ -25,7 +25,31 @@ export { CLIENT_VARS, ClientPipeline, isSavedBattle } from './pipeline.ts';
 export type {
   ClientPipelineOptions, ClientPipelineReport, ClientVarKey, PipelineStep, PipelineStepName,
 } from './pipeline.ts';
+export { GAME_TABLES } from './game-tables.ts';
+export type {
+  ActionAwardRow, FundPhaseRow, GameTables, ItemRef, RewardRow, RewardTable, StageMode, StarShopProductRow,
+  StoreFreeRow, StoreGoodsRow, StorePeriodRow, SystemUnlockRow, TreasureAdRow,
+} from './game-tables.ts';
+export {
+  applyDailyClaim, claimDaily, DAILY_GROUP_NAME, dailyEntries, FUND_TYPE, IDLE_QUICK_TYPE, IDLE_VALUE,
+  itemText, PRIVILEGE_TYPE, privilegeOf,
+} from './daily.ts';
+export type {
+  DailyClaimResult, DailyData, DailyEntry, DailyGroup, DailySend, FundClaim, PrivilegeState,
+} from './daily.ts';
+export { PANEL_REQUESTS, Panels, bodyOf } from './panels.ts';
+export type { PanelData, PanelRequest, PanelsOptions } from './panels.ts';
 export { Player } from './player.ts';
+export {
+  ACTION_AWARD_TYPE, judgeActionAward, judgeMail, judgeReward, REWARD_TYPE,
+} from './rewards.ts';
+export type {
+  ActionAwardState, ClaimJudgement, ClaimVerdict, RewardCenterData, RewardType,
+} from './rewards.ts';
+export {
+  parseStageState, stageCounts, subStageNum, SYSTEM_UNLOCK, systemLock, SYSTEM_UNLOCK_TYPE,
+} from './unlock.ts';
+export type { LockReason, StageCounts, StageProgress } from './unlock.ts';
 export { BATTLE_EVENT, classSignature, SIGNATURE_CODES, Telemetry } from './telemetry.ts';
 export type {
   BattleEventName, NsTelemetry, SignatureRegistry, TelemetryCounts,

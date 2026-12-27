@@ -1,18 +1,14 @@
 {
   "name": "ltzj-js",
   "version": "1.0.0",
-  "description": "雷霆战机：集结 protocol toolkit: ns wasm loader, protocol layer, feature layer and CLI (pnpm monorepo)",
+  "description": "雷霆战机：集结 protocol toolkit: ns wasm loader, protocol layer, feature layer and web console (pnpm monorepo)",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "pnpm -r run build",
     "typecheck": "pnpm -r run build && pnpm -r run typecheck",
     "test": "pnpm -r run build && pnpm -r run test",
-    "cli": "node apps/cli/dist/index.js",
     "web": "node apps/web/dist/server/main.js"
-  },
-  "devDependencies": {
-    "@ltzj/cli": "workspace:*"
   },
   "author": "",
   "license": "ISC",

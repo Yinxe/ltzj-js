@@ -22,7 +22,10 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
+    "@ltzj/features": "workspace:*",
+    "@ltzj/ns": "workspace:*",
     "@ltzj/protocol": "workspace:*",
+    "@ltzj/wechat-qr": "workspace:*",
     "hono": "^5.0.5",
     "nodemailer": "^11.3.0",
     "zod": "^4.6.7"

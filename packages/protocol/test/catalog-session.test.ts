@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import { errorCodeName, findCommand, HTTP_COMMAND_COUNT, loadCatalog, loadCatalogSync, RELEASE_ZONE, WS_COMMAND_COUNT } from '../src/index.ts';
 import { Session } from '../src/session.ts';
 
@@ -39,43 +36,29 @@ test('error codes resolve to their NetErrorCode names', () => {
   assert.equal(errorCodeName(catalog, 99999), undefined);
 });
 
-test('session: credentials, clear, and a file only its owner can read', (context: TestContext) => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'ltzj-session-'));
-  context.after(() => rmSync(dir, { recursive: true, force: true }));
-  const file = path.join(dir, 'nested', 'session.json');
-
+test('session: credentials, url and clear, all in memory', () => {
   const session = new Session();
   assert.equal(session.isLoggedIn, false);
+  assert.equal(session.uid, '');
   session.setLogin({ uid: '7', sid: 's', openId: 'o', serverId: 3 }, 1_700_000_000_000);
   assert.equal(session.isLoggedIn, true);
   assert.equal(session.uid, '7');
   assert.equal(session.sid, 's');
   assert.equal(session.openId, 'o');
   session.data.url = 'https://zone.example/p.f';
-  session.save(file);
-  const mode = statSync(file).mode & 0o777;
-  assert.equal(mode, 0o600);
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
-    uid: '7', sid: 's', openId: 'o', serverId: 3, loggedInAt: 1_700_000_000_000, url: 'https://zone.example/p.f',
-  });
+  assert.equal(session.data.uid, '7');
+  assert.equal(session.data.sid, 's');
+  assert.equal(session.data.openId, 'o');
+  assert.equal(session.data.serverId, 3);
+  assert.equal(session.data.loggedInAt, 1_700_000_000_000);
+  assert.equal(session.data.url, 'https://zone.example/p.f');
 
-  const loaded = Session.load(file);
-  assert.equal(loaded.uid, '7');
-  assert.equal(loaded.sid, 's');
-  assert.equal(loaded.url, 'https://zone.example/p.f');
-  loaded.clear();
-  assert.equal(loaded.isLoggedIn, false);
-  loaded.save(); // writes back to the file it was loaded from
-  assert.equal(Session.load(file).isLoggedIn, false);
-});
-
-test('session: a missing file is an empty session, a corrupt one is an error', (context: TestContext) => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'ltzj-session-'));
-  context.after(() => rmSync(dir, { recursive: true, force: true }));
-  const missing = path.join(dir, 'missing.json');
-  assert.equal(Session.load(missing).isLoggedIn, false);
-  const corrupt = path.join(dir, 'corrupt.json');
-  writeFileSync(corrupt, '[1, 2]');
-  assert.throws(() => Session.load(corrupt), /is not a session file/);
-  assert.throws(() => new Session().save(), /no session file/);
+  // a session rebuilt from stored data is what the web console hands back to a ProtocolClient
+  const restored = new Session({ ...session.data });
+  assert.equal(restored.isLoggedIn, true);
+  assert.equal(restored.url, 'https://zone.example/p.f');
+  restored.clear();
+  assert.equal(restored.isLoggedIn, false);
+  assert.deepEqual(restored.data, {});
+  assert.equal(session.isLoggedIn, true, 'clearing one session leaves another alone');
 });

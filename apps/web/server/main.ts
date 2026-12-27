@@ -5,6 +5,7 @@
 //   LTZJ_WEB_HOST        address to listen on, default 127.0.0.1
 //   LTZJ_WEB_STATIC      where the built client is, default dist/client next to this file
 //   LTZJ_WEB_DB          SQLite file for accounts, default data/web.sqlite3 next to this package
+//   LTZJ_WEB_LOG         JSON-lines game log file, default data/game.log next to this package
 //   LTZJ_WEB_ADMIN_EMAIL the email that registers as admin; without it the first user does
 //   LTZJ_WEB_SMTP_HOST / _PORT / _USER / _PASS / _FROM
 //                        SMTP for registration codes; without them the code is logged and
@@ -13,12 +14,15 @@
 // Ctrl-C or SIGTERM stops it; open event streams are closed with it.
 
 import { existsSync, mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
+import { consoleSink, createLogger, fileSink, type SinkEntry } from '@ltzj/features';
+import { EventBus } from './events.ts';
+import { GameManager } from './game/manager.ts';
 import { createApp } from './index.ts';
 import { createMailer, type SmtpConfig } from './mailer.ts';
-import { UserStore } from './store.ts';
+import { Store } from './store.ts';
 
 const LOOPBACK: ReadonlySet<string> = new Set(['127.0.0.1', '::1', 'localhost']);
 
@@ -63,22 +67,34 @@ const log = (line: string): void => {
   process.stderr.write(`${line}\n`);
 };
 
-// accounts: the store creates the file, the directory has to exist first
+// the store creates the file, the directory has to exist first
 const dbPath = defaultDbPath();
-if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
-const store = new UserStore({ path: dbPath });
+const dataDir = dirname(dbPath);
+if (dbPath !== ':memory:') mkdirSync(dataDir, { recursive: true });
+const logPath = process.env.LTZJ_WEB_LOG
+  ? resolve(process.env.LTZJ_WEB_LOG)
+  : (dbPath === ':memory:' ? undefined : join(dataDir, 'game.log'));
+const sinks: SinkEntry[] = [
+  { sink: consoleSink({ stream: process.stderr }), level: 'info' },
+];
+if (logPath !== undefined) sinks.push({ sink: fileSink(logPath), level: 'info' });
+const gameLogger = createLogger({ sinks });
+const bus = new EventBus();
+const store = new Store({ path: dbPath });
+const game = new GameManager({ store, bus, logger: gameLogger });
 const smtp = smtpConfig();
 const mailer = createMailer({ smtp }, log);
 const adminEmail = process.env.LTZJ_WEB_ADMIN_EMAIL?.toLowerCase().trim() || undefined;
 
-const app = createApp({ staticDir: hasClient ? staticDir : undefined, log, store, mailer, adminEmail });
+const app = createApp({ staticDir: hasClient ? staticDir : undefined, log, bus, store, game, mailer, adminEmail });
 const server = serve({ fetch: app.fetch, hostname: host, port: port() }, (info) => {
   log(`ltzj web listening on http://${info.address}:${info.port}`);
   if (!LOOPBACK.has(info.address) && !LOOPBACK.has(host)) {
     log('warning: not a loopback address; everyone who can reach this port can use the API');
   }
   if (!hasClient) log(`no built client in ${staticDir}: API only (vite serves the pages in development)`);
-  log(`accounts in ${dbPath}`);
+  log(`data in ${dbPath}`);
+  if (logPath !== undefined) log(`game log in ${logPath}`);
   if (adminEmail !== undefined) log(`admin email: ${adminEmail}`);
   else log('admin email: not set — the first registered user becomes admin');
   if (smtp !== undefined) log(`verification codes go out via smtp://${smtp.host}:${smtp.port}`);
@@ -94,6 +110,7 @@ function stop(signal: string): void {
   const force = setTimeout(() => process.exit(0), 5000);
   force.unref();
   server.close(() => {
+    game.close();
     store.close();
     process.exit(0);
   });

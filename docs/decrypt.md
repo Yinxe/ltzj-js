@@ -53,7 +53,7 @@ wasm: assets/assets/resources/native/07/076d9b02-40fb-4e8c-adab-b6458c16c5a2.97e
 
 ```bash
 pnpm install && pnpm build
-node apps/cli/dist/index.js selftest     # 等于 pnpm cli selftest
+pnpm --filter @ltzj/ns exec node --input-type=module -e "import { formatSelfCheck, selfCheck } from './dist/index.js'; console.log(formatSelfCheck(await selfCheck()))"
 ```
 
 自检输出（路径、时间戳和密文长度以外的内容应逐行一致），退出码 0：
@@ -111,7 +111,7 @@ java -cp "$JAR" jadx.cli.JadxCLI -d "$R/apk-jadx/classes2" --no-res -j 4 --show-
 | `apk-decrypt/assets/assets/main/index.*.js` | 核心游戏 JS | **跟踪** |
 | `apk-decrypt/` 其余 | 空壳 bundle、`internal`、`wasm/ns.wasm` | 忽略，由第 2 步重新产出 |
 | `packages/ns/ns.wasm` | `@ltzj/ns` 包内自带的 wasm，运行时用的就是它 | **跟踪** |
-| `packages/`、`apps/cli/` | `@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features`、`@ltzj/wechat-qr` 与命令行 | 跟踪（`dist/`、`node_modules/` 忽略） |
+| `packages/` | `@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features`、`@ltzj/wechat-qr`、`@ltzj/cdkey` | 跟踪（`dist/`、`node_modules/` 忽略） |
 | `scripts/decrypt/`、`scripts/net/`、`scripts/hotupdate/` | Python 与热更工具 | 跟踪 |
 | `docs/` | 笔记 | 跟踪 |
 
@@ -208,7 +208,7 @@ python3 -I scripts/decrypt/jsc_all.py SRC --out DIR [--key KEY] [--only REL_PATH
 
 ### `@ltzj/ns`
 
-`loadNs(path?)` 返回 `{ d, e, ge, gs, ga, fp, n }`，接口同 `ns.ts`；`selfCheck()` 是 `ltzj selftest` 打印的那组检查。导入名带有构建哈希后缀（如 `__wbg_random_dcc13e3a22966e32`），加载器按前缀匹配，遇到不认识的导入会报错。
+`loadNs(path?)` 返回 `{ d, e, ge, gs, ga, fp, n }`，接口同 `ns.ts`；`selfCheck()` / `formatSelfCheck()` 是上面那段自检输出。导入名带有构建哈希后缀（如 `__wbg_random_dcc13e3a22966e32`），加载器按前缀匹配，遇到不认识的导入会报错。
 
 ### `bundle_grep.py`
 
@@ -222,7 +222,7 @@ python3 -I scripts/decrypt/bundle_grep.py "$B" ctx 'static getSign' -l 639 -w 60
 python3 -I scripts/decrypt/bundle_grep.py "$B" dep './ns.ts' -w 130 -m 5
 ```
 
-网络协议这一侧（命令目录、区服表、分层实现、扫码登录与命令行）见 [api.md](api.md)：`packages/` 里的 `@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features`、`@ltzj/wechat-qr` 和 `apps/cli`，目录生成器在 `scripts/net/catalog.py`。线上脚本经热更新升级，不换 APK 时用 `scripts/hotupdate/apply.mjs` 拿新主包，见 [hotupdate.md](hotupdate.md)。
+网络协议这一侧（命令目录、区服表、分层实现、扫码登录、Web 控制台）见 [api.md](api.md)：`packages/` 里的 `@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features`、`@ltzj/wechat-qr`、`@ltzj/cdkey` 和 `apps/web`，目录生成器在 `scripts/net/catalog.py`。线上脚本经热更新升级，不换 APK 时用 `scripts/hotupdate/apply.mjs` 拿新主包，见 [hotupdate.md](hotupdate.md)。
 
 ## 踩过的坑
 

@@ -1,0 +1,153 @@
+// The config tables the claim gate reads, as `node scripts/config/extract.mjs` picks them out of the
+// game's binary config (`cfg_system-unlock_data`, `cfg_action-award_data`, the reward tables, the
+// stage structure). Pure data: no logic lives here.
+
+import { GENERATED_GAME_TABLES } from './generated/game-tables.ts';
+
+/** One stage mode of `stage_<mode>_info_data` + `stage_<mode>_<id>_stage-info_data`. */
+export interface StageMode {
+  /** The stage ids, in order. */
+  ids: number[];
+  /** How many sub-stages each stage id has. */
+  subStages: Record<string, number>;
+}
+
+/** `cfg_system-unlock_data`: the stage progress a function unlocks at (`SystemUnlockData`). */
+export interface SystemUnlockRow {
+  /** `SystemUnlock` enum name. */
+  name: string;
+  /** `SystemUnlockType`: 0 story stages, 1 hero stages. */
+  type: number;
+  /** `unlockMinSubStageNum`: the sub-stage (1-based, "关卡 N") the function opens at. */
+  min: number;
+  /** `unlockMaxSubStageNum`: when positive, the sub-stage it closes again after. */
+  max: number;
+  /** `clientShowStage`: the sub-stage the entrance is shown from; -1 always. */
+  show: number;
+  /** `tipContent` without markup: what the client says while locked. */
+  tip: string;
+}
+
+/** `cfg_action-award_data`: what kind of action award an id is. */
+export interface ActionAwardRow {
+  /** `ActionAwardIdType` name; a number when the build's enum has no name for it. */
+  name: string;
+  /** `ActionAwardType`. */
+  type: number;
+  typeName: string;
+  /** Free-form: an end time, a count, … whatever the type reads it as. */
+  params: string;
+}
+
+/** A row of the reward center tables (`TaskRewardData`, `AchievementRewardData`, `ActivityRewardData`). */
+export interface RewardRow {
+  /** Without markup. */
+  name: string;
+  desc: string;
+  /** `maxNum`: the `collect` the reward is claimable at. */
+  max: number;
+  /** `frontIdList`: the rewards of the same type that have to be finished first. */
+  front: number[];
+  /** `isClean` / `isCycle`: reset daily / cyclically — the client files these under daily tasks. */
+  clean: number;
+  cycle: number;
+  sort: number;
+  /** `RewardTaskType` and the like: what counts the progress. 13 keeps the higher of two counts. */
+  type: number;
+  /** Only for players of this VIP level and up (0: everyone). */
+  vip: number;
+  /** Activity rewards only: the time window. */
+  begin?: string;
+  end?: string;
+}
+
+export type RewardTable = Record<string, RewardRow>;
+
+/** A reward of a config row: `[type, id, num, level, star]`, the order `BagItem.create` takes them. */
+export type ItemRef = [type: number, id: number, num: number, level: number, star: number];
+
+/** `StoreFreeData`: one of the 商店 tab's 「免费」 goods (`cfg_store_free`). */
+export interface StoreFreeRow {
+  storeId: number;
+  dailyLimit: number;
+  /** Hidden when not positive. */
+  canShow: number;
+  name: string;
+}
+
+/** `StorePeriodData`: one pack of the 礼包 tab, on a periodic purchase limit (`cfg_store_period`). */
+export interface StorePeriodRow {
+  storeId: number;
+  limit: number;
+  /** The limit's period: 0 daily, 1 weekly, 2 monthly (`StorePeriodPayData.getLimitTitle`). */
+  type: number;
+  canShow: number;
+  name: string;
+}
+
+/** `StoreData`: what a store sells (`cfg_store_data`). */
+export interface StoreGoodsRow {
+  name: string;
+  /** `StorePriceType`: 0 free, 1 behind a rewarded video ad, 2 for a bag item, 3 a purchase. */
+  priceType: number;
+  /** The `AdvertisementType` of an ad-priced store. */
+  priceParam: string;
+  goods: ItemRef[];
+}
+
+/** `SEquipShopProduct`: one item of the 星辉兑换 tab (`cfg_s-equip-shop_product`). */
+export interface StarShopProductRow {
+  buyLimit: number;
+  periodType: number;
+  item: ItemRef;
+}
+
+/** A phase of a store fund (`cfg_fund_data`); which nodes it has comes from `DownCmdFundInfo`. */
+export interface FundPhaseRow {
+  phaseId: number;
+  name: string;
+}
+
+/**
+ * `ShopTreasureHuntData` for a single draw (`num` 1): a 寻宝 box and the cooldown of its free (ad)
+ * draw.
+ */
+export interface TreasureAdRow {
+  /** Seconds between two free draws. */
+  adstime: number;
+  shopItem: { sortId: number; itemId: number; star: number; level: number };
+}
+
+export interface GameTables {
+  source: {
+    clientVersion: string;
+    buildVersion: number;
+    bundle: string;
+    /** Version hash of the `config/auto` file. */
+    configAuto: string | null;
+    stageInfos: string | null;
+  };
+  stages: { normal: StageMode; hero: StageMode };
+  systemUnlock: Record<string, SystemUnlockRow>;
+  actionAwards: Record<string, ActionAwardRow>;
+  rewards: { task: RewardTable; achievement: RewardTable; activity: RewardTable };
+  /** `cfg_util_remote`. */
+  util: { MarsFunctionAvaliable: number };
+  /** The 商城: the daily free goods, the gift tab's packs and the goods both point at. */
+  store: { free: Record<string, StoreFreeRow>; period: Record<string, StorePeriodRow>; goods: Record<string, StoreGoodsRow> };
+  /** `cfg_fund_data`: the store funds' phases, by `FundType` (0 闯关, 1 无尽, 2 超维). */
+  funds: Record<string, FundPhaseRow[]>;
+  /** `cfg_shop_explore` rows for a single draw, by `boxtype` (70 and 71). */
+  treasureAd: Record<string, TreasureAdRow>;
+  /** `cfg_s-equip-shop_product`: the items that cost nothing, by id. */
+  starShop: Record<string, StarShopProductRow>;
+  /** `cfg_idle-bonus_value`, by `IdleBonusValueType`. */
+  idle: Record<string, number>;
+  /** `cfg_privilege-card_data` (a card's privilege ids) and `cfg_privilege-card_privilege`. */
+  privilege: { cards: Record<string, number[]>; privileges: Record<string, { type: number; param: string }> };
+  /** 十年集结: the preset danmaku and the smallest invite count that pays a chest. */
+  decade: { danmaku: string[]; minInviteNum: number };
+}
+
+/** The tables shipped with this package, from the bundle named in `source`. */
+export const GAME_TABLES: GameTables = GENERATED_GAME_TABLES;

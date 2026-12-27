@@ -1,6 +1,6 @@
 # ltzj-js
 
-雷霆战机：集结 的协议工具集，一个 pnpm monorepo。从 APK 里解出游戏脚本、摸清热更新机制，再把网络协议分层封装成库，并用命令行收发请求。
+雷霆战机：集结 的协议工具集，一个 pnpm monorepo。从 APK 里解出游戏脚本、摸清热更新机制，再把网络协议分层封装成库，并用一个单体 Web 控制台接入游戏（扫码登录、账号管理、公告、兑换码）。
 
 ## 结构
 
@@ -12,16 +12,16 @@ packages/
   wechat-qr/  @ltzj/wechat-qr  扫码登录：微信二维码 → UG SDK 的 loginResult
   cdkey/      @ltzj/cdkey      最新兑换码：RunJS 上的公开数据源 → 取回、解析、按有效期筛选
 apps/
-  cli/        @ltzj/cli        命令行 ltzj
-  web/        @ltzj/web        Web 控制台骨架：Hono API + React，一个进程（见「Web 服务」）
+  web/        @ltzj/web        Web 控制台：Hono API + React，一个进程（见「Web 服务」）
 scripts/                       研究工具（不是库）
   decrypt/                     解密 .jsc、在主包里搜代码
   net/catalog.py               从主包生成接口目录
+  config/                      解码游戏的二进制配置表，提取领取判定和每日免费要用的几张
   hotupdate/                   应用线上热更（下载、校验、解包、解密）
-docs/                          笔记：decrypt.md、api.md、hotupdate.md，以及生成的 api-catalog.md
+docs/                          笔记：decrypt.md、api.md、hotupdate.md、claims.md，以及生成的 api-catalog.md
 ```
 
-依赖方向：`@ltzj/cli → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`。协议层不依赖 ns 包，只要求传入结构相同的对象，所以能用桩测试。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，依赖三个纯 JS 的公开库（`jpeg-js`、`jsqr`、`qrcode`）；其余包运行时零依赖。`@ltzj/cdkey` 与游戏协议无关，也不依赖本仓库的其他包，可以单独拿去用。`apps/web` 的运行时依赖只有后端五个（hono、@hono/node-server、zod、@ltzj/protocol、nodemailer），前端与构建工具的依赖全在 devDependencies 里（打包后只是静态文件；概览页的 `@ltzj/cdkey` 也由前端打包进去），见「Web 服务」。
+依赖方向：`@ltzj/wechat-qr → @ltzj/features → @ltzj/protocol`，功能层直接调用 `@ltzj/ns`；`apps/web` 在这几层之上。协议层不依赖 ns 包，只要求传入结构相同的对象，所以能用桩测试。扫码登录 `@ltzj/wechat-qr` 实现功能层的 `CredentialProvider`，依赖三个纯 JS 的公开库（`jpeg-js`、`jsqr`、`qrcode`）；其余包运行时零依赖。`@ltzj/cdkey` 与游戏协议无关，也不依赖本仓库的其他包，可以单独拿去用。`apps/web` 的运行时依赖：hono、@hono/node-server、zod、nodemailer，以及 workspace 包 @ltzj/protocol、@ltzj/features、@ltzj/ns、@ltzj/wechat-qr；前端与构建工具的依赖全在 devDependencies 里（打包后只是静态文件；概览页的 `@ltzj/cdkey` 也由前端打包进去），见「Web 服务」。
 
 ## 快速开始
 
@@ -30,22 +30,23 @@ docs/                          笔记：decrypt.md、api.md、hotupdate.md，以
 ```bash
 pnpm install                 # 装所有包的依赖：库的运行时第三方依赖只有 wechat-qr 的 3 个纯 JS 库，web 另有 hono / @hono/node-server / zod / nodemailer
 pnpm build                   # 构建所有包（含 apps/web 的前后端）
-pnpm test                    # 169 个测试，不依赖网络和 wasm
+pnpm test                    # 200 个测试，不依赖网络和 wasm
 pnpm typecheck
 
-pnpm cli selftest                                 # 离线：ns 自检、请求布局、加密
-pnpm cli send UpCmdXsdkConfig --verbose            # 线上：不需要账号的请求，stderr 上看 [上行]/[下行]
-pnpm cli fingerprint                               # 离线：每条请求会发什么头、什么 TLS 参数
-pnpm cli notices --text                            # 线上：CDN 上的游戏公告
-pnpm cli qr-login                                  # 线上：终端里打印微信二维码，扫码确认后登录
-pnpm cli cdkey --text                              # 线上：还能用的兑换码；--new 只看最新的，--all 连过期的
+pnpm web                     # http://127.0.0.1:3000：Web 控制台（API + 页面）
 ```
-
-`pnpm exec ltzj …` 与 `pnpm cli …` 等价。
 
 ## Web 服务
 
-`apps/web`（`@ltzj/web`）是一个单体 Web 骨架：后端 Hono 提供 `/api/*`，前端 React（Vite + Tailwind 4 + shadcn/ui）打包成静态文件，由同一个 Node 进程托管。业务页面还没做，骨架里留了两个示例当模板：区服表（TanStack Query + 表格）和事件流（SSE + 表单提交），接口目前有 health、zones（区服表，来自包内目录，不发任何游戏请求）、echo、events（SSE）。事件流里只有 `/api/*` 的请求（`/api/events` 自己除外），页面与静态资源不进事件流，但每个请求都会在 stderr 记一行。
+`apps/web`（`@ltzj/web`）是一个单体 Web 控制台：后端 Hono 提供 `/api/*`，前端 React（Vite + Tailwind 4 + shadcn/ui）打包成静态文件，由同一个 Node 进程托管。页面有概览（服务状态、游戏公告、版本、兑换码、示例入口）、游戏账号列表与 `/game/accounts/:id` 账号详情、区服表、事件流、登录/注册、用户管理（admin）。事件流里只有 `/api/*` 的请求（`/api/events` 自己除外），页面与静态资源不进事件流，但每个请求都会在 stderr 记一行。
+
+**游戏接入。** 游戏相关的状态都在 SQLite 里（不再写 `.ltzj-device-id` / `.ltzj-session.json` 这类文件）：`game_accounts` 表存每个绑定的游戏账号（SDK 的 `loginResult` 身份——`xsdk_uid` 是账号的唯一标识，`open_id` 每次登录都会换、不能用来认账号——、`uid/sid`、`server_id`、`xsdk_token`、所属控制台用户、以及**该账号自己的 `device_id`**）；`player_snapshots` 表存最近一次玩家数据（`DownCmdIndex` 原文、自己在 `DownCmdFriendList` 里的条目、心跳下发的 `sysMsgs` 邮件，以及每日免费各面板的 `*Info` 应答 `panels_json`）。`device_id` 是 UG SDK 的 `ug_device_id`：每次扫码生成一个新的，登录成功后记在账号上；同一个账号重新扫码会换成新的一次，不同账号互不共用。服务端模块在 `apps/web/server/game/`：`manager.ts` 的 `GameManager` 用 `@ltzj/features`、`@ltzj/ns`、`@ltzj/wechat-qr` 驱动真实的登录链，`snapshot.ts` 按客户端的读法从索引/邮件里解析玩家数据和奖励并附上领取判定，`service.ts` 定义 `GameService` 接口（测试可注入假的）。
+
+- **扫码登录**：`POST /api/game/qr`（需登录）→ 服务端 `UpCmdXsdkConfig` 拿 UG 配置 → `WeChatQrLogin` 取微信二维码 → 返回 `{ qr: { id, status, dataUrl, url } }`；进度经 SSE `kind: "qr"` 推送（`qrcode → scanned → success / error / cancelled`），`GET /api/game/qr/:id` 可补查，`DELETE /api/game/qr/:id` 取消。扫码确认后按真机完整序列登录并上线，账号入库；账号按 SDK uid 识别（`open_id` 每次登录都会换），同一个游戏账号已属他人且非 admin → 409。
+- **账号管理**：`GET /api/game/accounts`、`POST /api/game/accounts/:id/online`、`POST /api/game/accounts/:id/offline`、`DELETE /api/game/accounts/:id`。列表按**游戏昵称 + 游戏 UID**区分账号（昵称取最近快照里 `DownCmdFriendList` 自己的条目，没有则 `DownCmdIndex.playerPo.nick`；SDK 的 `name` 形如微信 openid，同一微信账号下固定，但只是标识，不拿来显示）。账号归扫码绑定的控制台用户所有，普通用户只管自己的，admin 看/管全部。**扫码登录与上线**都按真机重启后的完整后登录序列（`ClientPipeline`）：新建 `ProtocolClient` + `Features`（`Session` 只有区服 `url`，没有 `uid/sid`）。上线时先按真机 `AutoLoginDialog` 用保存的 `uid`/`xsdk_token`/`device_id` 调 UG 的 `/user/autoLogin` 换一份**新的 `loginResult`**（直接重放旧 token 发 `UpCmdAppLogin` 会被服务器以 `DecryptError(2) 登录失败，请重试` 拒绝），再用新 token 发 `UpCmdAppLogin`（`UpCmdLogin` 握手头 `sid/uid` 为空——带上旧 `sid` 会被服务器以 `state 22 登录校验失败` 拒绝），再跑 `UpCmdGetClientVars` ×4 → `UpCmdFriendList`（取自己的昵称/头像）→ `UpCmdSoloTowerInfo` → `UpCmdPVPMatchCheck` → `UpCmdLateLogin` → `UpCmdIndex`（首个带 `head.data2`）→ `UpCmdGetClientData` → 起心跳（80–260 ms 节奏，10 秒心跳，30 秒无应答自动掉线并广播）→ 面板的 8 个 `*Info` 请求（`Panels.fetch`，按真机主界面批量里的顺序、字段一样，未解锁的十年集结 / 星辉兑换跳过；真机是把约 78 个 `*Info` 打包成一条 `UpCmdMultiRequest`，控制台只单发这几个，见 [docs/claims.md](docs/claims.md)）。成功后把新的 `openId`、`uid/sid`、刷新后的 `xsdk_token` 等写回库里并存下玩家快照（含面板应答）；`/user/autoLogin` 失败（token 失效）时上线返回 502，需要重新扫码。**下线**停心跳、释放会话（保留行与 `loginResult` 和快照，可再上线）；**移除**先下线再删行（快照级联删除）。状态变化经 SSE `kind: "account"` 广播（`online / offline / removed / updated`），页面实时刷新。
+- **账号详情与奖励**：`/game/accounts/:id`（`GET /api/game/accounts/:id`）展示账号信息、玩家数据（战力、金币/钻石/体力等货币、VIP、关卡、背包、无尽本周分等）与四类奖励：奖励中心（`rewardStatePo.doing` + `rewardList` 进度）、行动奖励（`actionAwards` 中 `status=0`）、系统邮件（心跳 `sysMsgs` 中 `state=1` 且带奖励，按 `id` 合并保存）、**每日免费**（商城商店的每日免费资源、商城礼包的每日免费限购、商店基金一键领取、寻宝免费抽奖含倒计时、每日免费转盘、星辉兑换每日免费星辉、星际探索每日领取与快速探索、十年集结每日弹幕与召集宝箱；判定用 `DownCmdIndex` 和各面板的 `*Info` 应答）。奖励卡片分「可领取」「不可领取」两个 tab（标签上带数量，默认停在有条目的那个），每个 tab 里再按这四类分栏（`lg` 两栏、`xl` 四栏）；冷却中的条目按服务器时钟显示「HH:MM:SS后可领」。**刷新数据**（`POST .../refresh`，需在线）发真机的 `UpCmdIndex` 且不带 `head.data2`（每进程首包才带），再重发那 8 个面板 `*Info`；**领取**（`POST .../claim`）按真机字段发 `UpCmdGainReward { type, ids, rewardIndex: 0 }`、`UpCmdGainActionAward { actionId, isNotShowReward: false }`、`UpCmdSysmsgItem { ids: [String(id)], type: 3 }`（`MessageType.System`），或每日条目各自面板的请求（`UpCmdBuyStoreFree`、`UpCmdBuyStorePeriod`、`UpCmdGainFund`、`UpCmdBuy`、`UpCmdTurnTableLastRefreshTime → [Show] → Buy`、`UpCmdSEquipShopBuy`、`UpCmdGainIdleBonus → UpCmdIdleBonusInfo`、`UpCmdGainQuickIdleBonus`、`UpCmdDecadeUniteSendBullet`、`UpCmdGainDecadeUniteInviteReward`；领取后像客户端一样把应答应用到本地状态，只重拉索引），更新快照；离线时刷新/领取返回 409。**领取前先判定**：`@ltzj/features` 的 `judgeReward` / `judgeActionAward` / `judgeMail` 与 `dailyEntries` 用客户端自己的配置表（`node scripts/config/extract.mjs` 从游戏二进制配置里提取的功能解锁、奖励、行动奖励、商店/基金/寻宝/星辉/星际探索/特权卡/十年集结表）和服务器已下发的数据，按真机 `RewardMgr` / `SystemUnlockMgr` 与各面板组件的规则算出每个条目是可领取、功能未解锁、活动未开始/已结束、冷却中、进度未完成还是控制台判不了；只有「可领取」的才发请求，其余回 409 并带上原因。**广告标识**：商店免费资源、寻宝免费抽、星际探索广告快速探索在真机上要先看完激励视频才发请求（有特权卡的「免看广告得奖励」时跳过广告）；控制台放不了广告，这些条目照样列出并标「广告」，领取时直接发真机看完广告后发的同一请求，是否成功由服务端决定（被拒就是「领取失败」，状态不变）；有该特权时 `UpCmdBuyStoreFree` 一次领完当天剩余（否则一次 1 个），快速探索的免费次数 +1。详见 [docs/claims.md](docs/claims.md)。
+- **公告**：`GET /api/game/notices`（公开，无需登录）从 CDN 拉 `cfg_news_news.json`，按客户端规则过滤渠道与时间，服务端缓存 60 秒；概览页「游戏公告」卡片展示。
+- **版本**：`GET /api/game/version`（公开）读包内接口目录常量：游戏版本 `clientVersion` / `buildVersion`、协议版本 `requestHeadVersion`（`head.headVersion`）、目录 hash、HTTP/WS 命令数；概览页「版本」卡片展示。
 
 **兑换码。** 概览页（`/`）有一张「兑换码」卡片：浏览器直接用 `@ltzj/cdkey` 的 `fetchCdkeys()` 请求 RunJS 公开列表（接口允许跨域，不经过本服务的 API）。本机 `localStorage['ltzj-cdkeys']` 按 `code` 去重保存所有见过的码（含已过期/下架的历史码，`version: 1`）；每次刷新把新列表合并进去，`firstSeenAt` 与 `usedAt` 保留不变。复制一次就记 `usedAt`（显示「已使用」，可再次复制）；卡片里用「可用」「历史」两个页签（shadcn Tabs）：「可用」是最新列表里的限时未过期码，源数据标新的（`n`）置顶，其余按到期时间从晚到早排（快到期的在下面），距到期 24 小时内的带「即将过期」徽章；「历史」是永久码、已过期和已下架的码（新的同样置顶）。「新」徽章来自源数据的 `n` 标记（`cdkey.isNew`）；某个码在本机第一次出现的时间记在 `firstSeenAt`（按 `code` 去重，同一个码只有一条）。来源是第三方手工维护的列表，不保证可用。
 
@@ -71,11 +72,12 @@ node /tmp/ltzj-web/dist/server/main.js
 | `LTZJ_WEB_PORT` / `LTZJ_WEB_HOST` | 端口与监听地址，默认 3000 / 127.0.0.1（非回环地址启动会提示） |
 | `LTZJ_WEB_STATIC` | 前端产物目录，默认 `dist/client`；目录不存在时只提供 API |
 | `LTZJ_WEB_API` | 开发时 vite 的 `/api` 代理目标 |
-| `LTZJ_WEB_DB` | SQLite 文件路径，默认 `data/web.sqlite3`（相对 `apps/web`，部署目录下也在包内） |
+| `LTZJ_WEB_DB` | SQLite 文件路径，默认 `data/web.sqlite3`（相对 `apps/web`，部署目录下也在包内）；控制台账号、游戏账号、设备 id 都在这里 |
+| `LTZJ_WEB_LOG` | 游戏请求/响应日志（JSON 行，带脱敏、超 8 MiB 滚动到 `.1`），默认 `LTZJ_WEB_DB` 同目录的 `game.log`；同时仍打到 stderr |
 | `LTZJ_WEB_ADMIN_EMAIL` | 设为管理员角色的邮箱（小写）；不设则首个注册用户是管理员 |
 | `LTZJ_WEB_SMTP_HOST` / `_PORT` / `_USER` / `_PASS` / `_FROM` | 注册验证码的 SMTP（`HOST` 不设就不发信、改走控制台兜底；QQ 邮箱用 `smtp.qq.com` + 授权码，`FROM` 默认同 `USER`） |
 
-加一个接口：`apps/web/server/routes/` 写路由，在 `server/index.ts` 装配，请求与响应的类型进 `apps/web/shared/schemas.ts`（前后端共用，前端只 `import type`）。加一个页面：`apps/web/src/pages/` 写组件，注册到 `src/App.tsx`，导航在 `src/components/layout/AppShell.tsx`。测试和 CLI 一样是 `node --test`（`createApp()` 不占端口，`app.request()` 直接应答）。
+加一个接口：`apps/web/server/routes/` 写路由，在 `server/index.ts` 装配，请求与响应的类型进 `apps/web/shared/schemas.ts`（前后端共用，前端只 `import type`）。加一个页面：`apps/web/src/pages/` 写组件，注册到 `src/App.tsx`，导航在 `src/components/layout/AppShell.tsx`。测试用 `node --test`（`createApp()` 不占端口，`app.request()` 直接应答；`test/game.test.ts` 用假 ns、假 fetch、假二维码 provider 跑完整的扫码/上线/下线/移除链）。
 
 ## 分层
 
@@ -84,9 +86,8 @@ node /tmp/ltzj-web/dist/server/main.js
 | `@ltzj/ns` | 加载 wasm，暴露 `d / e / ge / gs / ga / fp / n`，接口同游戏里的 `ns.ts`；`loadNs()` 无参可用 | — |
 | `@ltzj/protocol` | 把一条请求构造对、加密、发出去、解密回来；两条连接各自的 `cmdSequence` 规则；串行队列；`uid/sid` 会话；服务器时间偏移；错误码名称；`request / response / error` 事件；默认就是 Android 的 HTTP/TLS 指纹传输 | 不知道任何命令的含义：哪条命令是握手、心跳由谁发，都在功能层；不假装 Node 能改 ClientHello 的扩展顺序（见 docs/api.md） |
 | `@ltzj/features` | 登录链路（`appLogin → login → lateLogin → index → 心跳`）、登录后完整请求序列与节奏（`ClientPipeline` / `Pacing`，需要显式打开）、退出、心跳、公告；wasm 反作弊通道的封装（`telemetry`，库不自己调）；日志 | 不模拟原生反作弊，不伪造 `data1` / `data2`；不预置 22 个类的签名（那些类不在本仓库） |
-| `@ltzj/wechat-qr` | 扫码登录：向 UG 取 ticket、向微信取二维码并轮询、拿微信的 code 换 `loginResult`；终端里打印二维码，Web 端直接用原始图片 | 不在终端以外的界面里做交互 |
+| `@ltzj/wechat-qr` | 扫码登录：向 UG 取 ticket、向微信取二维码并轮询、拿微信的 code 换 `loginResult`；终端里打印二维码，Web 端直接用原始图片（`dataUrl`） | 不发起扫码或确认，那是用户手机上的事 |
 | `@ltzj/cdkey` | 最新兑换码：`GET runjs.work/transformer/project?id=e73c35`，解出每一行兑换码、奖励、有效期和「最新」标记；`activeCdkeys` 等筛选函数 | 不兑换（那是 `UpCmdCdKey`，属于协议层）；不保证数据源可用 |
-| `@ltzj/cli` | 命令行，见 [docs/api.md](docs/api.md) | — |
 
 ```ts
 import { consoleSink, createLogger, Features } from '@ltzj/features';
@@ -131,7 +132,7 @@ for (const code of activeCdkeys(list.codes)) {
 
 - 脱敏：`sid`、`openId`、`token`、`secret`、`key`、`wxOpenID`、`password` 在进任何 sink 之前打码（保留首尾各 2 个字符），键名可配置。
 - sink：`consoleSink`（文本或 JSON 行，默认 stderr）、`fileSink`（JSON 行，超限滚动到 `.1`）、`memorySink`（环形缓冲）。每个 sink 可以有自己的级别；某个 sink 抛错只提示一次，不影响主流程。
-- 命令行：`--log-level trace…silent`、`--verbose`、`--log FILE`、`--no-redact`、`--quiet`。
+- Web 控制台的游戏模块同时用 `consoleSink`（stderr）和 `fileSink`（`game.log`，默认与 SQLite 同目录，可用 `LTZJ_WEB_LOG` 改）落盘，级别 `info`。
 
 ## 研究工具
 
@@ -149,13 +150,13 @@ python3 -I scripts/net/catalog.py                                         # 只�
 
 - Python 脚本一律用 `python3 -I` 运行，不要在 `apk-extract/`、`apk-decrypt/`、`hot-update/` 里执行解释器：那些目录装的是解包出来的不可信数据，路径当参数传。
 - 测试直接跑 `.ts` 源码（靠 Node 的类型擦除，所以源码里不用 `enum`、参数属性这类不可擦除的语法）；包与包之间经 `exports` → `dist/` 互相引用，先 `pnpm build` 再 `pnpm test`。
-- 不提交：`apks/`、`apk-extract/`、`apk-jadx/`（jadx 反编译出的 Java 源码）、`hot-update/`、`.ltzj-session.json`（会话凭据）、`.ltzj-device-id`、`*.log`、`dist/`、`node_modules/`。`packages/ns/ns.wasm` 是跟踪的。
+- 不提交：`apks/`、`apk-extract/`、`apk-jadx/`（jadx 反编译出的 Java 源码）、`hot-update/`、`apps/web/data/`（SQLite 数据，含账号与会话）、`*.log`、`dist/`、`node_modules/`。`packages/ns/ns.wasm` 是跟踪的。`.ltzj-session.json` / `.ltzj-device-id` 已不再读写，仍留在 `.gitignore` 里避免旧文件被误提交。
 
 ## 已知边界
 
-- 登录之后的链路（`appLogin → login → lateLogin → index`）和扫码登录已在 2026-12-26 用真实账号扫码走通过一次，只有那一次。`login --pipeline` / `qr-login --pipeline` 的完整序列（`UpCmdGetClientVars` ×4、`UpCmdFriendList`、`UpCmdSoloTowerInfo`、`UpCmdPVPMatchCheck`、`UpCmdGetClientData`）**没有**在线上跑过，只有桩测试。
+- 登录之后的链路（`appLogin → login → lateLogin → index`）和扫码登录已在 2026-12-26 用真实账号扫码走通过一次，只有那一次。登录后完整请求序列（`ClientPipeline`：`UpCmdGetClientVars` ×4、`UpCmdFriendList`、`UpCmdSoloTowerInfo`、`UpCmdPVPMatchCheck`、`UpCmdGetClientData`）、面板的 `*Info` 请求（`UpCmdIdleBonusInfo`、`UpCmdFundInfo`、`UpCmdPrivilegeCardInfo`、`UpCmdTreasureHunt`、`UpCmdStorePeriodInfo`、`UpCmdDecadeUniteInfo`、`UpCmdTurnTableShow`、`UpCmdSEquipShopInfo`）以及领取命令（`UpCmdGainReward` / `UpCmdGainActionAward` / `UpCmdSysmsgItem` 与每日免费的 10 条）按真机代码实现、只有桩测试，**没有**在线上逐一验证；Web 控制台的扫码登录与上线默认走这条完整序列。
 - 默认的指纹传输只验证过一次：2026-12-26 发 `UpCmdXsdkConfig`，TLS 握手通过、服务器回 `success: true`。请求头的顺序是推断的，JA3 不一致（Node 改不了 ClientHello 的扩展顺序），详见 [docs/api.md](docs/api.md)「指纹与节奏」。
-- 线上心跳没有验证过：`ltzj heartbeat --seconds 30` 可以在有会话时测。
-- 没做：重连/重发、`UpCmdMultiRequest`、WebSocket 通道。
+- 线上心跳没有长时间验证过：Web 控制台账号上线后每 10 秒发一次心跳，超时（30 秒无应答）自动掉线。
+- 没做：重连/重发、`UpCmdMultiRequest`（真机登录后主界面会把约 78 个 `*Info` 打包成一条 `UpCmdMultiRequest`；控制台只把每日免费面板的 8 个 `*Info` 一条一条发，其余面板的数据没有）、WebSocket 通道。
 - 兑换码列表来自第三方（RunJS 项目「数据备份-ltzj」，手工维护），不是官方数据源：地址、格式都可能变，也可能停更；2026-12-26 实测可用，格式和推断见 [docs/api.md](docs/api.md)。
-- 本库复刻的是客户端的协议行为：字段顺序、版本号、序号、串行发送、心跳节奏。网络层默认就按 Android 客户端的指纹发：请求头顺序、`Dalvik/…` 的 `User-Agent`、Conscrypt 形状的 TLS 参数（`--no-fingerprint` 才换回 `fetch`）。登录后那一串请求与随机间隔是可选的（`--pipeline`；客户端本身发固定 10 秒心跳，所以心跳不加抖动）。这些依据都来自读代码，**没有和真机抓包对比过**，抖动的默认范围也是猜的。不伪造原生反作弊数据（`data1`、`head.data2`）。wasm 里的 `ga` / `fp` / `gs` 是真 wasm，封在 `Features.telemetry` 里但库里不自己调；那 22 个类的签名算不出来，因为类的源码在游戏包里。
+- 本库复刻的是客户端的协议行为：字段顺序、版本号、序号、串行发送、心跳节奏。网络层默认就按 Android 客户端的指纹发：请求头顺序、`Dalvik/…` 的 `User-Agent`、Conscrypt 形状的 TLS 参数（传 `fetch` 才换回平台 fetch）。登录后那一串请求与随机间隔是可选的（`ClientPipeline`；客户端本身发固定 10 秒心跳，所以心跳不加抖动）。这些依据都来自读代码，**没有和真机抓包对比过**，抖动的默认范围也是猜的。不伪造原生反作弊数据（`data1`、`head.data2`）。wasm 里的 `ga` / `fp` / `gs` 是真 wasm，封在 `Features.telemetry` 里但库里不自己调；那 22 个类的签名算不出来，因为类的源码在游戏包里。

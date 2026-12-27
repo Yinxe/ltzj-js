@@ -3,6 +3,8 @@
 
 import { AppShell } from '@/components/layout/AppShell';
 import { Events } from '@/pages/Events';
+import { AccountDetail } from '@/pages/game/AccountDetail';
+import { Accounts } from '@/pages/game/Accounts';
 import { Login } from '@/pages/Login';
 import { NotFound } from '@/pages/NotFound';
 import { Overview } from '@/pages/Overview';
@@ -16,6 +18,8 @@ export function App() {
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<Overview />} />
+        <Route path="game" element={<Accounts />} />
+        <Route path="game/accounts/:id" element={<AccountDetail />} />
         <Route path="zones" element={<Zones />} />
         <Route path="events" element={<Events />} />
         <Route path="login" element={<Login />} />

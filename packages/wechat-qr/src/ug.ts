@@ -149,4 +149,18 @@ export class UgClient {
     });
     return loginResultFrom(data);
   }
+
+  /**
+   * `UserApi.autoLogin`: what `AutoLoginDialog` calls on every launch — the saved `uid`/`token`
+   * plus this account's `deviceID` are exchanged for a fresh `loginResult` (with a fresh token).
+   * `loginType` is the UG login type of the account (4 for WeChat QR).
+   */
+  async autoLogin(input: { loginType: number; uid: string; token: string; deviceId: string }): Promise<XsdkLoginResult & { age?: number }> {
+    const data = await this.request('/user/autoLogin', {
+      uid: input.uid,
+      token: input.token,
+      deviceID: input.deviceId,
+    });
+    return loginResultFrom(data);
+  }
 }

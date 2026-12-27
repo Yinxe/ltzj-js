@@ -110,7 +110,7 @@ node scripts/hotupdate/apply.mjs --from <hash> --to <hash> --base <url>       # 
 | 0 | `node scripts/hotupdate/apply.mjs --check` | 显示 `up to date` 就结束 |
 | 1 | 若提示 `forceUpgrade`：APK 版本早于它 | 游戏会要求装新 APK，热更不可用，需要重新解包新 APK |
 | 2 | `node scripts/hotupdate/apply.mjs` | `extracted files match the manifest` 且没有 `MISMATCH`；`done: ok=N failed=0` |
-| 3 | 看 `wasm … is in the package` / `replaced` | 说明 `ns` 换了，脚本已把它写进 `packages/ns/ns.wasm`（跟踪文件，记得提交）；`pnpm cli selftest` 全部 ok |
+| 3 | 看 `wasm … is in the package` / `replaced` | 说明 `ns` 换了，脚本已把它写进 `packages/ns/ns.wasm`（跟踪文件，记得提交）；`pnpm test` 里 ns 的测试全部 ok |
 | 4 | `pnpm build && pnpm test`，再发一条 `UpCmdXsdkConfig` | 全部 ok，响应可解密 |
 | 5 | `diff-ver/<旧>-<新>.json` 返回 404 | CDN 只有它构建过的 起→止 对；用 `--manifest apk-extract/assets/manifest.json` 从 APK 版本出发再试 |
 

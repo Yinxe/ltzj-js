@@ -13,7 +13,9 @@
  * 5. verify md5, decode, extract to <root>/<to>/, check every file against the new manifest
  * 6. decrypt the *.jsc with scripts/decrypt/jsc_all.py into <root>/<to>.decrypted/
  * 7. rebuild packages/protocol/data/api.json (+ command-names.ts, docs/api-catalog.md) from the new
- *    main bundle (scripts/net/catalog.py); a new ns wasm in the package replaces packages/ns/ns.wasm
+ *    main bundle (scripts/net/catalog.py), and the claim gate's tables
+ *    (packages/features/src/generated/game-tables.ts, scripts/config/extract.mjs); a new ns wasm in
+ *    the package replaces packages/ns/ns.wasm
  *
  * <base> is cloverEnv.js's cdnBaseUrl/channel/env of the unpacked APK. The local version is the
  * one a previous run recorded in <root>/current.json, else the APK's, so a second run chains on.
@@ -487,6 +489,14 @@ async function main() {
       const catalog = spawnSync('python3', ['-I', path.join(ROOT, 'scripts/net/catalog.py'), '--bundle', bundle, ...(auto ? ['--auto', path.join(outDir, auto)] : [])], { encoding: 'utf8' });
       if (catalog.status !== 0) die(`catalog.py exited with ${catalog.status}\n${catalog.stdout}${catalog.stderr}`);
       for (const line of catalog.stdout.split('\n').filter(Boolean)) log(`         ${line}`);
+      // the claim gate's tables (unlock stages, reward rows, action awards) come out of the same update
+      log('config   rebuilding packages/features/src/generated/game-tables.ts from the new config tables');
+      // current.json is only rewritten below, so name the new bundle and resources explicitly
+      const tables = spawnSync(process.execPath, [
+        path.join(ROOT, 'scripts/config/extract.mjs'), '--bundle', bundle, '--resources', path.join(outDir, 'assets/resources'),
+      ], { encoding: 'utf8' });
+      if (tables.status !== 0) die(`extract.mjs exited with ${tables.status}\n${tables.stdout}${tables.stderr}`);
+      for (const line of tables.stdout.split('\n').filter(Boolean)) log(`         ${line}`);
     }
   }
   saveState();

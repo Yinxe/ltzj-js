@@ -1,0 +1,152 @@
+// The game routes: QR login, game accounts (online / offline / remove), and the two public
+// endpoints the overview page reads — the CDN notices and the catalog's version numbers.
+
+import { Hono, type Context } from 'hono';
+import {
+  claimInput,
+  type AccountDetail, type ApiError, type GameAccount, type GameAccountsResult, type GameNotices,
+  type GameVersion, type QrResult,
+} from '../../shared/schemas.ts';
+import { GameError, type GameActor, type GameService } from '../game/service.ts';
+import type { AppEnv } from '../middleware.ts';
+
+function actorOf(c: Context<AppEnv>): GameActor | undefined {
+  const user = c.get('user');
+  return user === undefined ? undefined : { id: user.id, role: user.role };
+}
+
+function handleError(c: Context<AppEnv>, err: unknown): Response {
+  if (err instanceof GameError) return c.json<ApiError>({ error: err.message }, err.status as 400);
+  throw err;
+}
+
+function accountIdOf(c: Context<AppEnv>): number | undefined {
+  const id = Number(c.req.param('id'));
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}
+
+export function gameRoute(game: GameService): Hono<AppEnv> {
+  return new Hono<AppEnv>()
+    // public: the announcements need no account
+    .get('/notices', async (c) => {
+      try {
+        return c.json<GameNotices>(await game.notices());
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    // public: read from the packaged catalog
+    .get('/version', (c) => c.json<GameVersion>(game.version()))
+    .get('/accounts', (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      return c.json<GameAccountsResult>({ accounts: game.accounts(actor) });
+    })
+    .post('/qr', async (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      try {
+        return c.json<QrResult>({ qr: await game.startQr(actor) });
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .get('/qr/:id', (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      try {
+        const qr = game.qr(c.req.param('id'), actor);
+        if (qr === undefined) return c.json<ApiError>({ error: '扫码登录不存在' }, 404);
+        return c.json<QrResult>({ qr });
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .delete('/qr/:id', (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      try {
+        if (!game.cancelQr(c.req.param('id'), actor)) return c.json<ApiError>({ error: '扫码登录不存在' }, 404);
+        return c.json<{ ok: true }>({ ok: true });
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .get('/accounts/:id', (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      try {
+        return c.json<AccountDetail>(game.detail(id, actor));
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .post('/accounts/:id/refresh', async (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      try {
+        return c.json<AccountDetail>(await game.refresh(id, actor));
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .post('/accounts/:id/claim', async (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      let raw: unknown;
+      try {
+        raw = await c.req.json();
+      } catch {
+        return c.json<ApiError>({ error: 'invalid JSON body' }, 400);
+      }
+      const parsed = claimInput.safeParse(raw);
+      if (!parsed.success) {
+        return c.json<ApiError>({ error: 'invalid request body', issues: parsed.error.issues }, 400);
+      }
+      try {
+        return c.json<AccountDetail>(await game.claim(id, actor, parsed.data));
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .post('/accounts/:id/online', async (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      try {
+        return c.json<{ account: GameAccount }>({ account: await game.online(id, actor) });
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .post('/accounts/:id/offline', (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      try {
+        return c.json<{ account: GameAccount }>({ account: game.offline(id, actor) });
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .delete('/accounts/:id', (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      try {
+        game.remove(id, actor);
+        return c.json<{ ok: true }>({ ok: true });
+      } catch (err) {
+        return handleError(c, err);
+      }
+    });
+}

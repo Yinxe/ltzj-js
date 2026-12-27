@@ -1,0 +1,397 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  applyDailyClaim, claimDaily, dailyEntries, GAME_TABLES, PANEL_REQUESTS, Panels, parseStageState,
+  stageCounts, type DailyClaimResult, type PanelData,
+} from '../src/index.ts';
+import type { GameResponse } from '@ltzj/protocol';
+import { headOf, harness, okResponse, requestJson, responseBytes } from './helpers.ts';
+
+// The shipped tables are the hot-update 1.33.1 ones; the numbers below are rows of them.
+const NOW = Date.UTC(2026, 11, 27, 12);
+const veteran = stageCounts(GAME_TABLES, parseStageState('15-7'));
+const rookie = stageCounts(GAME_TABLES, parseStageState('0-5'));
+
+/** What the panels of a veteran answer, every daily item still to take; an `undefined` override leaves a panel without an answer. */
+function panels(overrides: Record<string, Record<string, unknown> | undefined> = {}): PanelData {
+  const data: PanelData = {
+    DownCmdPrivilegeCardInfo: { privilegeCards: [{ id: 1, activating: false, days: 0, dailyCnt: 0, deadline: 0 }] },
+    DownCmdStorePeriodInfo: { storePeriods: [{ id: 1, buyCnt: 0, refreshTime: NOW + 3_600_000 }] },
+    DownCmdIdleBonusInfo: {
+      bonus: [{ type: 13, id: 1, count: 20 }], quickBonus: [{ type: 13, id: 0, count: 3000 }],
+      lastGainTime: NOW - 700_000, quickGainCnt: 0, quickFreeCnt: 0, quickAdCnt: 0,
+    },
+    DownCmdFundInfo: {
+      funds: [
+        { type: 0, phaseId: 1, status: 2, cond: 30, nodes: [{ id: 1, freeStatus: 0, status: 2 }, { id: 2, freeStatus: 0, status: 2 }, { id: 3, freeStatus: 1, status: 1 }] },
+        { type: 1, phaseId: 2, status: 1, cond: 5000, nodes: [{ id: 1, freeStatus: 1, status: 0 }] },
+      ],
+    },
+    DownCmdTreasureHunt: {
+      explores: [
+        { boxType: 70, adsCdTime: NOW + 3_600_000, dayLeftNum: 3, mustLeftNum: 0, sMustLeftNum: 5, keyNum: 0 },
+        { boxType: 71, adsCdTime: NOW - 1000, dayLeftNum: 2, mustLeftNum: 0, sMustLeftNum: 3, keyNum: 1 },
+      ],
+    },
+    DownCmdDecadeUniteInfo: { nickList: [], firstSend: true, invite: { invitedNum: 2, inviteRewardState: 0 }, regDeadline: 0 },
+    DownCmdTurnTableShow: {
+      freeTime: 1, time: [{ hour: 0, minute: 0 }], m2Cost: '10,20', preTurnTableResult: [], list: [], buyTime: 5,
+      refreshTime: 1, refreshCostTime: 1, refreshCost: 10, refreshMillis: 1_700_000_000_000, alreadyBuyTime: 0,
+    },
+    DownCmdSEquipShopInfo: { coin: 12, manualOpened: false, shopItems: [{ id: 1, buyCount: 0 }, { id: 2, buyCount: 1 }] },
+  };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) delete data[key];
+    else data[key] = value;
+  }
+  return data;
+}
+
+const INDEX = {
+  storeFrees: [{ buyCnt: 0, id: 1 }, { buyCnt: 1, id: 2 }, { buyCnt: 2, id: 3 }, { buyCnt: 0, id: 4 }],
+  playerPo: { stageState: '15-7' },
+};
+const withCard = (data: PanelData): PanelData => ({
+  ...data,
+  DownCmdPrivilegeCardInfo: { privilegeCards: [{ id: 1, activating: true, days: 20, dailyCnt: 1, deadline: NOW + 86_400_000 }] },
+});
+
+const entry = (data: PanelData, key: string, index: unknown = INDEX, counts = veteran) =>
+  dailyEntries(GAME_TABLES, { index, panels: data, counts, now: NOW }).find((item) => item.key === key);
+const allKeys = (data: PanelData, index: unknown = INDEX, counts = veteran) =>
+  dailyEntries(GAME_TABLES, { index, panels: data, counts, now: NOW }).map((item) => item.key);
+
+test('the tables behind the daily items are the ones the client reads', () => {
+  assert.deepEqual(Object.keys(GAME_TABLES.store.free), ['1', '2', '3', '4']);
+  assert.equal(GAME_TABLES.store.free['4']?.dailyLimit, 5);
+  assert.equal(GAME_TABLES.store.goods['1']?.priceType, 1, '免费福利(钻石) is behind an ad');
+  assert.equal(GAME_TABLES.store.goods['10001']?.priceType, 0, '每日免费礼包 is free');
+  assert.equal(GAME_TABLES.store.period['1']?.type, 0);
+  assert.equal(GAME_TABLES.store.goods[String(GAME_TABLES.store.period['1']?.storeId)]?.name, '每日免费礼包');
+  assert.deepEqual(Object.keys(GAME_TABLES.starShop), ['1'], 'only the free 星辉 product is kept');
+  assert.deepEqual(GAME_TABLES.starShop['1']?.item, [13, 7, 1, 0, 100]);
+  assert.deepEqual(Object.keys(GAME_TABLES.treasureAd), ['70', '71']);
+  assert.equal(GAME_TABLES.treasureAd['70']?.adstime, 86400);
+  assert.equal(GAME_TABLES.idle['1'], 600);
+  assert.equal(GAME_TABLES.idle['5'], 1);
+  assert.equal(GAME_TABLES.privilege.privileges['3']?.type, 2, '免看广告得奖励');
+  assert.equal(GAME_TABLES.funds['0']?.[0]?.name, '闯关基金第一期');
+  assert.equal(GAME_TABLES.decade.minInviteNum, 1);
+  assert.equal(GAME_TABLES.decade.danmaku.length, 5);
+});
+
+test('every item is listed, in the order of the game panels', () => {
+  assert.deepEqual(allKeys(panels()), [
+    'storeFree:1', 'storeFree:2', 'storeFree:3', 'storeFree:4', 'storePeriod:1', 'fund',
+    'treasureAd:70', 'treasureAd:71', 'wheel', 'starShop', 'idle', 'idleQuick', 'idleQuickAd',
+    'decadeDanmaku', 'decadeInvite',
+  ]);
+  assert.deepEqual(
+    dailyEntries(GAME_TABLES, { index: INDEX, panels: panels(), counts: veteran, now: NOW })
+      .filter((item) => item.ad === true).map((item) => item.key),
+    ['storeFree:1', 'storeFree:2', 'storeFree:3', 'storeFree:4', 'treasureAd:70', 'treasureAd:71', 'idleQuickAd'],
+    'the items whose claim the client puts behind a rewarded video ad',
+  );
+});
+
+test('商店: the 「免费」 goods are ad items marked 广告, the gift pack is not', () => {
+  const data = panels();
+  const diamond = entry(data, 'storeFree:1');
+  assert.equal(diamond?.name, '免费福利(钻石)');
+  assert.equal(diamond?.detail, '每日 1 次 · 钻石×20');
+  assert.deepEqual(diamond?.judgment, { verdict: 'claimable' }, 'behind an ad, but the console sends the request directly');
+  assert.equal(diamond?.ad, true);
+  assert.deepEqual(entry(data, 'storeFree:2')?.judgment, { verdict: 'claimable' }, 'one of two left');
+  assert.equal(entry(data, 'storeFree:2')?.ad, true);
+  assert.equal(entry(data, 'storeFree:2')?.progress, 1);
+  assert.equal(entry(data, 'storeFree:2')?.max, 2);
+  assert.equal(entry(data, 'storeFree:3')?.judgment.verdict, 'claimed');
+  assert.equal(entry(data, 'storeFree:3')?.ad, true, 'the mark stays on a spent item');
+  assert.equal(entry(data, 'storePeriod:1')?.ad, undefined, 'the free pack needs no ad');
+  const pack = entry(data, 'storePeriod:1');
+  assert.equal(pack?.name, '每日免费礼包');
+  assert.equal(pack?.detail, '每日免费限购 1 次 · 钻石×10 · 道具#2×1 · 物品4#0×1');
+  assert.deepEqual(pack?.judgment, { verdict: 'claimable' });
+  // sold out, and the period over
+  assert.equal(entry(panels({ DownCmdStorePeriodInfo: { storePeriods: [{ id: 1, buyCnt: 1, refreshTime: NOW + 1 }] } }), 'storePeriod:1')?.judgment.verdict, 'claimed');
+  assert.equal(entry(panels({ DownCmdStorePeriodInfo: { storePeriods: [{ id: 1, buyCnt: 0, refreshTime: NOW - 1_000 }] } }), 'storePeriod:1')?.judgment.verdict, 'ended');
+  assert.equal(entry(panels({ DownCmdStorePeriodInfo: { storePeriods: [] } }), 'storePeriod:1')?.judgment.verdict, 'unknown');
+});
+
+test('商店基金: every fund with a node to gain, in one 一键领取', () => {
+  const data = panels();
+  const fund = entry(data, 'fund');
+  assert.equal(fund?.detail, '闯关基金第一期 ×3');
+  assert.equal(fund?.progress, 3);
+  assert.deepEqual(fund?.judgment, { verdict: 'claimable' });
+  // nothing left: free halves claimed, paid halves claimed or never bought
+  const done = panels({ DownCmdFundInfo: { funds: [
+    { type: 0, phaseId: 1, status: 2, nodes: [{ id: 1, freeStatus: 1, status: 2 }, { id: 2, freeStatus: 1, status: 0 }] },
+    { type: 1, phaseId: 2, status: 1, nodes: [{ id: 1, freeStatus: 1, status: 0 }] },
+  ] } });
+  assert.equal(entry(done, 'fund')?.judgment.verdict, 'claimed');
+  assert.equal(entry(panels({ DownCmdFundInfo: undefined }), 'fund')?.judgment.verdict, 'unknown');
+  // the 超维 fund is not offered before 关卡 72
+  const hero = panels({ DownCmdFundInfo: { funds: [{ type: 2, phaseId: 1, status: 2, nodes: [{ id: 1, freeStatus: 0, status: 0 }] }] } });
+  assert.equal(entry(hero, 'fund', INDEX, stageCounts(GAME_TABLES, parseStageState('8-7')))?.judgment.verdict, 'claimed');
+  assert.equal(entry(hero, 'fund')?.detail, '超维基金第一期 ×1');
+});
+
+test('寻宝: the free draw counts down to adsCdTime, then is claimable behind the 广告 mark', () => {
+  const data = panels();
+  const cooling = entry(data, 'treasureAd:70');
+  assert.equal(cooling?.name, '寻宝 B 箱 免费抽');
+  assert.equal(cooling?.judgment.verdict, 'cooldown');
+  assert.equal(cooling?.availableAt, NOW + 3_600_000);
+  assert.equal(cooling?.ad, true);
+  assert.deepEqual(entry(data, 'treasureAd:71')?.judgment, { verdict: 'claimable' });
+  assert.equal(entry(data, 'treasureAd:71')?.ad, true);
+  assert.equal(entry(withCard(data), 'treasureAd:71')?.judgment.verdict, 'claimable', '免看广告得奖励');
+  // out of draws for the day, and no answer at all
+  const out = panels({ DownCmdTreasureHunt: { explores: [{ boxType: 70, adsCdTime: 0, dayLeftNum: 0, keyNum: 0 }] } });
+  assert.equal(entry(out, 'treasureAd:70')?.judgment.verdict, 'claimed');
+  assert.equal(entry(out, 'treasureAd:71')?.judgment.verdict, 'unknown');
+});
+
+test('转盘: free while freeTime is, within the day\'s spins', () => {
+  const data = panels();
+  assert.equal(entry(data, 'wheel')?.detail, '免费 1 次');
+  assert.deepEqual(entry(data, 'wheel')?.judgment, { verdict: 'claimable' });
+  assert.equal(entry(panels({ DownCmdTurnTableShow: { ...panels().DownCmdTurnTableShow, freeTime: 0 } }), 'wheel')?.judgment.verdict, 'claimed');
+  assert.equal(entry(panels({ DownCmdTurnTableShow: { ...panels().DownCmdTurnTableShow, buyTime: 0 } }), 'wheel')?.judgment.verdict, 'claimed', 'no spins left, free or not');
+  assert.equal(entry(panels({ DownCmdTurnTableShow: undefined }), 'wheel')?.judgment.verdict, 'unknown');
+});
+
+test('星辉兑换 and 星际探索', () => {
+  const data = panels();
+  const star = entry(data, 'starShop');
+  assert.equal(star?.detail, '星辉×1 · 每期 1 次');
+  assert.deepEqual(star?.judgment, { verdict: 'claimable' });
+  const taken = panels({ DownCmdSEquipShopInfo: { coin: 8, shopItems: [{ id: 1, buyCount: 1 }] } });
+  assert.equal(entry(taken, 'starShop')?.judgment.verdict, 'claimed');
+  assert.equal(entry(panels({ DownCmdSEquipShopInfo: { coin: 8, shopItems: [{ id: 2, buyCount: 0 }] } }), 'starShop')?.judgment.verdict, 'claimed', 'the free product is not offered');
+
+  assert.equal(entry(data, 'idle')?.judgment.verdict, 'claimable', 'ten minutes past the last gain');
+  assert.equal(entry(data, 'idle')?.detail, '探索收益 1 项');
+  const cooling = panels({ DownCmdIdleBonusInfo: { ...panels().DownCmdIdleBonusInfo, lastGainTime: NOW - 100_000 } });
+  assert.equal(entry(cooling, 'idle')?.judgment.verdict, 'cooldown');
+  assert.equal(entry(cooling, 'idle')?.availableAt, NOW - 100_000 + 600_000);
+  assert.equal(entry(panels({ DownCmdIdleBonusInfo: { ...panels().DownCmdIdleBonusInfo, bonus: [] } }), 'idle')?.judgment.verdict, 'incomplete');
+  assert.equal(entry(panels({ DownCmdIdleBonusInfo: { ...panels().DownCmdIdleBonusInfo, lastGainTime: 0 } }), 'idle')?.judgment.verdict, 'incomplete');
+
+  assert.equal(entry(data, 'idleQuick')?.detail, '立即获得 180 分钟探索收益 · 每日免费 1 次');
+  assert.deepEqual(entry(data, 'idleQuick')?.judgment, { verdict: 'claimable' });
+  assert.equal(entry(data, 'idleQuickAd')?.judgment.verdict, 'incomplete', 'the ad button only comes once the free spin is used');
+  const usedUp = panels({ DownCmdIdleBonusInfo: { ...panels().DownCmdIdleBonusInfo, quickFreeCnt: 1 } });
+  assert.equal(entry(usedUp, 'idleQuick')?.judgment.verdict, 'claimed');
+  assert.deepEqual(entry(usedUp, 'idleQuickAd')?.judgment, { verdict: 'claimable' }, 'the ad button, claimable here');
+  assert.equal(entry(usedUp, 'idleQuickAd')?.ad, true);
+  // the card grants a second free spin too, so the ad one only comes after that
+  assert.equal(entry(withCard(usedUp), 'idleQuickAd')?.judgment.verdict, 'incomplete');
+  assert.equal(entry(withCard(panels({ DownCmdIdleBonusInfo: { ...panels().DownCmdIdleBonusInfo, quickFreeCnt: 2 } })), 'idleQuickAd')?.judgment.verdict, 'claimable');
+  assert.equal(entry(withCard(data), 'idleQuick')?.max, 2, '每天免费快速探索次数+1');
+  // `setCardInfo` reads `activating` off the answer: 1 is true as well; the ad items need no card state
+  assert.equal(entry(panels({ DownCmdPrivilegeCardInfo: { privilegeCards: [{ id: 1, activating: 1 }] } }), 'storeFree:1')?.judgment.verdict, 'claimable');
+  assert.equal(entry(panels({ DownCmdPrivilegeCardInfo: undefined }), 'storeFree:1')?.judgment.verdict, 'claimable');
+  assert.equal(entry(panels({ DownCmdPrivilegeCardInfo: undefined }), 'storeFree:1')?.ad, true);
+});
+
+test('十年集结: the first danmaku of the day, and the invite chest once a day', () => {
+  const data = panels();
+  assert.deepEqual(entry(data, 'decadeDanmaku')?.judgment, { verdict: 'claimable' });
+  assert.deepEqual(entry(data, 'decadeInvite')?.judgment, { verdict: 'claimable' });
+  assert.equal(entry(data, 'decadeInvite')?.detail, '已召集 2/1 人 · 每日可领 1 次');
+  const sent = panels({ DownCmdDecadeUniteInfo: { ...panels().DownCmdDecadeUniteInfo, firstSend: false, invite: { invitedNum: 0, inviteRewardState: 1 } } });
+  assert.equal(entry(sent, 'decadeDanmaku')?.judgment.verdict, 'claimed');
+  assert.equal(entry(sent, 'decadeInvite')?.judgment.verdict, 'claimed');
+  const few = panels({ DownCmdDecadeUniteInfo: { firstSend: false, invite: { invitedNum: 0, inviteRewardState: 0 } } });
+  assert.equal(entry(few, 'decadeInvite')?.judgment.verdict, 'incomplete');
+  assert.equal(entry(panels({ DownCmdDecadeUniteInfo: undefined }), 'decadeDanmaku')?.judgment.verdict, 'unknown');
+});
+
+test('what the stage progress locks', () => {
+  const data = panels();
+  const early = { ...INDEX, playerPo: { stageState: '0-5' } };
+  assert.deepEqual(allKeys(data, early, rookie), allKeys(data), 'locked or not, every item is listed');
+  const at = (key: string) => entry(data, key, early, rookie)?.judgment;
+  assert.equal(at('wheel')?.verdict, 'locked');
+  assert.match(at('wheel')?.reason ?? '', /开启转盘功能/);
+  for (const key of ['idle', 'idleQuick', 'idleQuickAd']) assert.equal(at(key)?.verdict, 'locked', key);
+  for (const key of ['decadeDanmaku', 'decadeInvite']) assert.equal(at(key)?.verdict, 'locked', key);
+  assert.equal(at('starShop')?.verdict, 'claimable', '星辉兑换 opens at 关卡 2');
+  assert.equal(at('treasureAd:70')?.verdict, 'cooldown', '寻宝 opens at 关卡 2');
+});
+
+// ── the requests ─────────────────────────────────────────────────────────────
+
+function recorder(answers: Record<string, Record<string, unknown>> = {}): {
+  send: (cmd: string, input: Record<string, unknown>) => Promise<GameResponse>;
+  calls: Array<{ cmd: string; input: Record<string, unknown> }>;
+} {
+  const calls: Array<{ cmd: string; input: Record<string, unknown> }> = [];
+  const send = async (cmd: string, input: Record<string, unknown>) => {
+    calls.push({ cmd, input });
+    const head = { success: true, state: 0, timestamp: NOW } as GameResponse['head'];
+    return { head, ...structuredClone(answers[cmd] ?? {}) } as GameResponse;
+  };
+  return { send, calls };
+}
+
+test('claimDaily sends what the panel sends, in its order', async () => {
+  const data = { index: INDEX, panels: panels(), counts: veteran, now: NOW };
+  // 转盘: the refresh time first; the table again only when it changed since
+  const same = recorder({ UpCmdTurnTableLastRefreshTime: { refreshMillis: 1_700_000_000_000 } });
+  await claimDaily(GAME_TABLES, 'wheel', data, same.send);
+  assert.deepEqual(same.calls.map((call) => call.cmd), ['UpCmdTurnTableLastRefreshTime', 'UpCmdTurnTableBuy']);
+  const changed = recorder({ UpCmdTurnTableLastRefreshTime: { refreshMillis: 1_700_000_009_000 } });
+  await claimDaily(GAME_TABLES, 'wheel', data, changed.send);
+  assert.deepEqual(changed.calls, [
+    { cmd: 'UpCmdTurnTableLastRefreshTime', input: {} },
+    { cmd: 'UpCmdTurnTableShow', input: { isRefresh: false } },
+    { cmd: 'UpCmdTurnTableBuy', input: {} },
+  ]);
+
+  // 基金: one GainFund per fund, its gainable nodes with both halves marked
+  const fund = recorder();
+  await claimDaily(GAME_TABLES, 'fund', data, fund.send);
+  assert.deepEqual(fund.calls, [{ cmd: 'UpCmdGainFund', input: { type: 0, phaseId: 1, nodes: [
+    { id: 1, freeBonus: true, bonus: false }, { id: 2, freeBonus: true, bonus: false }, { id: 3, freeBonus: false, bonus: true },
+  ] } }]);
+
+  // 寻宝: the ad draw is an UpCmdBuy for the box's single draw
+  const treasure = recorder();
+  await claimDaily(GAME_TABLES, 'treasureAd:71', data, treasure.send);
+  assert.deepEqual(treasure.calls, [{ cmd: 'UpCmdBuy', input: {
+    shopIndex: 4,
+    sdTargetData: { type: 12, sd_id: 22, quality: 4, level: 0, num: 1 },
+    adBuy: '1',
+    specialTreasureId: 0,
+    clientContext: { buyItemType: 2, gainShowType: 4 },
+  } }]);
+
+  const idle = recorder();
+  await claimDaily(GAME_TABLES, 'idle', data, idle.send);
+  assert.deepEqual(idle.calls, [{ cmd: 'UpCmdGainIdleBonus', input: {} }, { cmd: 'UpCmdIdleBonusInfo', input: {} }], 'the client asks for the info again after a gain');
+  const quick = recorder();
+  await claimDaily(GAME_TABLES, 'idleQuick', data, quick.send);
+  await claimDaily(GAME_TABLES, 'idleQuickAd', data, quick.send);
+  assert.deepEqual(quick.calls, [{ cmd: 'UpCmdGainQuickIdleBonus', input: { type: 0 } }, { cmd: 'UpCmdGainQuickIdleBonus', input: { type: 1 } }]);
+
+  const danmaku = recorder();
+  await claimDaily(GAME_TABLES, 'decadeDanmaku', data, danmaku.send);
+  assert.deepEqual(danmaku.calls, [{ cmd: 'UpCmdDecadeUniteSendBullet', input: { message: '', presetMessage: '三亿手机的忠实陪伴！' } }]);
+  const rest = recorder();
+  for (const key of ['storePeriod:1', 'storeFree:4', 'starShop', 'decadeInvite']) await claimDaily(GAME_TABLES, key, data, rest.send);
+  assert.deepEqual(rest.calls, [
+    { cmd: 'UpCmdBuyStorePeriod', input: { id: 1, orderId: '' } },
+    { cmd: 'UpCmdBuyStoreFree', input: { id: 4, num: 1 } },
+    { cmd: 'UpCmdSEquipShopBuy', input: { shopItemId: 1 } },
+    { cmd: 'UpCmdGainDecadeUniteInviteReward', input: {} },
+  ], 'without 「免看广告」 the free good is taken one at a time');
+  // with 「免看广告得奖励」 the whole rest of the day goes in the one request
+  const carded = recorder();
+  await claimDaily(GAME_TABLES, 'storeFree:4', { ...data, panels: withCard(panels()) }, carded.send);
+  assert.deepEqual(carded.calls, [{ cmd: 'UpCmdBuyStoreFree', input: { id: 4, num: 5 } }]);
+  await assert.rejects(claimDaily(GAME_TABLES, 'mail:1', data, rest.send), /not a daily item/);
+});
+
+test('applyDailyClaim keeps the stored panels and index at what the client would show', async () => {
+  const base = panels();
+  const index: Record<string, unknown> = structuredClone(INDEX);
+  const data = { index, panels: base, counts: veteran, now: NOW };
+  const claim = async (key: string, answers: Record<string, Record<string, unknown>>) => {
+    const { send, calls } = recorder(answers);
+    const results: DailyClaimResult[] = await claimDaily(GAME_TABLES, key, data, send);
+    assert.equal(results.length, calls.length);
+    applyDailyClaim(GAME_TABLES, key, results, base, index);
+  };
+
+  await claim('fund', {});
+  assert.deepEqual((base.DownCmdFundInfo?.funds as { nodes: unknown }[] | undefined)?.[0]?.nodes, [
+    { id: 1, freeStatus: 1, status: 2 }, { id: 2, freeStatus: 1, status: 2 }, { id: 3, freeStatus: 1, status: 2 },
+  ]);
+  assert.equal(entry(base, 'fund', index)?.judgment.verdict, 'claimed');
+  // the answer's `num` is the day's total taken (`refreshStoreFrees(id, num)`): one per ad, then the rest
+  await claim('storeFree:4', { UpCmdBuyStoreFree: { id: 4, num: 1 } });
+  assert.deepEqual((index.storeFrees as unknown[]).find((item) => (item as { id: number }).id === 4), { id: 4, buyCnt: 1 });
+  assert.equal(entry(base, 'storeFree:4', index)?.judgment.verdict, 'claimable', 'four left of five');
+  await claim('storeFree:4', { UpCmdBuyStoreFree: { id: 4, num: 5 } });
+  assert.deepEqual((index.storeFrees as unknown[]).find((item) => (item as { id: number }).id === 4), { id: 4, buyCnt: 5 });
+  assert.equal(entry(base, 'storeFree:4', index)?.judgment.verdict, 'claimed');
+  await claim('storePeriod:1', {});
+  assert.equal(entry(base, 'storePeriod:1')?.judgment.verdict, 'claimed');
+  await claim('treasureAd:71', { UpCmdBuy: { boxType: 71, adsCdTime: NOW + 259_200_000, dayLeftNum: 1, mustLeftNum: 0, sMustLeftNum: 2, keyNum: 1 } });
+  assert.equal(entry(base, 'treasureAd:71', index)?.availableAt, NOW + 259_200_000, 'the answer is the box\'s new state');
+  assert.deepEqual((base.DownCmdTreasureHunt?.explores as unknown[] | undefined)?.[1], { boxType: 71, adsCdTime: NOW + 259_200_000, dayLeftNum: 1, mustLeftNum: 0, sMustLeftNum: 2, keyNum: 1 });
+  await claim('wheel', { UpCmdTurnTableLastRefreshTime: { refreshMillis: 1_700_000_000_000 } });
+  assert.equal(base.DownCmdTurnTableShow?.freeTime, 0);
+  assert.equal(base.DownCmdTurnTableShow?.buyTime, 4);
+  assert.equal(base.DownCmdTurnTableShow?.alreadyBuyTime, 1);
+  await claim('starShop', { UpCmdSEquipShopBuy: { id: 1, buyCount: 1, coin: 12 } });
+  assert.deepEqual((base.DownCmdSEquipShopInfo?.shopItems as unknown[] | undefined)?.[0], { id: 1, buyCount: 1 });
+  await claim('idle', { UpCmdIdleBonusInfo: { ...panels().DownCmdIdleBonusInfo, lastGainTime: NOW, bonus: [] } });
+  assert.equal(base.DownCmdIdleBonusInfo?.lastGainTime, NOW);
+  await claim('idleQuick', {});
+  assert.equal(base.DownCmdIdleBonusInfo?.quickFreeCnt, 1);
+  await claim('decadeDanmaku', { UpCmdDecadeUniteSendBullet: { message: '三亿手机的忠实陪伴！' } });
+  await claim('decadeInvite', { UpCmdGainDecadeUniteInviteReward: { invitedNum: 2 } });
+  assert.deepEqual(base.DownCmdDecadeUniteInfo, {
+    nickList: [], firstSend: false, invite: { invitedNum: 2, inviteRewardState: 1 }, regDeadline: 0,
+  });
+  for (const key of ['idleQuick', 'starShop', 'wheel', 'decadeDanmaku', 'decadeInvite']) {
+    assert.equal(entry(base, key, index)?.judgment.verdict, 'claimed', key);
+  }
+  assert.equal(entry(base, 'idle', index)?.judgment.verdict, 'cooldown', 'a gain starts the cooldown over');
+  assert.equal(entry(base, 'treasureAd:71', index)?.judgment.verdict, 'cooldown');
+});
+
+// ── the panel requests ───────────────────────────────────────────────────────
+
+const CMD = { idleBonusInfo: 86, fundInfo: 111, privilegeCardInfo: 113, treasureHunt: 112, storePeriodInfo: 116, decadeUniteInfo: 121, turnTableShow: 63, sEquipShopInfo: 273 };
+
+test('Panels.fetch sends the panel requests one by one, each as the client sends it', async () => {
+  const bodies: Record<number, Record<string, unknown>> = {
+    [CMD.idleBonusInfo]: { bonus: [], quickBonus: [], lastGainTime: 5, quickGainCnt: 0, quickFreeCnt: 0, quickAdCnt: 0 },
+    [CMD.fundInfo]: { funds: [] },
+    [CMD.privilegeCardInfo]: { privilegeCards: [] },
+    [CMD.treasureHunt]: { explores: [] },
+    [CMD.storePeriodInfo]: { storePeriods: [] },
+    [CMD.decadeUniteInfo]: { firstSend: true },
+    [CMD.turnTableShow]: { freeTime: 0 },
+    // the one that fails is left out, as the client leaves that panel's data unset
+    [CMD.sEquipShopInfo]: { state: 172 },
+  };
+  const { protocol, sent } = harness((request) => {
+    const body = bodies[request.cmdId];
+    const state = body?.state;
+    const failed = typeof state === 'number' && state !== 0;
+    return responseBytes(okResponse(request.cmdId + 1000, failed ? {} : body ?? {}, failed ? { success: false, state } : {}));
+  });
+  protocol.front.adopt();
+  const fetched = await new Panels(protocol, { pacing: false }).fetch(veteran);
+  assert.deepEqual(sent.map((item) => {
+    const head = requestJson(item).head as { cmdId: number; cmdSequence: number };
+    return { cmdId: head.cmdId, seq: head.cmdSequence };
+  }), [
+    { cmdId: 86, seq: 1 }, { cmdId: 111, seq: 2 }, { cmdId: 113, seq: 3 }, { cmdId: 112, seq: 4 },
+    { cmdId: 116, seq: 5 }, { cmdId: 121, seq: 6 }, { cmdId: 63, seq: 7 }, { cmdId: 273, seq: 8 },
+  ], 'in the order of the client\'s main-page request, one sequence number each');
+  assert.deepEqual(requestJson(sent[6]!), { head: requestJson(sent[6]!).head, isRefresh: false });
+  assert.deepEqual(requestJson(sent[7]!), { head: requestJson(sent[7]!).head, manualOpen: false });
+  assert.deepEqual(Object.keys(fetched).sort(), [
+    'DownCmdDecadeUniteInfo', 'DownCmdFundInfo', 'DownCmdIdleBonusInfo', 'DownCmdPrivilegeCardInfo',
+    'DownCmdStorePeriodInfo', 'DownCmdTreasureHunt', 'DownCmdTurnTableShow',
+  ]);
+  assert.deepEqual(fetched.DownCmdTurnTableShow, { freeTime: 0 }, 'without the head');
+});
+
+test('Panels.fetch leaves out the panels of locked functions', async () => {
+  const { protocol, sent } = harness((request) => responseBytes(okResponse(request.cmdId + 1000, {})));
+  protocol.front.adopt();
+  await new Panels(protocol, { pacing: false }).fetch(rookie);
+  assert.equal(sent.some((item) => Number(headOf(item).cmdId) === CMD.decadeUniteInfo), false, '十年集结 opens at 关卡 16');
+  assert.equal(sent.some((item) => Number(headOf(item).cmdId) === CMD.sEquipShopInfo), true, '星辉兑换 opens at 关卡 2');
+  sent.length = 0;
+  await new Panels(protocol, { pacing: false }).fetch(stageCounts(GAME_TABLES, parseStageState('0-0')));
+  assert.equal(sent.length, PANEL_REQUESTS.length - 2);
+});

@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { QrLoginErrorCode } from '../src/errors.ts';
 import { QrLoginError, UgApiError } from '../src/errors.ts';
@@ -194,27 +192,20 @@ test('a lost poll is tried again, up to pollRetries times', async () => {
   assert.equal(tired.calls.length, 4);
 });
 
-test('the device id comes from the option, a file, or is new; the channel id defaults to 0', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ltzj-qr-'));
-  try {
-    const file = join(dir, 'device-id');
-    const sent = async (options: Partial<WeChatQrLoginOptions>): Promise<{ deviceId: string | null; channelId: string | null }> => {
-      const { calls, make } = world({ polls: [405] });
-      await make(options).obtainLoginResult();
-      const body = calls.at(-1)?.body;
-      return { deviceId: body?.get('deviceID') ?? null, channelId: body?.get('channelID') ?? null };
-    };
-    assert.equal((await sent({ deviceId: 'device1' })).deviceId, 'device1');
+test('the device id comes from the option or is new; the channel id defaults to 0', async () => {
+  const sent = async (options: Partial<WeChatQrLoginOptions>): Promise<{ deviceId: string | null; channelId: string | null }> => {
+    const { calls, make } = world({ polls: [405] });
+    await make(options).obtainLoginResult();
+    const body = calls.at(-1)?.body;
+    return { deviceId: body?.get('deviceID') ?? null, channelId: body?.get('channelID') ?? null };
+  };
+  assert.equal((await sent({ deviceId: 'device1' })).deviceId, 'device1');
 
-    const fromFile = (await sent({ deviceIdFile: file })).deviceId;
-    assert.match(fromFile ?? '', /^[0-9a-f]{32}$/);
-    assert.equal(readFileSync(file, 'utf8').trim(), fromFile);
-    assert.equal((await sent({ deviceIdFile: file })).deviceId, fromFile);
+  const generated = (await sent({})).deviceId;
+  assert.match(generated ?? '', /^[0-9a-f]{32}$/);
+  assert.notEqual((await sent({})).deviceId, generated, 'no stored id: a fresh one each login');
 
-    // `XSDK_CHANNEL_ID` is absent from this game's manifest
-    assert.equal((await sent({})).channelId, '0');
-    assert.deepEqual(await sent({ deviceId: 'd', channelId: 7 }), { deviceId: 'd', channelId: '7' });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  // `XSDK_CHANNEL_ID` is absent from this game's manifest
+  assert.equal((await sent({})).channelId, '0');
+  assert.deepEqual(await sent({ deviceId: 'd', channelId: 7 }), { deviceId: 'd', channelId: '7' });
 });
