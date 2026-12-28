@@ -112,6 +112,22 @@
 
 一个观察：扫码后微信发来的登录通知写的是「网站登录操作」，「登录网址」一栏是 APP。扫码打开的确认页是微信里的 H5 页 `connect/confirm`，推断微信按这个页面把它归为网站登录、按 AppID 的类型填了 APP；这与本库的实现无关，发出的请求和官方 SDK 的 `requireQRCode` 完全相同。这是推断，没有找到微信官方对这条文案的说明。
 
+### 抖音登录为什么不能扫码（2026-12-28 结论）
+
+抖音渠道**不能用网页扫码登录**，游戏里的抖音登录只有原生「抖音 App 内授权」一条路。
+
+| 事实 | 证据 |
+|---|---|
+| App 端抖音登录是应用内授权 | `DouyinAppLoginPlugin.login()` → `DouYinOpenApi.authorize(scope="user_info", state="xsdk_douyin_auth")` → 抖音 App 回调 `authCode` → `UserApi.douyinAppLogin(deviceID, code, channelID)` → `POST <UG>/user/dyAppLogin`。`loginResult.accountType = 8`（`XSDKLoginType.DOUYIN_APP`），之后走正常 `UpCmdAppLogin` 链 |
+| 另两条抖音登录也都需要一个授权 code | 抖音小游戏包（`isDouYin`）：`tt.login()` → `UpCmdDyMiniLogin { code }`；`android-dy` 包（小游戏转 App，`cloverEnv.channel = "android-dy"`）：原生 `MinigameTransferSDK` → `UpCmdDyMgAppLogin { code, username }`，响应 `{ openId, dyOpenId }`。客户端里 `DownCmdDyMiniLogin` / `DownCmdDyMgAppLogin` 都按 `setOpenId(openId)` 处理 |
+| UG SDK 没有抖音扫码 ticket 接口 | `UserApi`（classes2.dex）只有 `/user/dyAppLogin`，没有类似微信 `/user/wxLoginTicket` 的端点；dex 里 `/user/*` 路径清单也没有 dy 的 ticket 端点。微信扫码靠的是 UG 的 `wxLoginTicket` → 微信 `qrconnect` → `wxLogin` 这条链，抖音没有对应物 |
+| 线上配置：抖音 App 登录是开的，client_key 是移动应用 | 实测 `UpCmdXsdkConfig` → UG `/user/device/init`（随机 deviceID，无账号）：`douyinAppLoginState: 1`、`douyinAppClientKey: "aw9d9whq97yd5isd"`（`client_name` 雷霆战机集结，北京爱乐游）、`wxLoginState: 1`、`wxAppID: "wx6673…0f9f"`。开放平台 `open.douyin.com/aweme/v1/open/auth/info/v4/` 返回 `client_info.client_app_type: 1`（移动应用，非网站应用）、`scope_info.block_aweme_h5: true`、`scene_info.secure_path_only: true` |
+| 网页扫码接口拒绝这个 client_key | `open.douyin.com/oauth/get_qrcode/`（PC 扫码页 `platform/oauth/pc/auth` 取二维码用的接口）带 `client_key=aw9d9whq97yd5isd` 实测回 `{"error_code":10015,"description":"应用类型错误，如将APP应用类型的client_key 用于网页应用"}`。抖音扫码 OAuth 只支持网站应用类型，游戏的 key 是移动应用类型，且 `block_aweme_h5: true` |
+| 游戏侧 `UpCmdDyMgAppLogin` 本身只收 `code` | 字段只有 `{ protocolId: 483, code, username }`；`code` 只能由抖音 App SDK 用该移动应用 key 授权产生，网页扫码拿不到 |
+
+- 附带说明：APK 资源 `assets/config.json` 里的 `douyin_key: aw9kphb36dd5pvs1` 是 OSDK/GB SDK 的另一套配置，不是 UG 用的那个（UG 线上下发的是 `aw9d9whq97yd5isd`）。
+- 若以后要支持网页控制台登录抖音账号，需要官方给这个游戏开通「网站应用」类型的抖音开放平台应用（网页 client_key + app secret），并由服务端对接；当前的协议与 UG 配置里没有可行入口。
+
 ### 兑换码（`@ltzj/cdkey`）
 
 兑换码在游戏里怎么用见上表；这个包只管把最新的码取回来。码由第三方整理后放在 RunJS 的公开项目「数据备份-ltzj」（`id` 为 `e73c35`，昵称「小灰灰」，2024-12-06 创建）里**手工维护**，不是官方数据源，地址和格式都可能变。包不依赖本仓库的其他包，也没有第三方依赖，只用 Web 标准的 `fetch` 和 `AbortSignal`；接口允许跨域，浏览器里可以直接调：2026-12-27 在控制台概览页的兑换码卡片里实测直连成功（26 个码，源 `updateTime` 2026/12/27）。
