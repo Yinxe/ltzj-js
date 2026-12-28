@@ -11,9 +11,11 @@ import {
   Flame,
   Gift,
   ListChecks,
+  LoaderCircle,
   Mail,
   PartyPopper,
   Sparkles,
+  Swords,
   Trophy,
   type LucideIcon,
 } from 'lucide-react';
@@ -24,18 +26,21 @@ import { IconTile, type IconTone } from '@/components/ui/icon-tile';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type {
   AccountRewards,
+  AccountSoloTower,
+  AccountSigns,
   ActivityRewardData,
   BattlePassView,
   ClaimInput,
   ClaimVerdict,
   PassCellView,
   PassLevelView,
+  SignGroupView,
 } from '@shared/schemas';
 import { cn } from 'cn';
 import { ClaimRow, Countdown, VERDICT_LABEL, VERDICT_VARIANT } from './ClaimRow';
 import { fmt, time } from './format';
 
-type RewardLists = Omit<AccountRewards, 'activity' | 'passes'>;
+type RewardLists = Omit<AccountRewards, 'activity' | 'passes' | 'signs' | 'soloTower'>;
 
 function RewardSection({
   title,
@@ -338,6 +343,155 @@ function PassesCard({
   );
 }
 
+function SignDayList({ days }: { days: SignGroupView['days'] }) {
+  if (days.length === 0) return null;
+  return (
+    <ul className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+      {days.map((day) => (
+        <li
+          key={day.day}
+          className="flex min-w-0 items-start gap-1.5 rounded border bg-background/60 px-2 py-1 text-[11px]"
+        >
+          <span className="shrink-0 font-medium">第 {day.day} 天</span>
+          <span className="min-w-0 flex-1 break-words text-muted-foreground">{day.rewards}</span>
+          <Badge variant={VERDICT_VARIANT[day.judgment.verdict]} className="h-5 shrink-0 px-1.5 text-[10px]">
+            {VERDICT_LABEL[day.judgment.verdict]}
+          </Badge>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SignGroupCard({
+  title,
+  icon,
+  tone,
+  group,
+  claimKey,
+  online,
+  pendingKey,
+  claimError,
+  onClaim,
+}: {
+  title: string;
+  icon: LucideIcon;
+  tone: IconTone;
+  group: SignGroupView;
+  claimKey: 'newbieSign' | 'dailySign';
+  online: boolean;
+  pendingKey: string | undefined;
+  claimError: { key: string; message: string } | undefined;
+  onClaim: (input: ClaimInput) => void;
+}) {
+  return (
+    <section className="min-w-0 space-y-2 rounded-xl border bg-background/60 p-3">
+      <h4 className="flex items-center gap-2 text-sm font-medium">
+        <IconTile icon={icon} tone={tone} size="sm" />
+        {title}
+        <Badge variant={VERDICT_VARIANT[group.judgment.verdict]} className="ml-auto h-5 px-1.5 text-[10px]">
+          {VERDICT_LABEL[group.judgment.verdict]}
+        </Badge>
+      </h4>
+      {group.detail !== '' && <p className="text-xs text-muted-foreground">{group.detail}</p>}
+      <SignDayList days={group.days} />
+      <ul>
+        <ClaimRow
+          title={`${title} 一键领取`}
+          detail={group.claimDays.length > 0 ? `可领第 ${group.claimDays.join('、')} 天` : undefined}
+          verdict={group.judgment.verdict}
+          reason={group.judgment.reason}
+          pending={pendingKey === claimKey}
+          disabled={!online}
+          error={claimError?.key === claimKey ? claimError.message : undefined}
+          onClaim={() => onClaim({ kind: claimKey })}
+        />
+      </ul>
+    </section>
+  );
+}
+
+function SignsCard({
+  signs,
+  online,
+  pendingKey,
+  claimError,
+  onClaim,
+}: {
+  signs: AccountSigns;
+  online: boolean;
+  pendingKey: string | undefined;
+  claimError: { key: string; message: string } | undefined;
+  onClaim: (input: ClaimInput) => void;
+}) {
+  return (
+    <section className="min-w-0 space-y-3 rounded-xl border bg-muted/15 p-3">
+      <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium">
+        <IconTile icon={CalendarDays} tone="emerald" size="sm" />
+        签到奖励
+        <span className="ml-auto text-[11px] font-normal text-muted-foreground">
+          每日首次登录后可领的签到会自动领取
+        </span>
+      </h3>
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <SignGroupCard
+          title="新手签到"
+          icon={CalendarDays}
+          tone="sky"
+          group={signs.newbie}
+          claimKey="newbieSign"
+          online={online}
+          pendingKey={pendingKey}
+          claimError={claimError}
+          onClaim={onClaim}
+        />
+        <SignGroupCard
+          title="每日签到"
+          icon={BadgeCheck}
+          tone="emerald"
+          group={signs.daily}
+          claimKey="dailySign"
+          online={online}
+          pendingKey={pendingKey}
+          claimError={claimError}
+          onClaim={onClaim}
+        />
+      </div>
+      <section className="min-w-0 space-y-2 rounded-xl border bg-background/60 p-3">
+        <h4 className="flex items-center gap-2 text-sm font-medium">
+          <IconTile icon={Trophy} tone="amber" size="sm" />
+          累计签到宝箱
+        </h4>
+        {signs.total.detail !== '' && <p className="text-xs text-muted-foreground">{signs.total.detail}</p>}
+        {signs.total.chests.length === 0 ? (
+          <p className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
+            配置里没有累计签到宝箱。
+          </p>
+        ) : (
+          <ul className="space-y-1.5">
+            {signs.total.chests.map((chest) => {
+              const key = `totalDailySign:${chest.day}`;
+              return (
+                <ClaimRow
+                  key={chest.day}
+                  title={`累计第 ${chest.day} 天宝箱`}
+                  detail={chest.rewards}
+                  verdict={chest.judgment.verdict}
+                  reason={chest.judgment.reason}
+                  pending={pendingKey === key}
+                  disabled={!online}
+                  error={claimError?.key === key ? claimError.message : undefined}
+                  onClaim={() => onClaim({ kind: 'totalDailySign', day: chest.day })}
+                />
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </section>
+  );
+}
+
 const REWARD_TABS: ReadonlyArray<{
   category: 'daily' | 'task' | 'achievement' | 'activity';
   title: string;
@@ -420,23 +574,25 @@ function RewardGroups({
       title: '行动奖励',
       icon: BadgeCheck,
       tone: 'emerald' as IconTone,
-      count: rewards.actionAwards.length,
-      rows: rewards.actionAwards.map((item) => {
-        const key = `actionAward:${item.actionId}`;
-        return (
-          <ClaimRow
-            key={key}
-            title={item.name}
-            detail={`actionId ${item.actionId}`}
-            verdict={item.judgment.verdict}
-            reason={item.judgment.reason}
-            pending={pendingKey === key}
-            disabled={!online}
-            error={claimError?.key === key ? claimError.message : undefined}
-            onClaim={() => onClaim({ kind: 'actionAward', actionId: item.actionId })}
-          />
-        );
-      }),
+      count: rewards.actionAwards.filter((item) => item.actionId !== 7).length,
+      rows: rewards.actionAwards
+        .filter((item) => item.actionId !== 7)
+        .map((item) => {
+          const key = `actionAward:${item.actionId}`;
+          return (
+            <ClaimRow
+              key={key}
+              title={item.name}
+              detail={`actionId ${item.actionId}`}
+              verdict={item.judgment.verdict}
+              reason={item.judgment.reason}
+              pending={pendingKey === key}
+              disabled={!online}
+              error={claimError?.key === key ? claimError.message : undefined}
+              onClaim={() => onClaim({ kind: 'actionAward', actionId: item.actionId })}
+            />
+          );
+        }),
     },
     {
       key: 'mails',
@@ -497,6 +653,7 @@ function RewardGroups({
             pending={pendingKey === key}
             disabled={!online}
             error={claimError?.key === key ? claimError.message : undefined}
+            verb={item.cost === undefined ? '领取' : '购买'}
             onClaim={() => onClaim({ kind: 'daily', key: item.key })}
           />
         );
@@ -523,6 +680,98 @@ function RewardGroups({
   );
 }
 
+/** 逐星长阶：每日逐星信标领取状态与消耗逐星信标的逐星补给兑换。 */
+function SoloTowerCard({
+  tower,
+  online,
+  pendingKey,
+  claimError,
+  onClaim,
+}: {
+  tower: AccountSoloTower;
+  online: boolean;
+  pendingKey: string | undefined;
+  claimError: { key: string; message: string } | undefined;
+  onClaim: (input: ClaimInput) => void;
+}) {
+  const beaconKey = 'actionAward:7';
+  const supplyPending = pendingKey?.startsWith('soloSupply:') ?? false;
+  const supplyError = claimError?.key.startsWith('soloSupply:') ? claimError.message : undefined;
+  const level = tower.loaded && tower.levelCount > 0 ? Math.min(tower.levelCount, tower.currentLevel + 1) : undefined;
+  const statusText = !tower.unlocked
+    ? `未解锁：${tower.lockReason ?? '通过关卡112后开启'}`
+    : !tower.loaded
+      ? '还没有逐星长阶数据：上线后登录管线会自动拉取'
+      : `当前第 ${level ?? 1} 阶 · 逐星信标 ${tower.ticketCount}/${tower.ticketLimit}`;
+  const supplyReward = tower.sweepRewardText === '' ? '奖励以游戏内为准' : tower.sweepRewardText;
+  return (
+    <RewardSection title="逐星长阶" icon={Swords} tone="violet">
+      <div className="space-y-1.5">
+        <div className="text-xs text-muted-foreground">{statusText}</div>
+        {tower.ticketFull && (
+          <div className="rounded-md border border-amber-500/25 bg-amber-500/[0.06] px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+            {tower.ticketCount > tower.ticketLimit
+              ? `逐星信标已达持有上限（${tower.ticketCount}/${tower.ticketLimit}），请先兑换逐星补给消耗信标；领取每日逐星信标前也会自动先兑换今日的 5 份逐星补给。`
+              : `逐星信标已满（${tower.ticketCount}/${tower.ticketLimit}），可以手动兑换逐星补给消耗信标；领取每日逐星信标前也会自动先兑换今日的 5 份逐星补给。`}
+          </div>
+        )}
+        <ul className="space-y-1.5">
+          <ClaimRow
+            title="逐星信标（每日）"
+            detail={tower.dailyBeacon.status === 1 ? '今日已领取' : '每日可免费领取 5 个逐星信标'}
+            verdict={tower.dailyBeacon.judgment.verdict}
+            reason={tower.dailyBeacon.judgment.reason}
+            pending={pendingKey === beaconKey}
+            disabled={!online}
+            error={claimError?.key === beaconKey ? claimError.message : undefined}
+            onClaim={() => onClaim({ kind: 'actionAward', actionId: 7 })}
+          />
+          <li className="flex items-start gap-2 rounded-lg border border-border/80 bg-background/55 px-2.5 py-2">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="text-sm font-medium">逐星补给</div>
+              <div className="text-xs break-words text-muted-foreground">
+                {tower.loaded
+                  ? `当前第 ${level ?? 1} 阶 · 消耗 1 个逐星信标领取：${supplyReward}`
+                  : '消耗 1 个逐星信标领取当前阶的逐星补给'}
+              </div>
+              {!tower.supply.available && tower.supply.reason !== undefined && (
+                <div className="text-xs break-words text-muted-foreground">{tower.supply.reason}，不发起兑换</div>
+              )}
+              {supplyError !== undefined && (
+                <div className="text-xs text-destructive" role="alert">
+                  {supplyError}
+                </div>
+              )}
+            </div>
+            <div className="flex shrink-0 flex-col items-stretch gap-1">
+              <Button
+                size="sm"
+                disabled={!online || !tower.supply.available || supplyPending}
+                title={!online ? '账号离线，先上线再兑换' : undefined}
+                onClick={() => onClaim({ kind: 'soloSupply', num: 1 })}
+              >
+                {pendingKey === 'soloSupply:1' ? <LoaderCircle className="animate-spin" /> : <Swords />}
+                {pendingKey === 'soloSupply:1' ? '兑换中…' : '兑换 1 次'}
+              </Button>
+              {tower.supply.available && tower.supply.maxTimes > 1 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!online || supplyPending}
+                  onClick={() => onClaim({ kind: 'soloSupply', num: tower.supply.maxTimes })}
+                >
+                  {pendingKey === `soloSupply:${tower.supply.maxTimes}` && <LoaderCircle className="animate-spin" />}
+                  兑换 {tower.supply.maxTimes} 次
+                </Button>
+              )}
+            </div>
+          </li>
+        </ul>
+      </div>
+    </RewardSection>
+  );
+}
+
 type RewardsTab = 'claimable' | 'blocked';
 
 const isClaimable = (item: { judgment: { verdict: ClaimVerdict } }): boolean => item.judgment.verdict === 'claimable';
@@ -531,7 +780,7 @@ const isClaimable = (item: { judgment: { verdict: ClaimVerdict } }): boolean => 
 function pick(rewards: AccountRewards, keep: (item: { judgment: { verdict: ClaimVerdict } }) => boolean): RewardLists {
   return {
     rewards: rewards.rewards.filter(keep),
-    actionAwards: rewards.actionAwards.filter(keep),
+    actionAwards: rewards.actionAwards.filter((item) => item.actionId !== 7).filter(keep),
     mails: rewards.mails.filter(keep),
     daily: rewards.daily.filter(keep),
   };
@@ -561,10 +810,15 @@ function passClaimableKeys(passes: readonly BattlePassView[]): Set<string> {
 /** 账号当前可领取的奖励条目数量；用于模块导航徽章。 */
 export function claimableRewardCount(rewards: AccountRewards | null): number {
   if (rewards === null) return 0;
+  const signs = rewards.signs;
   return (
     countOf(pick(rewards, isClaimable)) +
     rewards.activity.stages.filter(isClaimable).length +
-    passClaimableKeys(rewards.passes).size
+    passClaimableKeys(rewards.passes).size +
+    (isClaimable(signs.newbie) ? 1 : 0) +
+    (isClaimable(signs.daily) ? 1 : 0) +
+    signs.total.chests.filter(isClaimable).length +
+    (isClaimable(rewards.soloTower.dailyBeacon) ? 1 : 0)
   );
 }
 
@@ -627,6 +881,20 @@ export function RewardsModule({
                 />
               </div>
             </div>
+            <SignsCard
+              signs={rewards.signs}
+              online={online}
+              pendingKey={pendingKey}
+              claimError={claimError}
+              onClaim={onClaim}
+            />
+            <SoloTowerCard
+              tower={rewards.soloTower}
+              online={online}
+              pendingKey={pendingKey}
+              claimError={claimError}
+              onClaim={onClaim}
+            />
             {countOf(claimable ?? NO_REWARDS) + countOf(blocked ?? NO_REWARDS) === 0 ? (
               <p className="rounded-lg border border-dashed px-3 py-8 text-center text-xs text-muted-foreground">
                 当前没有进行中的通用奖励。

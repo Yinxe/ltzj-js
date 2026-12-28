@@ -95,6 +95,51 @@ export interface StoreGoodsRow {
   goods: ItemRef[];
 }
 
+/** `ShopEffectData`：`cfg_shop_effect` 中的一行，购买或看广告后获得效果（每日次数与价格）。 */
+export interface ShopEffectRow {
+  /** 消耗的货币数量（`prizeType` 为钻石时）。 */
+  prize: number;
+  /** `ShopPrizeType`：0 金币，1 钻石，3 看广告免费。 */
+  prizeType: number;
+  /** 每日可用次数（`DataUtils.dailyBuyEnergyNum` / `dailyWatchADEnergyNum` 的基础次数）。 */
+  time: number;
+  /** 一次请求发送的 `UpCmdBuy.sdTargetData.num`。 */
+  num: number;
+  shopItem: { sortId: number; itemId: number; star: number; level: number };
+}
+
+/** 一行签到奖励：第几天、奖励物品（`cfg_newbie-bonus_data` / `cfg_daily-bonus_data` / `cfg_daily-bonus_total`）。 */
+export interface SignRewardRow {
+  day: number;
+  rewards: ItemRef[];
+}
+
+/** 签到奖励配置表。 */
+export interface SignTables {
+  /** 新手 7 日签到（`SevenSign`）。 */
+  newbie: SignRewardRow[];
+  /** 每日累计登录签到的 7 天循环奖励（`ContinueSign`）。 */
+  daily: SignRewardRow[];
+  /** 累计天数宝箱：配置里只保留带奖励的行（day 2、4、6、8、10）。 */
+  dailyTotal: SignRewardRow[];
+}
+
+/** 每日体力购买与广告领取（`DataUtils` / `PopupBuyEnergy`）。 */
+export interface EnergyTables {
+  /** 钻石购买体力所对应的 `cfg_shop_effect` 行（`energyMedStr`）。 */
+  buy: ShopEffectRow | null;
+  /** 看广告领取体力所对应的行（`energyADMedStr`）。 */
+  ad: ShopEffectRow | null;
+  /** 每次购买获得的体力（`cfg_item_drug.param`）。 */
+  buyAmount: number;
+  /** 每次看广告获得的体力。 */
+  adAmount: number;
+  /** VIP 等级 → `VipRightType.BuyEnergyTimesAdd`：每日购买次数加成。 */
+  vipBuyTimes: Record<string, number>;
+  /** `UtilType.PlayerEnergyLimit`：体力达到该值时客户端不发送购买 / 广告请求。 */
+  playerEnergyLimit: number;
+}
+
 /** `SEquipShopProduct`：星辉兑换页签中的一个商品（`cfg_s-equip-shop_product`）。 */
 export interface StarShopProductRow {
   buyLimit: number;
@@ -313,6 +358,8 @@ export interface SoloTowerTables {
   sweepUnlockLevel: number;
   /** `ticket[0]`：逐星信标道具（type 14、id 131、star 500、level 0）。 */
   ticket: { type: number; id: number; star: number; level: number } | null;
+  /** `soloTowerData[level].sweepReward`：每阶消耗一个逐星信标可领取的逐星补给奖励。 */
+  sweepRewards: ItemRef[][];
 }
 
 export interface GameTables {
@@ -330,6 +377,10 @@ export interface GameTables {
   rewards: { task: RewardTable; achievement: RewardTable; activity: RewardTable };
   /** `cfg_util_remote`. */
   util: { MarsFunctionAvaliable: number };
+  /** 签到奖励：新手签到、每日累计签到与累计天数宝箱。 */
+  signs: SignTables;
+  /** 每日体力购买与广告领取。 */
+  energy: EnergyTables;
   /** 商城：每日免费商品、礼包页签的礼包，以及两者共同指向的商品。 */
   store: {
     free: Record<string, StoreFreeRow>;

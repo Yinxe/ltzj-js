@@ -579,6 +579,18 @@ function makeNet(): FakeNet {
           for (const entry of state.index.rewardList as Array<{ type: number; sd_id: number; state: number }>) {
             if ((entry.type === type || entry.type === type - 1) && ids.includes(entry.sd_id)) entry.state = 0;
           }
+        } else if (commandName === 'UpCmdSoloTowerSweep') {
+          const num = Number(requestBody.num);
+          const items = state.index.items as Array<Record<string, unknown>>;
+          const ticket = items.find(
+            (item) => item.type === 14 && item.sd_id === 131 && item.quality === 500 && item.level === 0,
+          );
+          const count = Number(ticket?.count ?? 0);
+          if (ticket === undefined || !Number.isInteger(num) || num <= 0 || count < num) {
+            return { failed: true, reply: {}, state: 172, msg: '剩余逐星信标数量不足' };
+          }
+          ticket.count = count - num;
+          Object.assign(reply, { items: [] });
         } else if (commandName === 'UpCmdGainActionAward') {
           for (const award of state.index.actionAwards as Array<{ actionId: number; status: number }>) {
             if (award.actionId === Number(requestBody.actionId)) award.status = 1;
@@ -723,6 +735,23 @@ function makeNet(): FakeNet {
               Object.assign(reply, { state: 10 });
             }
           }
+        } else if (commandName === 'UpCmdGainNewbieBonus') {
+          const panel = stored<Record<string, unknown>>('UpCmdNewbieBonusInfo');
+          const gained = Array.isArray(panel.gainDays) ? (panel.gainDays as unknown[]).map(Number) : [];
+          const added = Array.isArray(requestBody.days) ? (requestBody.days as unknown[]).map(Number) : [];
+          panel.gainDays = [...new Set([...gained, ...added])].sort((left, right) => left - right);
+          Object.assign(reply, panel);
+        } else if (commandName === 'UpCmdGainDailyBonus') {
+          const panel = stored<Record<string, unknown>>('UpCmdDailyBonusInfo');
+          const gained = Array.isArray(panel.gainDays) ? (panel.gainDays as unknown[]).map(Number) : [];
+          const added = Array.isArray(requestBody.days) ? (requestBody.days as unknown[]).map(Number) : [];
+          panel.gainDays = [...new Set([...gained, ...added])].sort((left, right) => left - right);
+          Object.assign(reply, panel);
+        } else if (commandName === 'UpCmdGainTotalDailyBonus') {
+          const panel = stored<Record<string, unknown>>('UpCmdDailyBonusInfo');
+          const gained = Array.isArray(panel.gainTotalDays) ? (panel.gainTotalDays as unknown[]).map(Number) : [];
+          panel.gainTotalDays = [...new Set([...gained, Number(requestBody.day)])].sort((left, right) => left - right);
+          Object.assign(reply, panel);
         } else if (panel !== undefined) {
           Object.assign(reply, panel);
         } else if (commandName === 'UpCmdBuyStorePeriod') {
@@ -786,17 +815,36 @@ function makeNet(): FakeNet {
           if (free) free.buyCnt += Number(requestBody.num);
           Object.assign(reply, { id: requestBody.id, num: free?.buyCnt ?? Number(requestBody.num) });
         } else if (commandName === 'UpCmdBuy') {
-          // 寻宝广告抽奖：`setOneTreasureHuntData(a)` —— 应答就是该宝箱，其免费抽取重新进入冷却
-          const box = stored<{ explores: Array<{ boxType: number; adsCdTime: number; dayLeftNum: number }> }>(
-            'UpCmdTreasureHunt',
-          ).explores.find(
-            (entry) => entry.boxType === ((requestBody.sdTargetData as { sd_id: number }).sd_id === 21 ? 70 : 71),
-          );
-          if (box !== undefined) {
-            box.adsCdTime = SERVER_NOW + 3_600_000;
-            box.dayLeftNum -= 1;
+          const buyType = Number((requestBody.clientContext as { buyItemType?: number } | undefined)?.buyItemType ?? 0);
+          if (buyType === 1 || buyType === 4) {
+            // 每日体力：把 nums_limit 的第 4 / 第 40 项加一，并更新体力 / 钻石
+            const po = state.index.playerPo as Record<string, unknown>;
+            const raw = typeof po.nums_limit === 'string' ? po.nums_limit : '';
+            const parts = raw === '' ? [] : raw.split(',').map((part) => part.trim() || '0');
+            while (parts.length < 40) parts.push('0');
+            const position = buyType === 1 ? 3 : 39;
+            parts[position] = String((Number.parseInt(parts[position] ?? '', 10) || 0) + 1);
+            po.nums_limit = parts.join(',');
+            if (buyType === 1) {
+              po.m2 = Math.max(0, Number(po.m2) - 50);
+              po.energy = Number(po.energy) + 100;
+            } else {
+              po.energy = Number(po.energy) + 50;
+            }
+            Object.assign(reply, {});
+          } else {
+            // 寻宝广告抽奖：`setOneTreasureHuntData(a)` —— 应答就是该宝箱，其免费抽取重新进入冷却
+            const box = stored<{ explores: Array<{ boxType: number; adsCdTime: number; dayLeftNum: number }> }>(
+              'UpCmdTreasureHunt',
+            ).explores.find(
+              (entry) => entry.boxType === ((requestBody.sdTargetData as { sd_id: number }).sd_id === 21 ? 70 : 71),
+            );
+            if (box !== undefined) {
+              box.adsCdTime = SERVER_NOW + 3_600_000;
+              box.dayLeftNum -= 1;
+            }
+            Object.assign(reply, box ?? {});
           }
-          Object.assign(reply, box ?? {});
         } else if (commandName === 'UpCmdDecadeUniteSendBullet') {
           // `danmakuDiamondGained = !0`：当天首次发送已支付钻石
           stored<{ firstSend: boolean }>('UpCmdDecadeUniteInfo').firstSend = false;
@@ -2778,6 +2826,8 @@ test("daily items: judged from the panels, refused like the client, claimed with
       ['treasureAd:70', '寻宝', 'cooldown'],
       ['treasureAd:71', '寻宝', 'claimable'],
       ['wheel', '转盘', 'claimable'],
+      ['energyBuy', '体力', 'claimable'],
+      ['energyAd', '体力', 'claimable'],
       ['starShop', '星辉兑换', 'claimable'],
       ['idle', '星际探索', 'claimable'],
       ['idleQuick', '星际探索', 'claimable'],
@@ -2790,7 +2840,7 @@ test("daily items: judged from the panels, refused like the client, claimed with
   const byKey = new Map(shown.rewards.daily.map((item) => [item.key, item]));
   assert.deepEqual(
     shown.rewards.daily.filter((item) => item.ad === true).map((item) => item.key),
-    ['storeFree:1', 'storeFree:3', 'storeFree:4', 'treasureAd:70', 'treasureAd:71', 'idleQuickAd'],
+    ['storeFree:1', 'storeFree:3', 'storeFree:4', 'treasureAd:70', 'treasureAd:71', 'energyAd', 'idleQuickAd'],
     'the items whose claim the client puts behind an ad carry the 广告 mark, whatever their verdict',
   );
   assert.equal(byKey.get('treasureAd:70')?.availableAt, SERVER_NOW + 3_600_000, 'the countdown ends at adsCdTime');
@@ -2841,6 +2891,46 @@ test("daily items: judged from the panels, refused like the client, claimed with
     [['UpCmdSEquipShopBuy', 'UpCmdIndex'], { shopItemId: 1 }],
   );
   assert.equal((await daily()).get('starShop')?.judgment.verdict, 'claimed');
+
+  // 每日体力：VIP 5 每天可买 2+1 次（每次 50 钻石换 100 体力），广告领取 4 次（每次 50 体力）
+  from = h.net.calls.length;
+  assert.equal((await claim('energyBuy')).status, 200);
+  assert.deepEqual(
+    [sentSince(from), last('UpCmdBuy')],
+    [
+      ['UpCmdBuy', 'UpCmdIndex'],
+      {
+        shopIndex: 3,
+        sdTargetData: { type: 8, sd_id: 0, quality: 3, level: 0, num: 1 },
+        adBuy: '0',
+        specialTreasureId: 0,
+        clientContext: { buyItemType: 1, gainShowType: 0 },
+      },
+    ],
+  );
+  const energyBuy = (await daily()).get('energyBuy');
+  assert.deepEqual([energyBuy?.progress, energyBuy?.max, energyBuy?.judgment.verdict], [1, 3, 'claimable']);
+  for (let taken = 0; taken < 2; taken++) assert.equal((await claim('energyBuy')).status, 200);
+  assert.equal((await daily()).get('energyBuy')?.judgment.verdict, 'claimed');
+  from = h.net.calls.length;
+  assert.equal((await claim('energyAd')).status, 200);
+  assert.deepEqual(
+    [sentSince(from), last('UpCmdBuy')],
+    [
+      ['UpCmdBuy', 'UpCmdIndex'],
+      {
+        shopIndex: 3,
+        sdTargetData: { type: 8, sd_id: 1, quality: 3, level: 0, num: 1 },
+        adBuy: '0',
+        specialTreasureId: 0,
+        clientContext: { buyItemType: 4, gainShowType: 0 },
+      },
+    ],
+  );
+  const energyAd = (await daily()).get('energyAd');
+  assert.deepEqual([energyAd?.progress, energyAd?.max, energyAd?.judgment.verdict], [1, 4, 'claimable']);
+  for (let taken = 0; taken < 3; taken++) assert.equal((await claim('energyAd')).status, 200);
+  assert.equal((await daily()).get('energyAd')?.judgment.verdict, 'claimed');
 
   from = h.net.calls.length;
   assert.equal((await claim('idle')).status, 200);
@@ -3053,6 +3143,138 @@ test("daily items: judged from the panels, refused like the client, claimed with
       { verdict: 'locked', reason: '通关关卡16开启十年集结' },
       { verdict: 'locked', reason: '通关关卡16开启十年集结' },
     ],
+  );
+});
+
+test('sign-in rewards: auto-claimed on login when claimable, then shown and claimable manually', async () => {
+  const h = setup();
+  const owner = await h.register('owner@qq.com');
+  h.net.state.panels.UpCmdNewbieBonusInfo = { days: 2, gainDays: [1] };
+  h.net.state.panels.UpCmdDailyBonusInfo = {
+    days: 2,
+    gainDays: [1],
+    totalDays: 8,
+    curTotalDays: 12,
+    totalPeriodSize: 10,
+    gainTotalDays: [],
+  };
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
+  const path = `/api/game/accounts/${accountId}`;
+  const fields = (body: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'head'));
+  const signCalls = () =>
+    h.net.requests
+      .filter((request) =>
+        ['UpCmdGainNewbieBonus', 'UpCmdGainDailyBonus', 'UpCmdGainTotalDailyBonus'].includes(request.name),
+      )
+      .map((request) => [request.name, fields(request.body)]);
+
+  // 登录后立即自动领取所有可领的签到奖励：新手签到第 2 天、每日签到第 2 天、累计宝箱 4/6/8 天
+  assert.deepEqual(signCalls(), [
+    ['UpCmdGainNewbieBonus', { days: [2] }],
+    ['UpCmdGainDailyBonus', { days: [2] }],
+    ['UpCmdGainTotalDailyBonus', { day: 4 }],
+    ['UpCmdGainTotalDailyBonus', { day: 6 }],
+    ['UpCmdGainTotalDailyBonus', { day: 8 }],
+  ]);
+  const detail = async () => {
+    const shown = await h.call<AccountDetail>('GET', path, owner.cookie);
+    assert.equal(shown.status, 200);
+    assert.ok(shown.body.rewards);
+    return shown.body.rewards;
+  };
+  const afterLogin = await detail();
+  assert.equal(afterLogin.signs.newbie.judgment.verdict, 'claimed');
+  assert.equal(afterLogin.signs.daily.judgment.verdict, 'claimed');
+  assert.deepEqual(
+    afterLogin.signs.total.chests.map((chest) => [chest.day, chest.judgment.verdict]),
+    [
+      [4, 'claimed'],
+      [6, 'claimed'],
+      [8, 'claimed'],
+      [10, 'incomplete'],
+      [12, 'incomplete'],
+    ],
+  );
+
+  // 同一天再次上线不会重复发送（已经没有可领项）
+  assert.equal((await h.call('POST', `${path}/offline`, owner.cookie)).status, 200);
+  assert.equal((await h.call('POST', `${path}/online`, owner.cookie)).status, 200);
+  assert.equal(signCalls().length, 5, 'nothing claimable on the second login of the day');
+
+  // 模拟新的一天：刷新不会自动领取，但详情能看到可领状态
+  h.net.state.panels.UpCmdNewbieBonusInfo = { days: 3, gainDays: [1, 2] };
+  h.net.state.panels.UpCmdDailyBonusInfo = {
+    days: 3,
+    gainDays: [1, 2],
+    totalDays: 10,
+    curTotalDays: 12,
+    totalPeriodSize: 10,
+    gainTotalDays: [4, 6, 8],
+  };
+  const refreshed = await h.call<AccountDetail>('POST', `${path}/refresh`, owner.cookie);
+  assert.equal(refreshed.status, 200);
+  const manual = refreshed.body.rewards?.signs;
+  assert.deepEqual(manual?.newbie.claimDays, [3]);
+  assert.equal(manual?.newbie.judgment.verdict, 'claimable');
+  assert.deepEqual(manual?.daily.claimDays, [3]);
+  assert.equal(manual?.daily.judgment.verdict, 'claimable');
+  assert.deepEqual(
+    manual?.total.chests.filter((chest) => chest.judgment.verdict === 'claimable').map((chest) => chest.day),
+    [10],
+  );
+
+  // 手动领取：每日签到一次领可领的全部天数
+  let from = h.net.calls.length;
+  const claimedDaily = await h.call<AccountDetail>('POST', `${path}/claim`, owner.cookie, { kind: 'dailySign' });
+  assert.equal(claimedDaily.status, 200);
+  assert.deepEqual(
+    h.net.calls.slice(from).filter((name) => name !== 'UpCmdHeartbeat'),
+    ['UpCmdGainDailyBonus', 'UpCmdIndex'],
+  );
+  assert.deepEqual(h.net.requests.filter((request) => request.name === 'UpCmdGainDailyBonus').at(-1)?.body.days, [3]);
+  assert.equal(claimedDaily.body.rewards?.signs.daily.judgment.verdict, 'claimed');
+
+  // 新手签到
+  from = h.net.calls.length;
+  const claimedNewbie = await h.call<AccountDetail>('POST', `${path}/claim`, owner.cookie, { kind: 'newbieSign' });
+  assert.equal(claimedNewbie.status, 200);
+  assert.deepEqual(
+    h.net.calls.slice(from).filter((name) => name !== 'UpCmdHeartbeat'),
+    ['UpCmdGainNewbieBonus', 'UpCmdIndex'],
+  );
+  assert.deepEqual(h.net.requests.filter((request) => request.name === 'UpCmdGainNewbieBonus').at(-1)?.body.days, [3]);
+  assert.equal(claimedNewbie.body.rewards?.signs.newbie.judgment.verdict, 'claimed');
+
+  // 累计宝箱按天单独领取
+  from = h.net.calls.length;
+  const claimedChest = await h.call<AccountDetail>('POST', `${path}/claim`, owner.cookie, {
+    kind: 'totalDailySign',
+    day: 10,
+  });
+  assert.equal(claimedChest.status, 200);
+  assert.deepEqual(
+    h.net.calls.slice(from).filter((name) => name !== 'UpCmdHeartbeat'),
+    ['UpCmdGainTotalDailyBonus', 'UpCmdIndex'],
+  );
+  assert.equal(h.net.requests.filter((request) => request.name === 'UpCmdGainTotalDailyBonus').at(-1)?.body.day, 10);
+  assert.equal(
+    claimedChest.body.rewards?.signs.total.chests.find((chest) => chest.day === 10)?.judgment.verdict,
+    'claimed',
+  );
+
+  // 已经领过的宝箱与新的一天未达到的天数都不会发送请求
+  from = h.net.calls.length;
+  const refused = await h.call<ApiError>('POST', `${path}/claim`, owner.cookie, {
+    kind: 'totalDailySign',
+    day: 4,
+  });
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /^不能领取：/);
+  assert.deepEqual(
+    h.net.calls.slice(from).filter((name) => name !== 'UpCmdHeartbeat'),
+    [],
   );
 });
 
@@ -3337,4 +3559,109 @@ test('the snapshot is kept in SQLite and removed with its account', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('solo tower supply: consumes beacons, rejects other counts, and auto-exchanges 5 before the daily beacon', async () => {
+  const h = setup();
+  const state = h.net.state;
+  const po = state.index.playerPo as Record<string, unknown>;
+  po.stageState = '15-7';
+  const items = state.index.items as Array<Record<string, unknown>>;
+  items.push({ id: 777001, type: 14, sd_id: 131, quality: 500, level: 0, count: 105 });
+  (state.index.actionAwards as Array<Record<string, unknown>>).push({ actionId: 7, status: 0, data: '' });
+  state.panels.UpCmdSoloTowerInfo = { maxStageLevel: 30, drawnStageLevel: 30 };
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (state.heartbeats > 0 ? true : undefined));
+
+  const detail = await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie);
+  const tower = detail.body.rewards?.soloTower;
+  assert.equal(tower?.loaded, true, 'the login pipeline captured DownCmdSoloTowerInfo');
+  assert.equal(tower?.currentLevel, 30);
+  assert.equal(tower?.sweepUnlocked, true);
+  assert.equal(tower?.ticketCount, 105);
+  assert.equal(tower?.ticketFull, true);
+  assert.equal(tower?.dailyBeacon.judgment.verdict, 'limit');
+  assert.match(tower?.dailyBeacon.judgment.reason ?? '', /请先兑换逐星补给/);
+  assert.equal(tower?.supply.available, true);
+  assert.equal(tower?.supply.maxTimes, 5);
+  assert.ok(tower?.sweepRewardText.includes('金币'));
+
+  // 手动兑换一次逐星补给：UpCmdSoloTowerSweep { num: 1 }
+  const sweepCalls = () => h.net.requests.filter((request) => request.name === 'UpCmdSoloTowerSweep');
+  const sweepsBefore = sweepCalls().length;
+  const one = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
+    kind: 'soloSupply',
+    num: 1,
+  });
+  assert.equal(one.status, 200);
+  assert.equal(sweepCalls().length, sweepsBefore + 1);
+  assert.equal(sweepCalls().at(-1)?.body.num, 1);
+  assert.equal(one.body.rewards?.soloTower.ticketCount, 104);
+
+  // 客户端弹窗只有 1 次和 min(5, 持有数) 次：其他次数在发送前就拒绝
+  const invalid = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
+    kind: 'soloSupply',
+    num: 2,
+  });
+  assert.equal(invalid.status, 409);
+  assert.match(invalid.body.error, /只能兑换 1 次或 5 次/);
+  assert.equal(sweepCalls().length, sweepsBefore + 1, 'no sweep went out for a count the popup cannot send');
+
+  // 持有信标 104 > 上限 100：领取每日逐星信标前自动先兑换 5 次逐星补给，再发 UpCmdGainActionAward
+  const requestStart = h.net.requests.length;
+  const claimed = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
+    kind: 'actionAward',
+    actionId: 7,
+  });
+  assert.equal(claimed.status, 200);
+  const sent = h.net.requests.slice(requestStart);
+  const sweepIndex = sent.findIndex((request) => request.name === 'UpCmdSoloTowerSweep');
+  const awardIndex = sent.findIndex((request) => request.name === 'UpCmdGainActionAward');
+  assert.ok(sweepIndex >= 0 && awardIndex > sweepIndex, 'the auto sweep goes out before the daily claim');
+  assert.equal(sent[sweepIndex]?.body.num, 5);
+  assert.deepEqual(
+    { actionId: sent[awardIndex]?.body.actionId, isNotShowReward: sent[awardIndex]?.body.isNotShowReward },
+    { actionId: 7, isNotShowReward: false },
+  );
+  assert.equal(claimed.body.rewards?.soloTower.ticketCount, 99);
+  assert.equal(claimed.body.rewards?.soloTower.dailyBeacon.status, 1);
+  assert.equal(claimed.body.rewards?.soloTower.dailyBeacon.judgment.verdict, 'claimed');
+  assert.equal(
+    claimed.body.rewards?.actionAwards.some((item) => item.actionId === 7),
+    false,
+  );
+});
+
+test('solo tower supply: a full 100/100 beacon still auto-exchanges 5 supplies before the daily beacon', async () => {
+  const h = setup();
+  const state = h.net.state;
+  (state.index.playerPo as Record<string, unknown>).stageState = '15-7';
+  const items = state.index.items as Array<Record<string, unknown>>;
+  items.push({ id: 777002, type: 14, sd_id: 131, quality: 500, level: 0, count: 100 });
+  (state.index.actionAwards as Array<Record<string, unknown>>).push({ actionId: 7, status: 0, data: '' });
+  state.panels.UpCmdSoloTowerInfo = { maxStageLevel: 30, drawnStageLevel: 30 };
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (state.heartbeats > 0 ? true : undefined));
+
+  const before = await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie);
+  const tower = before.body.rewards?.soloTower;
+  assert.equal(tower?.ticketCount, 100);
+  assert.equal(tower?.ticketFull, true);
+  assert.equal(tower?.dailyBeacon.judgment.verdict, 'claimable', 'client allows the claim at exactly 100');
+
+  const requestStart = h.net.requests.length;
+  const claimed = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
+    kind: 'actionAward',
+    actionId: 7,
+  });
+  assert.equal(claimed.status, 200);
+  const sent = h.net.requests.slice(requestStart);
+  const sweepIndex = sent.findIndex((request) => request.name === 'UpCmdSoloTowerSweep');
+  const awardIndex = sent.findIndex((request) => request.name === 'UpCmdGainActionAward');
+  assert.ok(sweepIndex >= 0 && awardIndex > sweepIndex, 'full beacon is exchanged before the daily claim');
+  assert.equal(sent[sweepIndex]?.body.num, 5);
+  assert.equal(claimed.body.rewards?.soloTower.ticketCount, 95);
+  assert.equal(claimed.body.rewards?.soloTower.dailyBeacon.status, 1);
 });

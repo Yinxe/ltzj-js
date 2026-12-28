@@ -1,9 +1,9 @@
 // 商店模块：与购买相关的每日条目（商城免费商品/礼包、商店基金、寻宝
-// 免费抽奖和转盘免费旋转）。领取仍经过相同的每日校验，并只发送
-// 真实客户端会发送的请求。
+// 免费抽奖、转盘免费旋转，以及每日体力购买和广告领取）。领取仍经过
+// 相同的每日校验，并只发送真实客户端会发送的请求。
 
 import { useState } from 'react';
-import { Dices, Gem, PiggyBank, ShoppingCart, Store, type LucideIcon } from 'lucide-react';
+import { Dices, Gem, PiggyBank, ShoppingCart, Store, Zap, type LucideIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { IconTile, type IconTone } from '@/components/ui/icon-tile';
@@ -23,9 +23,10 @@ const GROUP_VISUAL: Record<string, { icon: LucideIcon; tone: IconTone }> = {
   fund: { icon: PiggyBank, tone: 'emerald' },
   treasure: { icon: Gem, tone: 'sky' },
   wheel: { icon: Dices, tone: 'violet' },
+  energy: { icon: Zap, tone: 'rose' },
 };
 
-/** 当前可领取的商店每日条目数量；用于模块导航徽章。 */
+/** 当前可领取 / 可购买的商店每日条目数量；用于模块导航徽章。 */
 export function claimableShopCount(items: readonly DailyItem[]): number {
   return items.filter(isClaimable).length;
 }
@@ -95,6 +96,7 @@ function ShopGroups({
                     pending={pendingKey === key}
                     disabled={!online}
                     error={claimError?.key === key ? claimError.message : undefined}
+                    verb={item.cost === undefined ? '领取' : '购买'}
                     onClaim={() => onClaim({ kind: 'daily', key: item.key })}
                   />
                 );
@@ -136,8 +138,8 @@ export function ShopModule({
           商店
         </CardTitle>
         <CardDescription>
-          商城、商店基金、寻宝与转盘中的每日免费 / 广告购买条目。只领取真机客户端也会领取的，
-          不可领取的写明原因；标「广告」的条目控制台直接发真机看完广告后的同一请求，结果以服务端为准。
+          商城、商店基金、寻宝、转盘与每日体力中的免费 / 广告 / 购买条目。免费的叫领取，花费货币的叫购买；
+          只操作真机客户端也会发请求的条目，不可操作的写明原因；标「广告」的条目控制台直接发真机看完广告后的同一请求，结果以服务端为准。
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -153,18 +155,18 @@ export function ShopModule({
           >
             <TabsList>
               <TabsTrigger value="claimable">
-                可领取
+                可获取
                 <Badge variant="secondary">{claimable.length}</Badge>
               </TabsTrigger>
               <TabsTrigger value="blocked">
-                不可领取
+                不可获取
                 <Badge variant="secondary">{blocked.length}</Badge>
               </TabsTrigger>
             </TabsList>
             <TabsContent value="claimable">
               {claimable.length === 0 ? (
                 <p className="rounded-lg border border-dashed px-3 py-8 text-center text-xs text-muted-foreground">
-                  当前没有可领取的商店条目。
+                  当前没有可获取的商店条目。
                 </p>
               ) : (
                 <ShopGroups
@@ -180,7 +182,7 @@ export function ShopModule({
             <TabsContent value="blocked">
               {blocked.length === 0 ? (
                 <p className="rounded-lg border border-dashed px-3 py-8 text-center text-xs text-muted-foreground">
-                  没有不可领取的商店条目。
+                  没有不可获取的商店条目。
                 </p>
               ) : (
                 <ShopGroups

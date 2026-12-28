@@ -24,6 +24,8 @@ export type ClaimVerdict =
   | 'cooldown'
   /** 进度尚未达到奖励的 `maxNum`。 */
   | 'incomplete'
+  /** 用于购买的金币/钻石不足，客户端不会发请求（`CommonUtils.buyShopEffect`）。 */
+  | 'insufficient'
   /** 尚未购买的战令档位。 */
   | 'notPurchased'
   | 'claimed'
@@ -241,7 +243,7 @@ export interface ActionAwardState {
 }
 
 /** index 中持有的某个背包道具数量（`TowerModelData.getTicketNum` 读取道具的 num）。 */
-function bagItemCount(index: unknown, item: { type: number; id: number; star: number; level: number }): number {
+export function bagItemCount(index: unknown, item: { type: number; id: number; star: number; level: number }): number {
   if (!isRecord(index) || !Array.isArray(index.items)) return 0;
   for (const raw of index.items) {
     if (!isRecord(raw)) continue;
@@ -297,7 +299,7 @@ export function judgeActionAward(
       if (held > tables.soloTower.ticketLimit) {
         return {
           verdict: 'limit',
-          reason: `逐星信标持有数超过上限（${held}/${tables.soloTower.ticketLimit}）`,
+          reason: `逐星信标已达持有上限（${held}/${tables.soloTower.ticketLimit}），请先兑换逐星补给消耗信标`,
         };
       }
       return CLAIMABLE;

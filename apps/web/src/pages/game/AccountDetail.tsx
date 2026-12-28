@@ -126,6 +126,10 @@ function claimKey(input: ClaimInput): string {
   if (input.kind === 'daily') return `daily:${input.key}`;
   if (input.kind === 'activityStage') return `activityStage:${input.index}`;
   if (input.kind === 'pass') return `pass:${input.key}`;
+  if (input.kind === 'newbieSign') return 'newbieSign';
+  if (input.kind === 'dailySign') return 'dailySign';
+  if (input.kind === 'totalDailySign') return `totalDailySign:${input.day}`;
+  if (input.kind === 'soloSupply') return `soloSupply:${input.num}`;
   return `mail:${input.id}`;
 }
 
@@ -160,7 +164,21 @@ function claimLabel(input: ClaimInput, rewards: AccountRewards | null): string {
     }
     return input.key;
   }
+  if (input.kind === 'newbieSign') return '新手签到';
+  if (input.kind === 'dailySign') return '每日签到';
+  if (input.kind === 'totalDailySign') return `累计签到宝箱 · 第 ${input.day} 天`;
+  if (input.kind === 'soloSupply') return `逐星补给 ×${input.num}`;
   return rewards.daily.find((item) => item.key === input.key)?.name ?? input.key;
+}
+
+/** 每日条目的操作动词：需要花费货币的商店条目叫「购买」，其余叫「领取」。 */
+function claimVerb(input: ClaimInput, rewards: AccountRewards | null): '领取' | '购买' | '兑换' {
+  if (input.kind === 'soloSupply') return '兑换';
+  if (input.kind === 'daily' && rewards !== null) {
+    const item = rewards.daily.find((entry) => entry.key === input.key);
+    if (item?.cost !== undefined) return '购买';
+  }
+  return '领取';
 }
 
 const MAX_CLIENT_LOGS = 500;
@@ -495,7 +513,7 @@ export function AccountDetail() {
     onSuccess: (next, input) => {
       setClaimError(undefined);
       toast.add({
-        title: '领取成功',
+        title: `${claimVerb(input, detail.data?.rewards ?? null)}成功`,
         description: claimLabel(input, detail.data?.rewards ?? null),
         type: 'success',
       });
@@ -505,7 +523,7 @@ export function AccountDetail() {
       const message = errorText(err);
       setClaimError({ key: claimKey(input), message });
       toast.add({
-        title: '领取失败',
+        title: `${claimVerb(input, detail.data?.rewards ?? null)}失败`,
         description: `${claimLabel(input, detail.data?.rewards ?? null)}：${message}`,
         type: 'error',
       });
@@ -806,7 +824,7 @@ export function AccountDetail() {
             <dl className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <dt className="flex items-center gap-1.5 text-muted-foreground">
-                  <Gift className="size-3.5 text-rose-500" /> 可领取
+                  <Gift className="size-3.5 text-rose-500" /> 可领取/可购买
                 </dt>
                 <dd className="font-medium tabular-nums">{claimable} 项</dd>
               </div>

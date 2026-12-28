@@ -81,6 +81,8 @@ export type {
   MultiTowerFundActivityRow,
   RewardRow,
   RewardTable,
+  SignRewardRow,
+  SignTables,
   SoloTowerTables,
   StageMode,
   StarShopProductRow,
@@ -90,6 +92,12 @@ export type {
   SystemUnlockRow,
   TreasureAdRow,
 } from './game-tables.ts';
+export {
+  SOLO_TOWER_DAILY_BEACON_ID,
+  SOLO_TOWER_SWEEP_MAX_TIMES,
+  soloTowerView,
+} from './solo-tower.ts';
+export type { AccountSoloTower, AccountSoloTowerSupply } from './solo-tower.ts';
 export { applyGuildBossReward, applyGuildBossSweep, applyGuildContribute, guildView } from './guild.ts';
 export type {
   AccountGuild,
@@ -144,6 +152,22 @@ export type {
   PassTaskView,
 } from './passes.ts';
 export { Player } from './player.ts';
+export {
+  applySignClaim,
+  claimSign,
+  signClaimable,
+  signJudgement,
+  signViews,
+} from './signs.ts';
+export type {
+  AccountSigns,
+  SignChestView,
+  SignClaimData,
+  SignClaimKey,
+  SignDayView,
+  SignGroupView,
+  SignTotalView,
+} from './signs.ts';
 export {
   ACTION_AWARD_TYPE,
   analyzeRewards,

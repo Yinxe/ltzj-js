@@ -11,9 +11,11 @@ import {
   applyGuildBossSweep,
   applyGuildContribute,
   applyPassClaim,
+  applySignClaim,
   bodyOf,
   claimDaily,
   claimPass,
+  claimSign,
   consoleSink,
   createLogger,
   Features,
@@ -24,10 +26,16 @@ import {
   Notices,
   Pacing,
   redact,
+  signClaimable,
+  signJudgement,
+  signViews,
+  SOLO_TOWER_DAILY_BEACON_ID,
+  SOLO_TOWER_SWEEP_MAX_TIMES,
   SYSTEM_UNLOCK,
   systemLock,
   type BattlePassView,
   type ClaimJudgement,
+  type SignClaimKey,
   type HeartbeatOptions,
   type Logger,
   type LoginOutcome,
@@ -290,6 +298,19 @@ const GUILD_STATE_MESSAGES: Readonly<Record<number, string>> = {
   22: '公告不合法',
 };
 
+/** 每日条目的操作动词：需要花费货币的商店条目叫「购买」，其余叫「领取」。 */
+function claimVerbOf(
+  rewards: { daily: readonly { key: string; cost?: unknown }[] },
+  input: ClaimInput,
+): '领取' | '购买' | '兑换' {
+  if (input.kind === 'soloSupply') return '兑换';
+  if (input.kind === 'daily') {
+    const item = rewards.daily.find((entry) => entry.key === input.key);
+    if (item?.cost !== undefined) return '购买';
+  }
+  return '领取';
+}
+
 function guildResultMessage(state: number): string {
   return GUILD_STATE_MESSAGES[state] ?? `战队返回状态 ${state}`;
 }
@@ -401,6 +422,7 @@ export class GameManager implements GameService {
     let loginResult: XsdkLoginResult;
     let outcome: LoginOutcome;
     let friendList: GameResponse | undefined;
+    let soloTowerInfo: GameResponse | undefined;
     try {
       const config = await features.auth.xsdkConfig();
       const credentials = this.#ugCredentials(config);
@@ -413,6 +435,7 @@ export class GameManager implements GameService {
       const captured = await this.#loginAndCapture(features, loginResult);
       outcome = captured.outcome;
       friendList = captured.friendList;
+      soloTowerInfo = captured.soloTowerInfo;
     } catch (err) {
       offTraffic();
       features.heartbeat.stop();
@@ -444,7 +467,7 @@ export class GameManager implements GameService {
       newAccount: loginResult.newAccount === true || String(loginResult.newAccount) === '1' ? 1 : 0,
       now,
     });
-    this.#saveLoginSnapshot(row.id, outcome.index, friendList, data.uid, now);
+    this.#saveLoginSnapshot(row.id, outcome.index, friendList, soloTowerInfo, data.uid, now);
     this.#stopRuntime(row.id);
     const runtime: OnlineAccount = {
       accountId: row.id,
@@ -461,6 +484,7 @@ export class GameManager implements GameService {
     this.#online.set(row.id, runtime);
     this.#watchHeartbeat(runtime);
     await this.#fetchMainPage(row.id, runtime);
+    await this.#autoClaimSigns(row, runtime);
     const updated = this.#store.gameAccount(row.id) ?? row;
     this.#publishAccount('online', row.id, row.userId, this.#publicAccount(updated));
     return this.#publicAccount(updated);
@@ -680,65 +704,104 @@ export class GameManager implements GameService {
     const runtime = this.#online.get(row.id);
     if (runtime === undefined) throw new GameError(409, '账号不在线，先上线再领取');
     this.#touch(row.id);
-    const before = this.#detailFor(row);
+    let before = this.#detailFor(row);
     if (before.rewards === null) throw new GameError(409, '还没有玩家数据，先刷新再领取');
+    if (input.kind === 'actionAward' && input.actionId === SOLO_TOWER_DAILY_BEACON_ID) {
+      before = await this.#autoSweepBeforeBeacon(row, runtime, before);
+    }
+    if (before.rewards === null) throw new GameError(409, '还没有玩家数据，先刷新再领取');
+    const rewards = before.rewards;
 
     // 真实客户端不会发送的内容一律不发：领取校验根据相同的配置表和相同的
     // 服务端数据（`@ltzj/features` rewards.ts）决定
     let target: ClaimJudgement | undefined;
+    let signKey: SignClaimKey | undefined;
     let command: string;
     let payload: Record<string, unknown>;
     if (input.kind === 'reward') {
-      const item = before.rewards.rewards.find((entry) => entry.type === input.type && entry.id === input.id);
+      const item = rewards.rewards.find((entry) => entry.type === input.type && entry.id === input.id);
       if (item === undefined) throw new GameError(409, '该奖励不在可领列表里');
       target = item.judgment;
       // RewardMgr.sendGainRewardRequest：type = rewardType，ids = [id]，rewardIndex = chooseRewardId（0）
       command = 'UpCmdGainReward';
       payload = { type: input.type, ids: [input.id], rewardIndex: 0 };
     } else if (input.kind === 'actionAward') {
-      const item = before.rewards.actionAwards.find((entry) => entry.actionId === input.actionId);
+      const item = rewards.actionAwards.find((entry) => entry.actionId === input.actionId);
       if (item === undefined) throw new GameError(409, '该行动奖励不在可领列表里');
       target = item.judgment;
       // ActionAwardMgr.sendGainActionAwardRequestData(actionId, false)
       command = 'UpCmdGainActionAward';
       payload = { actionId: input.actionId, isNotShowReward: false };
     } else if (input.kind === 'mail') {
-      const item = before.rewards.mails.find((entry) => entry.id === input.id);
+      const item = rewards.mails.find((entry) => entry.id === input.id);
       if (item === undefined) throw new GameError(409, '该邮件不在可领列表里');
       target = item.judgment;
       // MessageMgr.sendSysmsgItemRequestData：ids 为字符串，type = MessageType.System（3）
       command = 'UpCmdSysmsgItem';
       payload = { ids: [String(input.id)], type: 3 };
     } else if (input.kind === 'activityStage') {
-      const item = before.rewards.activity.stages.find((entry) => entry.index === input.index);
+      const item = rewards.activity.stages.find((entry) => entry.index === input.index);
       if (item === undefined) throw new GameError(409, '这个活跃度阶段不在列表里');
       target = item.judgment;
       // DailyTaskMgr.sendGainDailyTaskRewardRequestData(index)
       command = 'UpCmdGainDailyTaskReward';
       payload = { index: input.index };
     } else if (input.kind === 'pass') {
-      const item = passClaimJudgement(before.rewards.passes, input.key);
+      const item = passClaimJudgement(rewards.passes, input.key);
       if (item === undefined) throw new GameError(409, '这一项不在战令奖励列表里');
       target = item;
       command = '';
       payload = {};
+    } else if (input.kind === 'newbieSign' || input.kind === 'dailySign' || input.kind === 'totalDailySign') {
+      const key: SignClaimKey =
+        input.kind === 'newbieSign'
+          ? { kind: 'newbie' }
+          : input.kind === 'dailySign'
+            ? { kind: 'daily' }
+            : { kind: 'total', day: input.day };
+      signKey = key;
+      target = signJudgement(rewards.signs, key);
+      if (key.kind === 'newbie') {
+        command = 'UpCmdGainNewbieBonus';
+        payload = { days: rewards.signs.newbie.claimDays };
+      } else if (key.kind === 'daily') {
+        command = 'UpCmdGainDailyBonus';
+        payload = { days: rewards.signs.daily.claimDays };
+      } else {
+        command = 'UpCmdGainTotalDailyBonus';
+        payload = { day: key.day };
+      }
+    } else if (input.kind === 'soloSupply') {
+      const tower = rewards.soloTower;
+      if (!tower.supply.available) {
+        throw new GameError(409, `不能兑换：${tower.supply.reason ?? '当前不能兑换逐星补给'}（客户端不会发这个请求）`);
+      }
+      // PopupSoloTowerSweep 只有两个按钮：领 1 次、领 min(5, 持有信标数) 次
+      if (input.num !== 1 && input.num !== tower.supply.maxTimes) {
+        throw new GameError(409, `逐星补给只能兑换 1 次或 ${tower.supply.maxTimes} 次（客户端不会发这个请求）`);
+      }
+      target = { verdict: 'claimable' };
+      command = 'UpCmdSoloTowerSweep';
+      payload = { num: input.num };
     } else {
       // 每日物品：使用其所在面板自己的请求（有些会有多个，见 `claimDaily`）
-      const item = before.rewards.daily.find((entry) => entry.key === input.key);
+      const item = rewards.daily.find((entry) => entry.key === input.key);
       if (item === undefined) throw new GameError(409, '这一项不在每日免费列表里');
       target = item.judgment;
       command = '';
       payload = {};
     }
+    const verb = claimVerbOf(before.rewards, input);
     if (target === undefined || target.verdict !== 'claimable') {
-      throw new GameError(409, `不能领取：${target.reason ?? target.verdict}（客户端不会发这个请求）`);
+      throw new GameError(409, `不能${verb}：${target.reason ?? target.verdict}（客户端不会发这个请求）`);
     }
-    if (input.kind === 'daily') return this.#claimDaily(row, runtime, input.key);
+    if (input.kind === 'daily') return this.#claimDaily(row, runtime, input.key, verb === '购买' ? '购买' : '领取');
     if (input.kind === 'pass') return this.#claimPass(row, runtime, input.key);
+    if (signKey !== undefined) return this.#claimSign(row, runtime, signKey);
     try {
       await runtime.protocol.front.send(command, payload);
     } catch (err) {
-      throw new GameError(502, `领取失败：${describeFailure(err)}`);
+      throw new GameError(502, `${verb}失败：${describeFailure(err)}`);
     }
     if (input.kind === 'mail') {
       // DownCmdSysmsgItem：客户端会在本地将该邮件标记为 HasGain（state 0）
@@ -757,10 +820,53 @@ export class GameManager implements GameService {
   }
 
   /**
+   * 领取每日逐星信标前，如果持有信标已达到上限（客户端判定 `limit`），自动按
+   * PopupSoloTowerSweep 的「领 5 次」先兑换今日的 5 份逐星补给消耗 5 个信标，
+   * 再返回刷新后的详情让调用方继续领取每日信标。
+   */
+  async #autoSweepBeforeBeacon(
+    row: GameAccountRow,
+    runtime: OnlineAccount,
+    detail: AccountDetail,
+  ): Promise<AccountDetail> {
+    let current = detail;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const rewards = current.rewards;
+      if (rewards === null) return current;
+      const beacon = rewards.actionAwards.find((entry) => entry.actionId === SOLO_TOWER_DAILY_BEACON_ID);
+      if (beacon === undefined) return current;
+      const limit = beacon.judgment.verdict === 'limit';
+      // 信标已满（含刚好 100/100）时也先兑换一次今日的 5 份补给再领取；兑换后变回可领取就结束。
+      const fullFirst = attempt === 0 && rewards.soloTower.ticketFull && beacon.judgment.verdict === 'claimable';
+      if (!limit && !fullFirst) return current;
+      const supply = rewards.soloTower.supply;
+      if (!supply.available || supply.maxTimes <= 0) return current;
+      const num = Math.min(SOLO_TOWER_SWEEP_MAX_TIMES, supply.maxTimes);
+      try {
+        await runtime.protocol.front.send('UpCmdSoloTowerSweep', { num });
+      } catch (err) {
+        throw new GameError(502, `自动兑换逐星补给失败：${describeFailure(err)}`);
+      }
+      try {
+        await this.#reload(row, runtime, false);
+      } catch (err) {
+        throw new GameError(502, `兑换逐星补给后刷新失败：${describeFailure(err)}`);
+      }
+      current = this.#detailFor(this.#store.gameAccount(row.id) ?? row);
+    }
+    return current;
+  }
+
+  /**
    * 每日物品：`claimDaily` 发送其面板会发送的内容；应答按客户端的方式应用
    * （`applyDailyClaim`），而不是再次询问面板；然后再取 index。
    */
-  async #claimDaily(row: GameAccountRow, runtime: OnlineAccount, key: string): Promise<AccountDetail> {
+  async #claimDaily(
+    row: GameAccountRow,
+    runtime: OnlineAccount,
+    key: string,
+    verb: '领取' | '购买' = '领取',
+  ): Promise<AccountDetail> {
     const snapshot = this.#store.snapshot(row.id);
     if (snapshot === undefined || snapshot.indexJson === '') throw new GameError(409, '还没有玩家数据，先刷新再领取');
     const index = recordOf(parseJson(snapshot.indexJson));
@@ -781,7 +887,7 @@ export class GameManager implements GameService {
     } catch (err) {
       // 由多个请求组成的领取可能已发出了部分请求：报告前先重新读取主页
       await this.#fetchMainPage(row.id, runtime).catch(() => undefined);
-      throw new GameError(502, `领取失败：${describeFailure(err)}`);
+      throw new GameError(502, `${verb}失败：${describeFailure(err)}`);
     }
     try {
       await this.#reload(row, runtime, false);
@@ -823,6 +929,73 @@ export class GameManager implements GameService {
       this.#logger.warn(`claim succeeded but the refresh failed: ${describeFailure(err)}`);
     }
     return this.#detailFor(this.#store.gameAccount(row.id) ?? row);
+  }
+
+  /**
+   * 签到奖励：从当前快照发送客户端 `SignMgr` 的请求，`applySignClaim` 按客户端处理器
+   * 更新保存的面板（`DownCmdNewbieBonusInfo` / `DownCmdDailyBonusInfo`），然后再次读取 index。
+   */
+  async #claimSign(row: GameAccountRow, runtime: OnlineAccount, key: SignClaimKey): Promise<AccountDetail> {
+    const snapshot = this.#store.snapshot(row.id);
+    if (snapshot === undefined || snapshot.indexJson === '') throw new GameError(409, '还没有玩家数据，先刷新再领取');
+    const index = recordOf(parseJson(snapshot.indexJson));
+    const panels = parsePanels(parseJson(snapshot.panelsJson));
+    const data = { panels, counts: stageCountsOf(index) };
+    const pacing = this.#pacing === false ? new NoPacing() : (this.#pacing ?? new Pacing());
+    try {
+      const results = await claimSign(
+        GAME_TABLES,
+        key,
+        data,
+        (cmd, input) => runtime.protocol.front.send(cmd, input),
+        pacing,
+      );
+      applySignClaim(key, results, panels);
+      this.#store.saveSnapshotPanels(row.id, JSON.stringify(panels), this.#now());
+    } catch (err) {
+      // 失败时可能已发出请求：重新读取主页面板再报错
+      await this.#fetchMainPage(row.id, runtime).catch(() => undefined);
+      throw new GameError(502, `领取失败：${describeFailure(err)}`);
+    }
+    try {
+      await this.#reload(row, runtime, false);
+    } catch (err) {
+      this.#logger.warn(`claim succeeded but the refresh failed: ${describeFailure(err)}`);
+    }
+    return this.#detailFor(this.#store.gameAccount(row.id) ?? row);
+  }
+
+  /**
+   * 每日首次登录后：把当前可领的签到奖励（新手签到、每日累计签到、累计天数宝箱）
+   * 自动领取。领取按客户端各面板自己的请求执行，失败只记录日志，不影响上线。
+   */
+  async #autoClaimSigns(row: GameAccountRow, runtime: OnlineAccount): Promise<void> {
+    const snapshot = this.#store.snapshot(row.id);
+    if (snapshot === undefined || snapshot.indexJson === '') return;
+    const index = recordOf(parseJson(snapshot.indexJson));
+    const panels = parsePanels(parseJson(snapshot.panelsJson));
+    const counts = stageCountsOf(index);
+    const pacing = this.#pacing === false ? new NoPacing() : (this.#pacing ?? new Pacing());
+    const send = (cmd: string, input: Record<string, unknown>) => runtime.protocol.front.send(cmd, input);
+    let claimed = false;
+    const attempt = async (key: SignClaimKey): Promise<void> => {
+      const current = signViews(GAME_TABLES, panels, counts);
+      if (!signClaimable(current, key)) return;
+      try {
+        const results = await claimSign(GAME_TABLES, key, { panels, counts }, send, pacing);
+        applySignClaim(key, results, panels);
+        claimed = true;
+      } catch (err) {
+        this.#logger.warn(`auto sign-in claim failed: ${describeFailure(err)}`);
+      }
+    };
+    await attempt({ kind: 'newbie' });
+    await attempt({ kind: 'daily' });
+    const chestDays = signViews(GAME_TABLES, panels, counts)
+      .total.chests.filter((chest) => chest.judgment.verdict === 'claimable')
+      .map((chest) => chest.day);
+    for (const day of chestDays) await attempt({ kind: 'total', day });
+    if (claimed) this.#store.saveSnapshotPanels(row.id, JSON.stringify(panels), this.#now());
   }
 
   offline(accountId: number, actor: GameActor): GameAccount {
@@ -969,7 +1142,7 @@ export class GameManager implements GameService {
     try {
       const loginResult = await qr.obtainLoginResult();
       if (entry.cancelled) throw new Error('cancelled');
-      const { outcome, friendList } = await this.#loginAndCapture(features, loginResult);
+      const { outcome, friendList, soloTowerInfo } = await this.#loginAndCapture(features, loginResult);
       const session = features.protocol.session;
       const now = this.#now();
 
@@ -1028,7 +1201,7 @@ export class GameManager implements GameService {
         });
         entry.state.accountId = row.id;
       }
-      this.#saveLoginSnapshot(row.id, outcome.index, friendList, session.uid, now);
+      this.#saveLoginSnapshot(row.id, outcome.index, friendList, soloTowerInfo, session.uid, now);
 
       // 对已在线账号的重新登录会替换其会话
       this.#logs.delete(row.id);
@@ -1052,6 +1225,7 @@ export class GameManager implements GameService {
       this.#online.set(row.id, runtime);
       this.#watchHeartbeat(runtime);
       await this.#fetchMainPage(row.id, runtime);
+      await this.#autoClaimSigns(row, runtime);
       entry.qr = undefined;
       entry.features = undefined;
       this.#setQr(entry, { status: 'success', accountId: row.id });
@@ -1278,14 +1452,20 @@ export class GameManager implements GameService {
   async #loginAndCapture(
     features: Features,
     loginResult: XsdkLoginResult,
-  ): Promise<{ outcome: LoginOutcome; friendList?: GameResponse }> {
+  ): Promise<{ outcome: LoginOutcome; friendList?: GameResponse; soloTowerInfo?: GameResponse }> {
     let friendList: GameResponse | undefined;
+    let soloTowerInfo: GameResponse | undefined;
     const off = features.protocol.on('response', (event) => {
       if (event.request.cmd.name === 'UpCmdFriendList') friendList = event.response;
+      if (event.request.cmd.name === 'UpCmdSoloTowerInfo') soloTowerInfo = event.response;
     });
     try {
       const outcome = await features.loginWithXsdk(loginResult, { pipeline: true, heartbeat: true });
-      return { outcome, ...(friendList === undefined ? {} : { friendList }) };
+      return {
+        outcome,
+        ...(friendList === undefined ? {} : { friendList }),
+        ...(soloTowerInfo === undefined ? {} : { soloTowerInfo }),
+      };
     } finally {
       off();
     }
@@ -1296,18 +1476,24 @@ export class GameManager implements GameService {
     accountId: number,
     index: GameResponse | undefined,
     friendList: GameResponse | undefined,
+    soloTowerInfo: GameResponse | undefined,
     uid: string,
     now: number,
   ): void {
     const self = selfFromFriendList(friendList, uid);
     // DownCmdFriendList 中没有自己条目时，index 仍带有昵称（`playerPo.nick`）
     if (self.nick === '') self.nick = indexNickname(index);
+    const panels =
+      soloTowerInfo !== undefined && isOk(soloTowerInfo)
+        ? { DownCmdSoloTowerInfo: responseBody(soloTowerInfo) }
+        : undefined;
     this.#store.saveSnapshot({
       accountId,
       indexJson: index === undefined ? '' : JSON.stringify(index),
       friendJson: JSON.stringify(self),
       // 新进程首次心跳会发送 maxSysMsgId 0：服务端会重新发送所有消息
       messagesJson: '[]',
+      ...(panels === undefined ? {} : { panelsJson: JSON.stringify(panels) }),
       updatedAt: now,
     });
   }
@@ -1366,6 +1552,10 @@ export class GameManager implements GameService {
             ? { ...oldBoss, bossPlayerInfo: { ...recordOf(oldBoss.bossPlayerInfo), ...freshPlayer } }
             : oldBoss,
       };
+    }
+    // 主页批次不包含 UpCmdSoloTowerInfo：保留登录管线捕获的逐星长阶面板。
+    if (previous.DownCmdSoloTowerInfo !== undefined && stored.DownCmdSoloTowerInfo === undefined) {
+      stored = { ...stored, DownCmdSoloTowerInfo: previous.DownCmdSoloTowerInfo };
     }
     this.#store.saveSnapshotPanels(accountId, JSON.stringify(stored), this.#now());
   }

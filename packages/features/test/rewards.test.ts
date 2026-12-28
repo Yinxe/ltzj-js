@@ -170,7 +170,7 @@ test('judgeActionAward: only what the console can verify is claimable', () => {
   );
   assert.deepEqual(judgeActionAward(GAME_TABLES, { actionId: 7, status: 0 }, veteran, NOW, ticket('101')), {
     verdict: 'limit',
-    reason: '逐星信标持有数超过上限（101/100）',
+    reason: '逐星信标已达持有上限（101/100），请先兑换逐星补给消耗信标',
   });
   assert.deepEqual(
     judgeActionAward(GAME_TABLES, { actionId: 7, status: 0 }, veteran, NOW, {

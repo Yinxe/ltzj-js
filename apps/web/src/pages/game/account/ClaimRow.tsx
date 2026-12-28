@@ -1,7 +1,7 @@
-// 奖励和商店模块共用的领取行基础组件。
+// 奖励和商店模块共用的领取 / 购买行基础组件。
 
 import type { ReactNode } from 'react';
-import { Clapperboard, Clock, Gift, LoaderCircle, Sparkles } from 'lucide-react';
+import { Clapperboard, Clock, Gift, LoaderCircle, ShoppingCart, Sparkles } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { ClaimVerdict } from '@shared/schemas';
@@ -16,6 +16,7 @@ export const VERDICT_LABEL: Record<ClaimVerdict, string> = {
   ended: '已结束',
   cooldown: '冷却中',
   incomplete: '进度未完成',
+  insufficient: '资源不足',
   notPurchased: '未购买',
   claimed: '已领取',
   unsupported: '不在这里领取',
@@ -34,6 +35,7 @@ export const VERDICT_VARIANT: Record<
   ended: 'secondary',
   cooldown: 'warning',
   incomplete: 'warning',
+  insufficient: 'warning',
   notPurchased: 'violet',
   claimed: 'secondary',
   unsupported: 'outline',
@@ -51,6 +53,7 @@ export function ClaimRow({
   pending,
   disabled,
   error,
+  verb = '领取',
   onClaim,
 }: {
   title: string;
@@ -64,9 +67,18 @@ export function ClaimRow({
   pending: boolean;
   disabled: boolean;
   error?: string;
+  /** 免费 / 广告条目叫「领取」，需要花费货币的商店条目叫「购买」。 */
+  verb?: '领取' | '购买';
   onClaim: () => void;
 }) {
   const claimable = verdict === 'claimable';
+  const label = (verdict: ClaimVerdict): string => {
+    if (verb === '购买') {
+      if (verdict === 'claimable') return '可购买';
+      if (verdict === 'claimed') return '已购买';
+    }
+    return VERDICT_LABEL[verdict];
+  };
   return (
     <li
       className={cn(
@@ -88,10 +100,10 @@ export function ClaimRow({
           {claimable ? (
             <Badge variant="success">
               <Sparkles />
-              {VERDICT_LABEL[verdict]}
+              {label(verdict)}
             </Badge>
           ) : (
-            <Badge variant={VERDICT_VARIANT[verdict]}>{VERDICT_LABEL[verdict]}</Badge>
+            <Badge variant={VERDICT_VARIANT[verdict]}>{label(verdict)}</Badge>
           )}
         </div>
         {detail !== undefined && detail !== '' && (
@@ -99,7 +111,9 @@ export function ClaimRow({
         )}
         {note}
         {!claimable && reason !== undefined && (
-          <div className="text-xs break-words text-muted-foreground">{reason}，不发起领取</div>
+          <div className="text-xs break-words text-muted-foreground">
+            {reason}，不发起{verb}
+          </div>
         )}
         {error !== undefined && (
           <div className="text-xs text-destructive" role="alert">
@@ -109,8 +123,8 @@ export function ClaimRow({
       </div>
       {claimable && (
         <Button size="sm" className="shrink-0 shadow-sm" disabled={disabled || pending} onClick={onClaim}>
-          {pending ? <LoaderCircle className="animate-spin" /> : <Gift />}
-          {pending ? '领取中…' : '领取'}
+          {pending ? <LoaderCircle className="animate-spin" /> : verb === '购买' ? <ShoppingCart /> : <Gift />}
+          {pending ? `${verb}中…` : verb}
         </Button>
       )}
     </li>

@@ -56,6 +56,8 @@ export const SYSTEM_UNLOCK = {
   SlotMachineTreasure: 5810,
   FoolsSpec: 5830,
   SecondaryPassword: 6010,
+  SevenSign: 2900,
+  ContinueSign: 3000,
   SignActivity: 3600,
   Pilot: 102,
   StageHeroMode: 207,

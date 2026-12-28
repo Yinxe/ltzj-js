@@ -16,6 +16,8 @@ import {
   parseStageState,
   passRewards,
   REWARD_TYPE,
+  signViews,
+  soloTowerView,
   stageCounts,
   type PanelData,
   type RewardRow,
@@ -352,5 +354,7 @@ export function accountRewards(
     daily: dailyItems(index, panels, now),
     activity: activityRewards(GAME_TABLES, root),
     passes: passRewards(GAME_TABLES, { index, panels, counts, now }),
+    signs: signViews(GAME_TABLES, panels, counts),
+    soloTower: soloTowerView(GAME_TABLES, root, panels, now),
   };
 }

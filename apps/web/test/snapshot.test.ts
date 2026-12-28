@@ -216,7 +216,10 @@ test('accountRewards: the three lists, each entry with the config row and the cl
     SYS_MSGS,
     NOW,
   ).actionAwards.find((item) => item.actionId === 7);
-  assert.deepEqual(towerFull?.judgment, { verdict: 'limit', reason: '逐星信标持有数超过上限（150/100）' });
+  assert.deepEqual(towerFull?.judgment, {
+    verdict: 'limit',
+    reason: '逐星信标已达持有上限（150/100），请先兑换逐星补给消耗信标',
+  });
 });
 
 test("accountRewards: the daily items, judged from the index and the panels' answers", () => {
@@ -239,6 +242,8 @@ test("accountRewards: the daily items, judged from the index and the panels' ans
       ['treasureAd:70', '寻宝', 'unknown'],
       ['treasureAd:71', '寻宝', 'unknown'],
       ['wheel', '转盘', 'unknown'],
+      ['energyBuy', '体力', 'claimable'],
+      ['energyAd', '体力', 'claimable'],
       ['starShop', '星辉兑换', 'unknown'],
       ['idle', '星际探索', 'unknown'],
       ['idleQuick', '星际探索', 'unknown'],
@@ -250,7 +255,7 @@ test("accountRewards: the daily items, judged from the index and the panels' ans
   );
   assert.deepEqual(
     bare.filter((item) => item.ad === true).map((item) => item.key),
-    ['storeFree:1', 'storeFree:3', 'treasureAd:70', 'treasureAd:71', 'idleQuickAd'],
+    ['storeFree:1', 'storeFree:3', 'treasureAd:70', 'treasureAd:71', 'energyAd', 'idleQuickAd'],
     'the ad-gated items carry the 广告 mark, whatever their verdict',
   );
 

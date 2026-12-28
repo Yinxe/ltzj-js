@@ -131,6 +131,19 @@ test('the tables behind the daily items are the ones the client reads', () => {
   assert.equal(GAME_TABLES.funds['0']?.[0]?.name, '闯关基金第一期');
   assert.equal(GAME_TABLES.decade.minInviteNum, 1);
   assert.equal(GAME_TABLES.decade.danmaku.length, 5);
+  assert.equal(GAME_TABLES.energy.buy?.prize, 50);
+  assert.equal(GAME_TABLES.energy.buy?.time, 2);
+  assert.equal(GAME_TABLES.energy.buy?.shopItem.sortId, 8);
+  assert.equal(GAME_TABLES.energy.buy?.shopItem.itemId, 0);
+  assert.equal(GAME_TABLES.energy.ad?.time, 4);
+  assert.equal(GAME_TABLES.energy.ad?.prizeType, 3);
+  assert.equal(GAME_TABLES.energy.ad?.shopItem.itemId, 1);
+  assert.equal(GAME_TABLES.energy.buyAmount, 100);
+  assert.equal(GAME_TABLES.energy.adAmount, 50);
+  assert.equal(GAME_TABLES.energy.vipBuyTimes['1'], 0);
+  assert.equal(GAME_TABLES.energy.vipBuyTimes['5'], 1);
+  assert.equal(GAME_TABLES.energy.vipBuyTimes['9'], 2);
+  assert.equal(GAME_TABLES.energy.playerEnergyLimit, 2000);
 });
 
 test('every item is listed, in the order of the game panels', () => {
@@ -144,6 +157,8 @@ test('every item is listed, in the order of the game panels', () => {
     'treasureAd:70',
     'treasureAd:71',
     'wheel',
+    'energyBuy',
+    'energyAd',
     'starShop',
     'idle',
     'idleQuick',
@@ -155,7 +170,16 @@ test('every item is listed, in the order of the game panels', () => {
     dailyEntries(GAME_TABLES, { index: INDEX, panels: panels(), counts: veteran, now: NOW })
       .filter((item) => item.ad === true)
       .map((item) => item.key),
-    ['storeFree:1', 'storeFree:2', 'storeFree:3', 'storeFree:4', 'treasureAd:70', 'treasureAd:71', 'idleQuickAd'],
+    [
+      'storeFree:1',
+      'storeFree:2',
+      'storeFree:3',
+      'storeFree:4',
+      'treasureAd:70',
+      'treasureAd:71',
+      'energyAd',
+      'idleQuickAd',
+    ],
     'the items whose claim the client puts behind a rewarded video ad',
   );
 });
@@ -352,6 +376,60 @@ test('十年集结: the first danmaku of the day, and the invite chest once a da
   assert.equal(entry(panels({ DownCmdDecadeUniteInfo: undefined }), 'decadeDanmaku')?.judgment.verdict, 'unknown');
 });
 
+test('体力: 每日钻石购买与广告领取按 index 里的次数和体力上限判定', () => {
+  const nums = (buyUsed: number, adUsed: number): string => {
+    const parts = Array.from({ length: 40 }, () => '0');
+    parts[3] = String(buyUsed);
+    parts[39] = String(adUsed);
+    return parts.join(',');
+  };
+  const energyIndex = (po: Record<string, unknown> = {}) => ({
+    ...INDEX,
+    playerPo: {
+      ...INDEX.playerPo,
+      m1: 500,
+      m2: 100,
+      energy: 100,
+      vipLevel: 5,
+      nums_limit: nums(0, 0),
+      ...po,
+    },
+  });
+  const data = panels();
+  const buy = entry(data, 'energyBuy', energyIndex());
+  assert.equal(buy?.name, '体力购买（钻石）');
+  assert.equal(buy?.detail, '钻石 ×50 · 体力 +100 · 每日 3 次（含 VIP +1）');
+  assert.deepEqual([buy?.progress, buy?.max, buy?.judgment.verdict], [0, 3, 'claimable']);
+  assert.deepEqual(buy?.cost, { currency: 'diamond', amount: 50 });
+  const ad = entry(data, 'energyAd', energyIndex());
+  assert.equal(ad?.cost, undefined, '广告领取不需要花费');
+  assert.equal(ad?.detail, '免费 · 体力 +50 · 每日 4 次');
+  assert.deepEqual([ad?.progress, ad?.max, ad?.judgment.verdict, ad?.ad], [0, 4, 'claimable', true]);
+
+  // VIP 1 没有每日购买次数加成
+  assert.equal(entry(data, 'energyBuy', energyIndex({ vipLevel: 1 }))?.max, 2);
+  // 已用次数来自 nums_limit 的第 4 / 第 40 项
+  const partly = entry(data, 'energyBuy', energyIndex({ nums_limit: nums(2, 3) }));
+  assert.deepEqual([partly?.progress, partly?.judgment.verdict], [2, 'claimable']);
+  const usedUp = entry(data, 'energyBuy', energyIndex({ nums_limit: nums(3, 4) }));
+  assert.equal(usedUp?.judgment.verdict, 'claimed');
+  assert.equal(entry(data, 'energyAd', energyIndex({ nums_limit: nums(3, 4) }))?.judgment.verdict, 'claimed');
+  // 体力达到 PlayerEnergyLimit(2000) 时客户端直接拦下
+  for (const key of ['energyBuy', 'energyAd']) {
+    const capped = entry(data, key, energyIndex({ energy: 2000 }));
+    assert.equal(capped?.judgment.verdict, 'limit');
+    assert.match(capped?.judgment.reason ?? '', /体力已达上限/);
+  }
+  // 钻石不足
+  const poor = entry(data, 'energyBuy', energyIndex({ m2: 49 }));
+  assert.equal(poor?.judgment.verdict, 'insufficient');
+  assert.match(poor?.judgment.reason ?? '', /钻石不足/);
+  // 没有玩家数据时都不领取
+  const missing = entry(data, 'energyBuy', {});
+  assert.equal(missing?.judgment.verdict, 'unknown');
+  assert.equal(entry(data, 'energyAd', {})?.judgment.verdict, 'unknown');
+});
+
 test('what the stage progress locks', () => {
   const data = panels();
   const early = { ...INDEX, playerPo: { stageState: '0-5' } };
@@ -427,6 +505,33 @@ test('claimDaily sends what the panel sends, in its order', async () => {
         adBuy: '1',
         specialTreasureId: 0,
         clientContext: { buyItemType: 2, gainShowType: 4 },
+      },
+    },
+  ]);
+
+  // 体力：钻石购买与广告领取都是 ShopIndexType.Rmb 的 UpCmdBuy，购买在 clientContext 区分
+  const energy = recorder();
+  await claimDaily(GAME_TABLES, 'energyBuy', data, energy.send);
+  await claimDaily(GAME_TABLES, 'energyAd', data, energy.send);
+  assert.deepEqual(energy.calls, [
+    {
+      cmd: 'UpCmdBuy',
+      input: {
+        shopIndex: 3,
+        sdTargetData: { type: 8, sd_id: 0, quality: 3, level: 0, num: 1 },
+        adBuy: '0',
+        specialTreasureId: 0,
+        clientContext: { buyItemType: 1, gainShowType: 0 },
+      },
+    },
+    {
+      cmd: 'UpCmdBuy',
+      input: {
+        shopIndex: 3,
+        sdTargetData: { type: 8, sd_id: 1, quality: 3, level: 0, num: 1 },
+        adBuy: '0',
+        specialTreasureId: 0,
+        clientContext: { buyItemType: 4, gainShowType: 0 },
       },
     },
   ]);
@@ -546,6 +651,41 @@ test('applyDailyClaim keeps the stored panels and index at what the client would
   }
   assert.equal(entry(base, 'idle', index)?.judgment.verdict, 'cooldown', 'a gain starts the cooldown over');
   assert.equal(entry(base, 'treasureAd:71', index)?.judgment.verdict, 'cooldown');
+});
+
+test('applyDailyClaim: 体力领取把 playerPo.nums_limit 的第 4 / 第 40 项加一', async () => {
+  const base = panels();
+  const index: Record<string, unknown> = {
+    ...structuredClone(INDEX),
+    playerPo: {
+      ...(structuredClone(INDEX).playerPo as Record<string, unknown>),
+      m1: 0,
+      m2: 1000,
+      energy: 100,
+      vipLevel: 0,
+    },
+  };
+  const data = { index, panels: base, counts: veteran, now: NOW };
+  const claim = async (key: string) => {
+    const { send } = recorder();
+    const results = await claimDaily(GAME_TABLES, key, data, send);
+    applyDailyClaim(GAME_TABLES, key, results, base, index);
+  };
+  await claim('energyBuy');
+  const po = index.playerPo as { nums_limit: string };
+  assert.equal(po.nums_limit.split(',')[3], '1');
+  assert.equal(po.nums_limit.split(',').length >= 40, true);
+  assert.deepEqual(
+    [entry(base, 'energyBuy', index)?.progress, entry(base, 'energyBuy', index)?.judgment.verdict],
+    [1, 'claimable'],
+    'one of two diamond purchases used',
+  );
+  await claim('energyAd');
+  assert.equal(po.nums_limit.split(',')[39], '1');
+  assert.deepEqual(
+    [entry(base, 'energyAd', index)?.progress, entry(base, 'energyAd', index)?.judgment.verdict],
+    [1, 'claimable'],
+  );
 });
 
 // ── 主页批量请求 ─────────────────────────────────────────────────────────────

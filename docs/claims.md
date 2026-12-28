@@ -51,11 +51,19 @@
 |---|---|---|
 | 添加到桌面 / 添加到小程序 / 问卷 ×2 / 关注（id 1–5） | `type 0` | 真做了平台动作（从桌面图标启动、加过小程序、提交过问卷、抖音关注过） |
 | 月卡礼包 6、时光赠礼 8、活力礼包 16 | `type 1 / 3 / 11` | `SystemUnlockMgr` 没锁 + 礼包活动当前开放（活动数据来自各自的 Info 请求） |
-| 逐星信标 7（`SoloTowerDailyTicket`，单人塔即逐星长阶） | `type 2` | 逐星长阶已解锁（关卡 112）+ 背包里逐星信标数量没有超过持有上限（`DownCmdIndex.items` 匹配 `soloTowerConstant.ticket`，上限 `soloTowerConstant.ticketLimit` = 100；超过时客户端 `isTicketOverLimit` 拦下，不发请求） |
+| 逐星信标 7（`SoloTowerDailyTicket`，单人塔即逐星长阶） | `type 2` | 逐星长阶已解锁（关卡 112）+ 背包里逐星信标数量没有超过持有上限（`DownCmdIndex.items` 匹配 `soloTowerConstant.ticket`，上限 `soloTowerConstant.ticketLimit` = 100；超过时客户端 `isTicketOverLimit` 拦下，不发请求）；控制台在信标已满（100/100）或超过上限时，领取每日逐星信标前会自动先兑换 5 次逐星补给消耗信标，再发领取请求 |
 | 联邦采购站 9 / 10 | `type 4 / 5` | 采购站已解锁（关卡 32）+ 活动开放 |
 | 星域 / 星轨 / 协作卡每日燃料 11 / 13 / 14 | `type 6 / 8 / 9` | `isCurrentActivityPlayable()`：服务器给的当前活动 id 在配置的起止时间内 |
 | 三体飞行员预览 12 | `type 7` | `params` 里的结束时间还没到 |
 | 游戏俱乐部 0 | — | 走另一条请求 `UpCmdGameClubGain` |
+
+### 逐星长阶：逐星补给（`solo-tower.ts`）
+
+逐星补给的数据来自登录管线捕获的 `DownCmdSoloTowerInfo`（`maxStageLevel` / `drawnStageLevel`，客户端进入逐星长阶界面时也会发 `UpCmdSoloTowerInfo`）、配置表 `soloTowerConstant`（`sweepUnLockLevel` = 30、`ticketLimit` = 100、门票物品 `type 14 / id 131 / star 500 / level 0`）与 `soloTowerData[currentLevel].sweepReward`（各阶消耗 1 个逐星信标领取的补给奖励，来自 `stage_solo_tower_0_stage-info_solo-tower`，共 500 阶）。
+
+- **逐星补给兑换**（`PopupSoloTowerSweep` / `UpCmdSoloTowerSweep { num }`）：客户端入口在 `maxStageLevel >= sweepUnLockLevel`（30，即通过第 30 阶）后开启，最后一阶（500）显示敬请期待、不开放；弹窗按钮只有「领 1 次」和「领 `min(5, 持有信标数)` 次」两种，分别发送 `UpCmdSoloTowerSweep { num: 1 }` 与 `{ num: min(5, held) }`，消耗对应数量的逐星信标并领取当前阶的 `sweepReward`。控制台按同样规则校验并暴露 `soloSupply` 领取动作（`num` 只能是 1 或 `supply.maxTimes`），成功后重拉 `UpCmdIndex`。
+- **每日逐星信标与自动补给**：每日领取是行动奖励 7。信标达到或超过持有上限（`ticketCount >= ticketLimit`）时页面会提示先兑换逐星补给；实际领取时若客户端判定 `limit`（`> 100`）或恰好 `100/100` 已满，控制台会先发送 `UpCmdSoloTowerSweep { num: 5 }`（今日的 5 份补给）消耗信标，再重拉 `UpCmdIndex`，等判定变为可领取后再发送 `UpCmdGainActionAward { actionId: 7, isNotShowReward: false }`；若仍超过上限则继续兑换 5 份直到可领（最多 10 次）。
+- 视图还包含已领取状态（`actionAwards` 中 status 1 时仍显示「已领取」而不是从奖励模块消失）、补给是否解锁/可用及原因、当前阶数、持有信标数与奖励预览。
 
 ### 系统邮件（`UpCmdSysmsgItem`，`MessageMgr`）
 
@@ -63,7 +71,7 @@
 
 ## 每日免费（`daily.ts`）
 
-这些条目分散在商城、商店基金、寻宝、转盘、星辉兑换、星际探索、十年集结各自的界面里，判定的依据是 `DownCmdIndex` 和**各面板的 `*Info` 应答**（见下一节）加配置表。其中商城商店的免费资源、寻宝免费抽和星际探索广告快速探索在真机上要先看完激励视频广告才发请求（条目带 `ad: true`，页面标「广告」，见下）。
+这些条目分散在商城、商店基金、寻宝、转盘、每日体力、星辉兑换、星际探索、十年集结各自的界面里，判定的依据是 `DownCmdIndex` 和**各面板的 `*Info` 应答**（见下一节）加配置表。其中商城商店的免费资源、寻宝免费抽、每日体力广告领取和星际探索广告快速探索在真机上要先看完激励视频广告才发请求（条目带 `ad: true`，页面标「广告」，见下）。
 
 | 条目（`key`） | 数据来源（`*Info` 应答） | 客户端的规则 | 领取请求 |
 |---|---|---|---|
@@ -72,6 +80,8 @@
 | 商店基金 一键领取（`fund`） | `DownCmdFundInfo.funds[{type,phaseId,status,cond,nodes[{id,freeStatus,status}]}]` + `cfg_fund_data` | 一个节点只要 `freeStatus` 未领（0）或已购那一半 `status` 未领（1）就可领；超维基金（`type 2`）在 `StoreFundHero`（关卡 72）没解锁时不显示（`checkFundRedDot`）；同界面有多个可领节点时才有「一键领取」 | 每个有可领节点的基金发一条 `UpCmdGainFund { type, phaseId, nodes: [{ id, freeBonus, bonus }] }`，`freeBonus`/`bonus` 标明领哪一半 |
 | 寻宝 免费抽奖（`treasureAd:70` / `71`） | `DownCmdTreasureHunt.explores[{boxType,adsCdTime,dayLeftNum,…}]` + `cfg_shop_explore` | 70 是 B 箱、71 是 A 箱；`dayLeftNum <= 0` 今日用完；`floor((adsCdTime - now)/1000) > 0` 是冷却倒计时（`cooldown`，`availableAt = adsCdTime`）；冷却结束后和商店免费资源一样要先看广告 | `UpCmdBuy { shopIndex: 4, sdTargetData: { type: 12, sd_id: 21\|22, quality: 4, level: 0, num: 1 }, adBuy: "1", specialTreasureId: 0, clientContext: { buyItemType: 2, gainShowType: 4 } }`，应答就是箱子的新状态 |
 | 每日免费转盘（`wheel`） | `DownCmdTurnTableShow` | 解锁 `Wheel`（关卡 36）；`buyTime >= 0 && buyTime <= 0` 今日次数用完；`freeTime > 0` 才是免费抽 | `startLottery` 的顺序：先 `UpCmdTurnTableLastRefreshTime {}`，`refreshMillis` 变了才重新 `UpCmdTurnTableShow { isRefresh: false }`，然后 `UpCmdTurnTableBuy {}` |
+| 每日体力购买（`energyBuy`） | `DownCmdIndex.playerPo.{nums_limit,energy,m2,vipLevel}` + `cfg_shop_effect` + `cfg_vip_data` + `cfg_item_drug` + `cfg_util_data` | `PopupBuyEnergy` 的钻石按钮：每日次数为 `cfg_shop_effect.time`（2）加 VIP 的 `BuyEnergyTimesAdd`（1 级 0、2–8 级 1、9 级以上 2）；已用次数是 `nums_limit` 第 4 项（下标 3）；体力达到 `PlayerEnergyLimit`（2000）或钻石不足时客户端不发请求 | `UpCmdBuy { shopIndex: 3, sdTargetData: { type: 8, sd_id: 0, quality: 3, level: 0, num: 1 }, adBuy: "0", specialTreasureId: 0, clientContext: { buyItemType: 1, gainShowType: 0 } }`（每次 50 钻石换 100 体力） |
+| 每日体力广告领取（`energyAd`） | 同上 | 看广告按钮：每日次数 `cfg_shop_effect.time`（4），已用次数是 `nums_limit` 第 40 项（下标 39）；同样受 `PlayerEnergyLimit` 限制；先看完激励视频（有免广告特权时跳过） | 同一 `UpCmdBuy`，`sdTargetData.sd_id` 为 1，`clientContext.buyItemType` 为 4（每次 50 体力） |
 | 星辉兑换每日免费（`starShop`） | `DownCmdSEquipShopInfo.shopItems[{id,buyCount}]` + `cfg_s-equip-shop_product` | 解锁 `SEquipShop`（关卡 2）；`getFreeSEquipProduct` 取服务器列表里第一个配置为免费的（全表只有 id 1：星辉 ×1，`buyLimit 1`）；`buyCount < buyLimit` 可领 | `UpCmdSEquipShopBuy { shopItemId }` |
 | 星际探索 领取（`idle`） | `DownCmdIdleBonusInfo` + `cfg_idle-bonus_value` | 解锁 `IdleBonus`（关卡 8）；`lastGainTime > 0` 且 `now - lastGainTime >= CoolDownTime(600 秒)` 且 `bonus` 非空可领 | `UpCmdGainIdleBonus {}`，随后客户端会重发 `UpCmdIdleBonusInfo {}` 取新状态（控制台照做） |
 | 星际探索 快速探索·免费（`idleQuick`） | 同上 | `quickFreeCnt < FreeCount(1) + 特权卡 IdleFreeTimes` 可领 | `UpCmdGainQuickIdleBonus { type: 0 }` |
@@ -83,7 +93,7 @@
 
 ### 广告条目
 
-`PlatformMgrBase.rewardedVideoAd(type, onReward)`：账号有免看广告特权（`PrivilegeCardMgr.skipAD`，来自 `DownCmdPrivilegeCardInfo.privilegeCards` 里 `activating` 的卡，经 `cfg_privilege-card_data` / `cfg_privilege-card_privilege` 查到类型 2 `NoAd`「免看广告得奖励」）时**不看广告直接回调**；否则要真看完一段激励视频，回调里才发上面那些请求。控制台放不了广告，所以广告类条目（商店免费资源、寻宝免费抽、星际探索广告快速探索）都带 `ad: true`，详情页在标题旁显示「广告」徽标；规则满足时判 `claimable`，领取时直接发真机看完广告后发的那条请求，**能不能领到以服务端的回答为准**（服务端拒绝就是 502「领取失败：…」，本地不应用任何状态）。「免看广告」特权不改变条目的可领取与否，只影响两处：`UpCmdBuyStoreFree` 的 `num`（有特权 `dailyLimit - buyCnt`，一次领完当天剩余；没有就 `num = 1`，一次广告一个），以及特权卡的 `IdleFreeTimes`（快速探索免费次数 +1）。
+`PlatformMgrBase.rewardedVideoAd(type, onReward)`：账号有免看广告特权（`PrivilegeCardMgr.skipAD`，来自 `DownCmdPrivilegeCardInfo.privilegeCards` 里 `activating` 的卡，经 `cfg_privilege-card_data` / `cfg_privilege-card_privilege` 查到类型 2 `NoAd`「免看广告得奖励」）时**不看广告直接回调**；否则要真看完一段激励视频，回调里才发上面那些请求。控制台放不了广告，所以广告类条目（商店免费资源、寻宝免费抽、每日体力广告领取、星际探索广告快速探索）都带 `ad: true`，详情页在标题旁显示「广告」徽标；规则满足时判 `claimable`，领取时直接发真机看完广告后发的那条请求，**能不能领到以服务端的回答为准**（服务端拒绝就是 502「领取失败：…」，本地不应用任何状态）。「免看广告」特权不改变条目的可领取与否，只影响两处：`UpCmdBuyStoreFree` 的 `num`（有特权 `dailyLimit - buyCnt`，一次领完当天剩余；没有就 `num = 1`，一次广告一个），以及特权卡的 `IdleFreeTimes`（快速探索免费次数 +1）。
 
 ### 主界面请求（`UpCmdMultiRequest`）
 
@@ -95,6 +105,18 @@
 - 成功的子应答按各自下行命令名存进快照的 `panels_json`（如 `DownCmdIdleBonusInfo`、`DownCmdStorePeriodInfo`、`DownCmdFundInfo`），每日免费判定读取的就是这些数据；快照里同时保留其他主页面板的应答。某个面板没有应答或服务器回失败时该面板数据留空，相关条目判 `unknown`，不领。
 
 扫码登录成功和上线时在登录管线之后发一次；「刷新数据」发 `UpCmdIndex` 后再发一遍同样的批次（真机 `refreshDaily` 的做法），上下文取新索引里的关卡进度、`smax` 和当前公会 id。`DownCmdGuildInfo` 会同步 `guildId`，没在公会时跳过 `UpCmdGuildDetail`。领每日条目后不重拉面板，而是像客户端一样把应答应用到本地状态（`applyDailyClaim`：`refreshStoreFrees`、`refreshBuyCnt`、`refreshNodesState`、`setOneTreasureHuntData`、`onLotterySuccess`、`updateProductData`、`handleResponse` 等）存回快照，只重发 `UpCmdIndex`。领取中途失败（可能有请求已经发出去）时会先把面板重拉一遍再报 502。
+
+## 签到奖励（`signs.ts`）
+
+签到面板来自主界面批次：`DownCmdNewbieBonusInfo`（新手签到）、`DownCmdDailyBonusInfo`（每日累计签到与累计天数宝箱），配置来自 `cfg_newbie-bonus_data`、`cfg_daily-bonus_data`、`cfg_daily-bonus_total`。控制台按 `SignMgr` / `SignData` 的规则判定：
+
+| 项 | 数据 | 规则 | 请求 |
+|---|---|---|---|
+| 新手签到 | `DownCmdNewbieBonusInfo.{days,gainDays}` + `cfg_newbie-bonus_data` | 解锁 `SevenSign`（关卡进度）；`day <= days` 且不在 `gainDays` 即为可领；一次领取全部可领天数 | `UpCmdGainNewbieBonus { days: [可领天数…] }` |
+| 每日累计签到 | `DownCmdDailyBonusInfo.{days,gainDays}` + `cfg_daily-bonus_data` | 解锁 `ContinueSign`（关卡进度）；`day <= days` 且不在 `gainDays` 为可领；一次领取全部可领天数 | `UpCmdGainDailyBonus { days: [可领天数…] }` |
+| 累计天数宝箱 | `DownCmdDailyBonusInfo.{totalDays,curTotalDays,totalPeriodSize,gainTotalDays}` + `cfg_daily-bonus_total` | 每个宝箱的本地天数 `n = dayId + curTotalDays - totalPeriodSize`；`n <= totalDays` 且不在 `gainTotalDays` 为可领；否则显示 `累计 totalDays/n 天` | `UpCmdGainTotalDailyBonus { day: n }` |
+
+每日首次登录上线（扫码登录或点「上线」完成登录管线与主界面批次后）会自动领取当前所有可领的签到天数与宝箱；领取后按客户端处理器更新 `DownCmdNewbieBonusInfo` / `DownCmdDailyBonusInfo`。刷新与手动领取遵循同一判定，不在可领状态时不发请求。
 
 ## 「功能尚未解锁」是怎么算的
 
@@ -119,18 +141,18 @@ node scripts/config/extract.mjs            # 从 hot-update/current.json 指的�
 node scripts/config/extract.mjs --bundle 主包.js --resources 某个/assets/resources
 ```
 
-产出 `packages/features/src/generated/game-tables.ts`（随 `@ltzj/features` 编译，不需要运行时读文件）：`systemUnlock`（144 行）、`actionAwards`（16 行）、`rewards.task` / `achievement` / `activity`、`stages`（普通与英雄模式每个大关的小关数）、`util.MarsFunctionAvaliable`，活跃度与战令用的 `dailyTasks`、`passes.{monthly,daily,fuel,catchUp,multiTower}`，每日免费用的 `store.{free,period,goods}`、`funds`、`treasureAd`、`starShop`、`idle`、`privilege.{cards,privileges}`、`decade.{danmaku,minInviteNum}`，主界面活动请求判断时间窗用的 `moonBonusActivity`、`festivalSignBonusData`、`fundMonthlyValue`、`multiTowerFundActivity`，战队模块用的 `guild.{constants,contributes,dailyRewards,stageRewards,bosses,levels,sweepCard}`（扫荡卡取自 `cfg_client_init_data` 第 64 行的 `stageWipOutStr`），以及逐星长阶用的 `soloTower.{ticketLimit,sweepUnlockLevel,ticket}`（逐星信标物品取自 `cfg_solo-tower_constant`）。热更新只会带上它改过的文件，所以目录按顺序找，APK 的 `apk-extract/assets/assets/resources` 永远是最后一个。`scripts/hotupdate/apply.mjs` 应用热更后会自动重跑它。解码库是 `scripts/config/decode.mjs`（类的槽位布局直接从主包的 `Config.ts` 里解析，不用手抄）。
+产出 `packages/features/src/generated/game-tables.ts`（随 `@ltzj/features` 编译，不需要运行时读文件）：`systemUnlock`（144 行）、`actionAwards`（16 行）、`rewards.task` / `achievement` / `activity`、`stages`（普通与英雄模式每个大关的小关数）、`util.MarsFunctionAvaliable`，活跃度与战令用的 `dailyTasks`、`passes.{monthly,daily,fuel,catchUp,multiTower}`，每日免费用的 `store.{free,period,goods}`、`funds`、`treasureAd`、`starShop`、`idle`、`privilege.{cards,privileges}`、`decade.{danmaku,minInviteNum}`，主界面活动请求判断时间窗用的 `moonBonusActivity`、`festivalSignBonusData`、`fundMonthlyValue`、`multiTowerFundActivity`，战队模块用的 `guild.{constants,contributes,dailyRewards,stageRewards,bosses,levels,sweepCard}`（扫荡卡取自 `cfg_client_init_data` 第 64 行的 `stageWipOutStr`），以及逐星长阶用的 `soloTower.{ticketLimit,sweepUnlockLevel,ticket,sweepRewards}`（逐星信标物品/上限取自 `cfg_solo-tower_constant`，各阶补给奖励取自 `stage_solo_tower_0_stage-info_solo-tower`）。热更新只会带上它改过的文件，所以目录按顺序找，APK 的 `apk-extract/assets/assets/resources` 永远是最后一个。`scripts/hotupdate/apply.mjs` 应用热更后会自动重跑它。解码库是 `scripts/config/decode.mjs`（类的槽位布局直接从主包的 `Config.ts` 里解析，不用手抄）。
 
 读主包里某个模块、某个枚举时用 `scripts/decrypt/bundle_module.mjs <主包> --list [正则]` / `--out DIR 模块名…`（用 babel 把 SystemJS 模块还原成可读的 JS）和 `scripts/decrypt/bundle_enum.py <主包> 枚举名…`。
 
 ## 控制台里的实现
 
-- `@ltzj/features`：`unlock.ts`（`parseStageState` → `stageCounts` → `systemLock`）、`rewards.ts`（`judgeReward` / `judgeActionAward` / `judgeMail`）、`passes.ts`（`activityRewards` / `passRewards` / `claimPass` / `applyPassClaim`：活跃度与战令、基金奖励的判定和领取）、`main-page.ts`（`MAIN_PAGE_REQUESTS` / `MainPage`：按真机顺序和条件把 82 个主界面请求打包成一条 `UpCmdMultiRequest`）、`daily.ts`（`dailyEntries` / `claimDaily` / `applyDailyClaim`：每日免费的判定、领取请求序列、把应答应用到本地；`ad: true` 的条目是要看广告的），每个条目给出一个判定：
+- `@ltzj/features`：`unlock.ts`（`parseStageState` → `stageCounts` → `systemLock`）、`rewards.ts`（`judgeReward` / `judgeActionAward` / `judgeMail`）、`passes.ts`（`activityRewards` / `passRewards` / `claimPass` / `applyPassClaim`：活跃度与战令、基金奖励的判定和领取）、`solo-tower.ts`（`soloTowerView`：逐星长阶进度、每日逐星信标与逐星补给判定）、`main-page.ts`（`MAIN_PAGE_REQUESTS` / `MainPage`：按真机顺序和条件把 82 个主界面请求打包成一条 `UpCmdMultiRequest`）、`daily.ts`（`dailyEntries` / `claimDaily` / `applyDailyClaim`：每日免费的判定、领取请求序列、把应答应用到本地；`ad: true` 的条目是要看广告的），每个条目给出一个判定：
   `claimable` 可领取；`locked` 功能未解锁；`notStarted` / `ended` 活动未开始 / 已结束；`cooldown` 冷却中（带 `availableAt`）；`incomplete` 进度未完成；`limit` 已达持有上限（客户端自己就不发请求，如逐星信标超过 100 个）；`claimed` 已领取；`unsupported` 只有真机在它的平台上才能领（或不在这个入口领）；`unknown` 控制台没有足够的数据判断。
 - 心跳应答如果是 `head.success: false, head.state: 16, msg: "会话已失效，请重新登录"`，`Heartbeat` 会停止并触发 `sessionExpired`，控制台随即把该账号下线并广播 SSE `kind: "account"`、`reason: "session-expired"`。
 - `apps/web/server/game/snapshot.ts` 的 `accountRewards` 给每个条目附上配置表里的名字、描述、进度上限和判定，再加上 `daily`（每条带 `groupName` 所在位置）；时间用在线时的服务器时钟（`protocol.clock`），详情里同时给出 `serverNow` 供页面倒计时用。
 - `manager.claim` 只对 `claimable` 的条目发请求，其余直接回 409 并带上原因，一个字节都不发。**`unknown` 永远不发。** 每日条目（`{ kind: 'daily', key }`）走 `claimDaily` 的请求序列，其余同上。
-- 详情页的奖励卡片先展示活跃度（任务进度 + 五档阶段奖励）和战令与基金（每个战令/基金可展开看等级档位与任务奖励）；通用奖励再分「可领取」「不可领取」两个 tab（标签带数量，默认停在有条目的那个），每个 tab 里按日常任务 / 任务 / 成就 / 活动 / 行动奖励 / 系统邮件 / 每日免费分栏（`lg` 两栏）；「不可领取」里每个条目带判定徽标和原因，只有「可领取」里的才有「领取」按钮；要看完广告的每日条目带「广告」徽标；倒计时（寻宝免费抽、星际探索冷却）按服务器时钟每秒走。
+- 详情页的奖励卡片先展示活跃度（任务进度 + 五档阶段奖励）、战令与基金（每个战令/基金可展开看等级档位与任务奖励）、签到和逐星长阶（每日逐星信标、持有信标数与逐星补给兑换按钮）；通用奖励再分「可领取」「不可领取」两个 tab（标签带数量，默认停在有条目的那个），每个 tab 里按日常任务 / 任务 / 成就 / 活动 / 行动奖励 / 系统邮件 / 每日免费分栏（`lg` 两栏）；「不可领取」里每个条目带判定徽标和原因，只有「可领取」里的才有「领取」按钮；要看完广告的每日条目带「广告」徽标；倒计时（寻宝免费抽、星际探索冷却）按服务器时钟每秒走。
 
 实测（2026-12-27，对库里两份快照跑判定，与日志里服务器的回答一致）：关卡 128 的账号，奖励中心全是 `incomplete`（VIP 专属每日任务 0/1、首杀 15-7 BOSS 0/1、无尽模式IV 805/1000）；关卡 5 的账号，月卡礼包 / 时光赠礼 / 逐星信标 / 联邦采购站 / 活力礼包都是 `locked`。
 

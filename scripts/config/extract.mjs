@@ -28,7 +28,12 @@
  *                 `fundMonthlyValue`（基金阶段）、`multiTowerFundActivity`
  *   guild         战队 boss / 贡献表（`cfg_guild_constant`、`cfg_guild_contribute`、
  *                 `cfg_guild_boss*`、`cfg_guild_level`）以及来自 `cfg_client_init_data` 的扫荡券
- *   soloTower     `cfg_solo-tower_constant`：每日门票物品及其持有上限
+ *   soloTower     `cfg_solo-tower_constant`：每日门票物品及其持有上限；
+ *                 `stage_solo_tower_0_stage-info_solo-tower`：各阶逐星补给的奖励
+ *   energy        每日体力购买与广告领取：`cfg_shop_effect` 的体力行、`cfg_item_drug`
+ *                 的体力数值、`cfg_vip_data` 的每日购买次数加成以及 `cfg_util_data` 的体力上限
+ *   signs         签到奖励：`cfg_newbie-bonus_data`（新手 7 日签到）、`cfg_daily-bonus_data`
+ *                 （每日累计签到）与 `cfg_daily-bonus_total`（累计天数宝箱）
  *
  * 这里不访问任何服务器。热更新后再次运行（见 `scripts/hotupdate/apply.mjs`）。
  */
@@ -205,6 +210,63 @@ function storeGoods(table, referencing) {
   );
 }
 
+/** `cfg_client_init_data` 中某个 `type` 行的 `value`。 */
+const initValue = (table, type) => String(rows(table).find((row) => row.type === type)?.value ?? '');
+
+/** 客户端初始数据里 `"sortId,itemId,star,level"` 形式的道具。 */
+function shopItemFromInit(text) {
+  const parts = String(text ?? '')
+    .split(',')
+    .map((part) => Number.parseInt(part.trim(), 10));
+  return parts.length >= 4 && parts.every(Number.isFinite)
+    ? { sortId: parts[0], itemId: parts[1], star: parts[2], level: parts[3] }
+    : undefined;
+}
+
+/** 与 `ShopMgrImpl.getEffectDetail` 一样，按 sortId / itemId / star / level 找 `cfg_shop_effect` 行。 */
+function shopEffectFor(table, item) {
+  if (item === undefined) return null;
+  const row = rows(table).find((entry) => {
+    const target = entry.shopItem;
+    return (
+      target !== undefined &&
+      target.sortId === item.sortId &&
+      target.itemId === item.itemId &&
+      target.star === item.star &&
+      (target.level ?? 0) === item.level
+    );
+  });
+  if (row === undefined) return null;
+  return {
+    prize: row.prize ?? 0,
+    prizeType: row.type ?? 0,
+    time: row.time ?? 0,
+    num: row.num ?? 0,
+    shopItem: {
+      sortId: row.shopItem.sortId,
+      itemId: row.shopItem.itemId,
+      star: row.shopItem.star,
+      level: row.shopItem.level ?? 0,
+    },
+  };
+}
+
+/** `VipMgr.getValueInVipDataWithLevelAndType`：每个等级直接读该行 `BuyEnergyTimesAdd`。 */
+function vipBuyTimes(table) {
+  return Object.fromEntries(
+    rows(table).map((row) => [row.level, rows(row.vipRightData).find((right) => right.type === 5)?.value ?? 0]),
+  );
+}
+
+/** 签到奖励配置表：`dayId` 与奖励；`daily-bonus_total` 只保留带奖励的宝箱行。 */
+function signRewards(table, nonEmpty = false) {
+  const rowsOut = rows(table)
+    .map((row) => ({ day: row.dayId, rewards: itemRefs(row.bonus) }))
+    .filter((row) => Number.isFinite(row.day))
+    .sort((left, right) => left.day - right.day);
+  return nonEmpty ? rowsOut.filter((row) => row.rewards.length > 0) : rowsOut;
+}
+
 /** `StoreMgr.getStoreFundPayDatas`：每个 `FundType` 的阶段；玩家能领取什么由服务器决定。 */
 function fundPhases(tables) {
   return Object.fromEntries(
@@ -300,6 +362,14 @@ const main = () => {
     'guildLevelConfig',
     'rawClientInitData',
     'soloTowerConstant',
+    'soloTowerData',
+    'shopEffectData',
+    'itemDrugData',
+    'vipData',
+    'utilData',
+    'newbieBonusData',
+    'dailyBonusData',
+    'dailyBonusTotal',
   ];
   const wanted = new Set(tableNames);
   const tables = Object.fromEntries(tableNames.map((name) => [name, undefined]));
@@ -363,6 +433,30 @@ const main = () => {
       activity: rewardRows(activity),
     },
     util: { MarsFunctionAvaliable: marsUtil?.value ?? 0 },
+    signs: {
+      newbie: signRewards(tables.newbieBonusData),
+      daily: signRewards(tables.dailyBonusData),
+      dailyTotal: signRewards(tables.dailyBonusTotal, true),
+    },
+    energy: (() => {
+      const buyItem = shopItemFromInit(initValue(tables.rawClientInitData, 1));
+      const adItem = shopItemFromInit(initValue(tables.rawClientInitData, 69));
+      const drugParam = (item) =>
+        item === undefined ? 0 : (rows(tables.itemDrugData).find((row) => row.id === item.itemId)?.param ?? 0);
+      const utilValue = (id) => {
+        const remote = rows(remoteUtil).find((row) => row.id === id)?.value;
+        if (remote !== undefined) return Number(remote) || 0;
+        return Number(rows(tables.utilData).find((row) => row.id === id)?.value) || 0;
+      };
+      return {
+        buy: shopEffectFor(tables.shopEffectData, buyItem),
+        ad: shopEffectFor(tables.shopEffectData, adItem),
+        buyAmount: drugParam(buyItem),
+        adAmount: drugParam(adItem),
+        vipBuyTimes: vipBuyTimes(tables.vipData),
+        playerEnergyLimit: utilValue(47),
+      };
+    })(),
     store: {
       free: Object.fromEntries(
         rows(tables.storeFree).map((row) => [
@@ -534,6 +628,7 @@ const main = () => {
                 star: ticketRow.star ?? 0,
                 level: ticketRow.level ?? 0,
               },
+        sweepRewards: rows(tables.soloTowerData).map((row) => itemRefs(row.sweepReward)),
       };
     })(),
     dailyTasks: {
@@ -683,7 +778,10 @@ const main = () => {
       `dailyTasks ${data.dailyTasks.tasks.length}/${data.dailyTasks.stages.length} fuel ${data.passes.fuel.activities.length} ` +
       `catchUp ${data.passes.catchUp.funds.length}/${data.passes.catchUp.nodes.length}/${Object.keys(data.passes.catchUp.tasks).length} ` +
       `guild contributes ${Object.keys(data.guild.contributes).length} daily ${data.guild.dailyRewards.length} stage ${data.guild.stageRewards.length} sweepCard ${data.guild.sweepCard ? 'yes' : 'no'} ` +
-      `soloTower ticketLimit ${data.soloTower.ticketLimit} ticket ${data.soloTower.ticket ? 'yes' : 'no'}`,
+      `soloTower ticketLimit ${data.soloTower.ticketLimit} ticket ${data.soloTower.ticket ? 'yes' : 'no'} sweepRewards ${data.soloTower.sweepRewards.length} ` +
+      `energy buy ${data.energy.buy ? `×${data.energy.buy.time}` : 'no'} ad ${data.energy.ad ? `×${data.energy.ad.time}` : 'no'} ` +
+      `limit ${data.energy.playerEnergyLimit} ` +
+      `signs newbie ${data.signs.newbie.length} daily ${data.signs.daily.length} chests ${data.signs.dailyTotal.length}`,
   );
 };
 

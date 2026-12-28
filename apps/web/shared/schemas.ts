@@ -4,6 +4,8 @@
 import type { Expiry, Reward } from '@ltzj/cdkey';
 import type {
   AccountGuild,
+  AccountSigns,
+  AccountSoloTower,
   ActivityRewardData,
   BattlePassView,
   ClaimJudgement,
@@ -297,6 +299,14 @@ export const claimInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('activityStage'), index: z.number().int().min(0).max(64) }),
   /** `AccountRewards.passes` 的一项通行证奖励/快捷领取，按其 `key` 定位。 */
   z.object({ kind: z.literal('pass'), key: z.string().min(1).max(128) }),
+  /** 新手签到：一次领取当前可领的全部天数（`UpCmdGainNewbieBonus`）。 */
+  z.object({ kind: z.literal('newbieSign') }),
+  /** 每日累计签到：一次领取当前可领的全部天数（`UpCmdGainDailyBonus`）。 */
+  z.object({ kind: z.literal('dailySign') }),
+  /** 累计天数宝箱：按本地累计天数领取某一个宝箱（`UpCmdGainTotalDailyBonus`）。 */
+  z.object({ kind: z.literal('totalDailySign'), day: z.number().int().min(0).max(1_000_000) }),
+  /** 逐星补给：消耗 `num` 个逐星信标兑换一次/多次补给（`UpCmdSoloTowerSweep { num }`）。 */
+  z.object({ kind: z.literal('soloSupply'), num: z.number().int().min(1).max(5) }),
 ]);
 export type ClaimInput = z.infer<typeof claimInput>;
 
@@ -341,6 +351,14 @@ export type {
   PassLevelView,
 };
 export type {
+  AccountSigns,
+  SignChestView,
+  SignDayView,
+  SignGroupView,
+  SignTotalView,
+} from '@ltzj/features';
+export type { AccountSoloTower, AccountSoloTowerSupply } from '@ltzj/features';
+export type {
   AccountGuild,
   AccountGuildBoss,
   AccountGuildBossDailyReward,
@@ -371,6 +389,8 @@ export interface DailyItem {
   availableAt?: number;
   /** 客户端只有在看完激励视频广告后才会发送此领取：页面会显示「广告」标记。 */
   ad?: boolean;
+  /** 需要花费货币的购买条目：页面按「购买」而不是「领取」展示。 */
+  cost?: { currency: 'coin' | 'diamond'; amount: number };
   judgment: ClaimJudgement;
 }
 
@@ -428,6 +448,10 @@ export interface AccountRewards {
   activity: ActivityRewardData;
   /** 战令 / 基金通行证、其等级与任务奖励。 */
   passes: BattlePassView[];
+  /** 签到奖励：新手签到、每日累计签到与累计天数宝箱。 */
+  signs: AccountSigns;
+  /** 逐星长阶：每日逐星信标与消耗信标兑换逐星补给。 */
+  soloTower: AccountSoloTower;
 }
 
 /** `GET /api/game/accounts/:id`, `POST .../refresh`, `POST .../claim`. */

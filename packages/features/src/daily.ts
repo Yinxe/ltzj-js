@@ -1,12 +1,12 @@
 // 每日免费项目——商城的「免费」商品及其礼包页签的免费礼包、商店基金的一键领取、
-// 寻宝免费抽、转盘的免费次数、星辉兑换的免费商品、星际探索的闲置奖励，
-// 以及十年集结每日首发弹幕和召集宝箱——判断方式与客户端自己的面板
-// 在发请求前一致，领取时使用该面板发送的请求。
+// 寻宝免费抽、转盘的免费次数、星辉兑换的免费商品、每日体力购买与广告领取、
+// 星际探索的闲置奖励，以及十年集结每日首发弹幕和召集宝箱——判断方式与
+// 客户端自己的面板在发请求前一致，领取时使用该面板发送的请求。
 //
 // 规则来自 `StoreMallFreeItem`、`StoreGiftBagItem`、`ComponentStoreFund`、
-// `ComponentTreasureBox`、`ComponentTreasureWheel`、`ComponentSEquipShop`、`PopupIdleBonus`、
-// `PopupQuickIdleBonus` 和 `DecadeUniteMgr`：服务器已经下发的数据（`DownCmdIndex` 和
-// 主页响应，见 `main-page.ts`）以及配置表。
+// `ComponentTreasureBox`、`ComponentTreasureWheel`、`ComponentSEquipShop`、`PopupBuyEnergy`、
+// `PopupIdleBonus`、`PopupQuickIdleBonus` 和 `DecadeUniteMgr`：服务器已经下发的数据
+// （`DownCmdIndex` 和主页响应，见 `main-page.ts`）以及配置表。
 //
 // 其中三项只有在看完激励视频广告后才是「免费」：`PlatformMgrBase.rewardedVideoAd`
 // 会在广告结束时回调发送方——对于持有特权卡「免看广告得奖励」的玩家，
@@ -24,13 +24,14 @@ import type { ClaimJudgement } from './rewards.ts';
 import { SYSTEM_UNLOCK, type StageCounts, systemLock } from './unlock.ts';
 
 /** 项目在游戏中的位置；即控制台 每日免费 列表的列。 */
-export type DailyGroup = 'store' | 'fund' | 'treasure' | 'wheel' | 'starShop' | 'idle' | 'decade';
+export type DailyGroup = 'store' | 'fund' | 'treasure' | 'wheel' | 'energy' | 'starShop' | 'idle' | 'decade';
 
 export const DAILY_GROUP_NAME: Record<DailyGroup, string> = {
   store: '商城',
   fund: '商店基金',
   treasure: '寻宝',
   wheel: '转盘',
+  energy: '体力',
   starShop: '星辉兑换',
   idle: '星际探索',
   decade: '十年集结',
@@ -50,6 +51,8 @@ export interface DailyEntry {
   availableAt?: number;
   /** 客户端的按钮是广告按钮（`rewardedVideoAd`）；页面会显示「广告」标记。 */
   ad?: boolean;
+  /** 需要花费货币的购买条目（商店里显示为「购买」而不是「领取」）。 */
+  cost?: { currency: 'coin' | 'diamond'; amount: number };
   judgment: ClaimJudgement;
 }
 
@@ -90,6 +93,12 @@ export const IDLE_QUICK_TYPE = { Free: 0, Ad: 1 } as const;
  * 单次寻宝抽奖的 `UpCmdBuy`。
  */
 const TREASURE_BUY = { shopIndex: 4, buyItemType: 2, gainShowType: 4 } as const;
+/**
+ * `PopupBuyEnergy` 的 `CommonUtils.buyShopEffect(ShopIndexType.Rmb, effect, BuyItemType.Energy / ADEnergy)`：
+ * 两者都走 `UpCmdBuy`，`shopIndex 3`，`adBuy "0"`，`gainShowType Tip(0)`；`buyItemType`
+ * 1 是钻石购买体力，4 是看完广告后的领取。
+ */
+const ENERGY_BUY = { shopIndex: 3, adBuy: '0', gainShowType: 0, buyItemType: 1, adItemType: 4 } as const;
 
 const PERIOD_NAME: Record<number, string> = { 0: '每日', 1: '每周', 2: '每月' };
 const TREASURE_BOX_NAME: Record<number, string> = { 70: '寻宝 B 箱', 71: '寻宝 A 箱' };
@@ -507,6 +516,107 @@ function decadeEntries(tables: GameTables, data: DailyData): DailyEntry[] {
   return entries;
 }
 
+/** `PlayerData.checkCleanStr`：`playerPo.nums_limit` 按逗号拆开；缺失的项按 0 计。 */
+function numsLimitOf(index: unknown): number[] {
+  if (!isRecord(index) || !isRecord(index.playerPo)) return [];
+  const raw = typeof index.playerPo.nums_limit === 'string' ? index.playerPo.nums_limit : '';
+  if (raw === '') return [];
+  const out: number[] = [];
+  for (const piece of raw.split(',')) {
+    const trimmed = piece.trim();
+    if (trimmed === '') continue;
+    const parsed = Number.parseInt(trimmed, 10);
+    out.push(Number.isFinite(parsed) ? parsed : 0);
+  }
+  return out;
+}
+
+/**
+ * `PopupBuyEnergy`：每日钻石购买体力（`BuyItemType.Energy`，1）和看广告领取体力
+ * （`BuyItemType.ADEnergy`，4）。每日次数是 `cfg_shop_effect` 的 `time` 加 VIP 的
+ * `BuyEnergyTimesAdd`（仅购买）；已用次数来自 `playerPo.nums_limit` 的第 4 和第 40 项。
+ * 体力达到 `PlayerEnergyLimit` 时客户端直接拦下，不发请求。
+ */
+function energyEntries(tables: GameTables, data: DailyData): DailyEntry[] {
+  const buy = tables.energy.buy;
+  const ad = tables.energy.ad;
+  const baseBuy = { key: 'energyBuy', group: 'energy' as const, name: '体力购买（钻石）' };
+  const baseAd = { key: 'energyAd', group: 'energy' as const, name: '体力领取（广告）', ad: true };
+  const root = isRecord(data.index) ? data.index : undefined;
+  const po = root !== undefined && isRecord(root.playerPo) ? root.playerPo : undefined;
+  if (po === undefined) {
+    const judgment = unknown('服务器没有下发玩家数据（playerPo）');
+    return [
+      { ...baseBuy, detail: '', judgment },
+      { ...baseAd, detail: '', judgment },
+    ];
+  }
+  const nums = numsLimitOf(data.index);
+  const usedBuy = nums[3] ?? 0;
+  const usedAd = nums[39] ?? 0;
+  const vipLevel = num(po.vipLevel, 0);
+  const vipAdd = tables.energy.vipBuyTimes[String(vipLevel)] ?? 0;
+  const buyMax = (buy?.time ?? 0) + vipAdd;
+  const adMax = ad?.time ?? 0;
+  const energy = num(po.energy, 0);
+  const diamond = num(po.m2, 0);
+  const coin = num(po.m1, 0);
+  const limit = tables.energy.playerEnergyLimit;
+  const cap: ClaimJudgement | undefined =
+    limit > 0 && energy >= limit ? { verdict: 'limit', reason: `体力已达上限（${energy}/${limit}）` } : undefined;
+
+  const cost: DailyEntry['cost'] =
+    buy !== null && buy.prizeType === 1
+      ? { currency: 'diamond', amount: buy.prize }
+      : buy !== null && buy.prizeType === 0
+        ? { currency: 'coin', amount: buy.prize }
+        : undefined;
+  const buyEntry: DailyEntry = {
+    ...baseBuy,
+    detail:
+      buy === null
+        ? ''
+        : `钻石 ×${buy.prize} · 体力 +${tables.energy.buyAmount} · 每日 ${buyMax} 次${vipAdd > 0 ? `（含 VIP +${vipAdd}）` : ''}`,
+    progress: usedBuy,
+    max: buyMax,
+    ...(cost === undefined ? {} : { cost }),
+    judgment: CLAIMABLE,
+  };
+  if (buy === null) {
+    buyEntry.judgment = unknown('配置里没有体力购买的效果（cfg_shop_effect）');
+  } else if (usedBuy >= buyMax) {
+    buyEntry.judgment = { verdict: 'claimed', reason: '今日购买体力次数已用完' };
+  } else if (cap !== undefined) {
+    buyEntry.judgment = cap;
+  } else if (buy.prizeType === 1 && diamond < buy.prize) {
+    buyEntry.judgment = { verdict: 'insufficient', reason: `钻石不足（需要 ${buy.prize}，当前 ${diamond}）` };
+  } else if (buy.prizeType === 0 && coin < buy.prize) {
+    buyEntry.judgment = { verdict: 'insufficient', reason: `金币不足（需要 ${buy.prize}，当前 ${coin}）` };
+  } else if (buy.prizeType !== 0 && buy.prizeType !== 1) {
+    buyEntry.judgment = unknown(`未知的体力购买货币类型（${buy.prizeType}）`);
+  } else {
+    buyEntry.judgment = CLAIMABLE;
+  }
+
+  const adEntry: DailyEntry = {
+    ...baseAd,
+    detail: ad === null ? '' : `免费 · 体力 +${tables.energy.adAmount} · 每日 ${adMax} 次`,
+    progress: usedAd,
+    max: adMax,
+    judgment: CLAIMABLE,
+  };
+  if (ad === null) {
+    adEntry.judgment = unknown('配置里没有体力广告领取的效果（cfg_shop_effect）');
+  } else if (usedAd >= adMax) {
+    adEntry.judgment = { verdict: 'claimed', reason: '今日观看广告获取体力次数已用完' };
+  } else if (cap !== undefined) {
+    adEntry.judgment = cap;
+  } else {
+    adEntry.judgment = CLAIMABLE;
+  }
+  return [buyEntry, adEntry];
+}
+
 /**
  * 该账号的所有每日项目，按游戏面板的顺序排列：只有客户端也会发送请求时才是 `claimable`。
  * 控制台无法读取的任何内容都是 `unknown`，并且绝不会发送。
@@ -519,6 +629,7 @@ export function dailyEntries(tables: GameTables, data: DailyData): DailyEntry[] 
     fundEntry(tables, data),
     ...treasureEntries(tables, data),
     wheelEntry(tables, data),
+    ...energyEntries(tables, data),
     starShopEntry(tables, data),
     ...idleEntries(tables, data, privilege),
     ...decadeEntries(tables, data),
@@ -562,7 +673,8 @@ export async function claimDaily(
     return response;
   };
   const id = idOf(key);
-  switch (groupOf(key)) {
+  const group = groupOf(key);
+  switch (group) {
     // `sendBuyStoreFreeRequestData(id, skipAD ? freeCnt : 1)`：没有特权时每个
     // 广告领取一次（控制台直接发送这一次）；有特权时一次领取当天剩余全部
     case 'storeFree': {
@@ -608,6 +720,29 @@ export async function claimDaily(
       await step('UpCmdTurnTableBuy', {});
       break;
     }
+    // `PopupBuyEnergy` 的 `buyShopEffect(Rmb, effect, Energy / ADEnergy)` → `sendBuyRequest`
+    case 'energyBuy':
+    case 'energyAd': {
+      const effect = group === 'energyBuy' ? tables.energy.buy : tables.energy.ad;
+      if (effect === null) throw new Error(`no cfg_shop_effect row for "${key}"`);
+      await step('UpCmdBuy', {
+        shopIndex: ENERGY_BUY.shopIndex,
+        sdTargetData: {
+          type: effect.shopItem.sortId,
+          sd_id: effect.shopItem.itemId,
+          quality: effect.shopItem.star,
+          level: effect.shopItem.level,
+          num: effect.num,
+        },
+        adBuy: ENERGY_BUY.adBuy,
+        specialTreasureId: 0,
+        clientContext: {
+          buyItemType: group === 'energyBuy' ? ENERGY_BUY.buyItemType : ENERGY_BUY.adItemType,
+          gainShowType: ENERGY_BUY.gainShowType,
+        },
+      });
+      break;
+    }
     // `sendBuySEquipProductRequest(freeData.productId)`
     case 'starShop':
       await step('UpCmdSEquipShopBuy', { shopItemId: num(freeStarProduct(tables, data.panels)?.server.id) });
@@ -635,6 +770,10 @@ export async function claimDaily(
       throw new Error(`not a daily item: "${key}"`);
   }
   return results;
+}
+
+function rootOf(index: Record<string, unknown>): Record<string, unknown> | undefined {
+  return isRecord(index.playerPo) ? index.playerPo : undefined;
 }
 
 /**
@@ -702,6 +841,21 @@ export function applyDailyClaim(
         if (num(info.buyTime) > 0) info.buyTime = num(info.buyTime) - 1;
         info.alreadyBuyTime = num(info.alreadyBuyTime) + 1;
       }
+      break;
+    }
+    case 'energyBuy':
+    case 'energyAd': {
+      // `ShopMgrImpl.handleResponse`：对应类型的 `curAddEnergyNum` / `curAddADEnergyNum` 加一，
+      // 持久化在 `playerPo.nums_limit` 的第 4 / 第 40 项（从 0 开始的下标 3 / 39）。
+      const po = rootOf(index);
+      if (po === undefined) break;
+      const raw = String(po.nums_limit ?? '');
+      const parts = raw === '' ? [] : raw.split(',').map((part) => part.trim() || '0');
+      while (parts.length < 40) parts.push('0');
+      const position = group === 'energyBuy' ? 3 : 39;
+      const current = Number.parseInt(parts[position] ?? '', 10);
+      parts[position] = String((Number.isFinite(current) ? current : 0) + 1);
+      po.nums_limit = parts.join(',');
       break;
     }
     case 'starShop': {
