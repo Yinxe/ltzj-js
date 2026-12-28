@@ -3,8 +3,10 @@
 // only the requests the real client would send.
 
 import { useState } from 'react';
+import { Dices, Gem, PiggyBank, ShoppingCart, Store, type LucideIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { IconTile, type IconTone } from '@/components/ui/icon-tile';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { ClaimInput, DailyItem } from '@shared/schemas';
 import { cn } from 'cn';
@@ -15,6 +17,13 @@ import { fmt } from './format';
 type ShopTab = 'claimable' | 'blocked';
 
 const isClaimable = (item: Pick<DailyItem, 'judgment'>): boolean => item.judgment.verdict === 'claimable';
+
+const GROUP_VISUAL: Record<string, { icon: LucideIcon; tone: IconTone }> = {
+  store: { icon: Store, tone: 'amber' },
+  fund: { icon: PiggyBank, tone: 'emerald' },
+  treasure: { icon: Gem, tone: 'sky' },
+  wheel: { icon: Dices, tone: 'violet' },
+};
 
 /** How many shop daily entries can be claimed right now; used by the module nav badge. */
 export function claimableShopCount(items: readonly DailyItem[]): number {
@@ -53,11 +62,16 @@ function ShopGroups({
 
   return (
     <div className={cn('grid grid-cols-1 gap-4', groups.length > 1 && 'md:grid-cols-2')}>
-      {groups.map(({ group, title, count, entries }) => (
-        <section key={group} className="min-w-0 space-y-2 rounded-lg border bg-muted/15 p-3">
-          <h3 className="text-sm font-medium">
+      {groups.map(({ group, title, count, entries }) => {
+        const visual = GROUP_VISUAL[group] ?? { icon: Store, tone: 'primary' as const };
+        return (
+        <section key={group} className="min-w-0 space-y-2 rounded-xl border bg-muted/15 p-3">
+          <h3 className="flex items-center gap-2 text-sm font-medium">
+            <IconTile icon={visual.icon} tone={visual.tone} size="sm" />
             {title}
-            <span className="ml-1.5 text-xs font-normal text-muted-foreground">{count} 条</span>
+            <Badge variant="secondary" className="ml-auto tabular-nums">
+              {count} 条
+            </Badge>
           </h3>
           <ul className="space-y-1.5">
             {entries.map((item) => {
@@ -87,7 +101,8 @@ function ShopGroups({
             })}
           </ul>
         </section>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -116,7 +131,10 @@ export function ShopModule({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>商店</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <IconTile icon={ShoppingCart} tone="amber" />
+          商店
+        </CardTitle>
         <CardDescription>
           商城、商店基金、寻宝与转盘中的每日免费 / 广告购买条目。只领取真机客户端也会领取的，
           不可领取的写明原因；标「广告」的条目控制台直接发真机看完广告后的同一请求，结果以服务端为准。

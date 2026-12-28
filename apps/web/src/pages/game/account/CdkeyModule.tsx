@@ -4,11 +4,12 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, RefreshCw } from 'lucide-react';
+import { Check, CircleAlert, Clock, KeyRound, LoaderCircle, RefreshCw, Sparkles } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { IconTile } from '@/components/ui/icon-tile';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
@@ -48,13 +49,19 @@ function ValidCdkeyRow({
 }) {
   const expiringSoon = isExpiringSoon(entry, now);
   return (
-    <li className="flex items-start gap-2 rounded-md border px-3 py-2 odd:bg-muted/30">
+    <li className="flex items-start gap-2 rounded-lg border bg-background/55 px-3 py-2.5 transition-colors hover:border-violet-500/25 hover:bg-violet-500/[0.03]">
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <code className="font-mono text-sm font-semibold break-all">{entry.code}</code>
-          {entry.isNew && <Badge>新</Badge>}
+          {entry.isNew && (
+            <Badge>
+              <Sparkles />
+              新
+            </Badge>
+          )}
           {expiringSoon && (
-            <Badge variant="outline" className="border-amber-500/60 text-amber-600 dark:text-amber-400">
+            <Badge variant="warning">
+              <Clock />
               即将过期
             </Badge>
           )}
@@ -68,13 +75,13 @@ function ValidCdkeyRow({
         )}
       </div>
       <Button
-        variant="outline"
         size="sm"
-        className="shrink-0"
+        className="shrink-0 shadow-sm"
         disabled={!online || anyPending}
         title={!online ? '账号离线，先上线再兑换' : undefined}
         onClick={onRedeem}
       >
+        {pending ? <LoaderCircle className="animate-spin" /> : <KeyRound />}
         {pending ? '兑换中…' : '兑换'}
       </Button>
     </li>
@@ -83,11 +90,14 @@ function ValidCdkeyRow({
 
 function UsedCdkeyRow({ entry }: { entry: AccountCdkey }) {
   return (
-    <li className="flex items-start gap-2 rounded-md border px-3 py-2 odd:bg-muted/30">
+    <li className="flex items-start gap-2 rounded-lg border bg-background/55 px-3 py-2.5">
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <code className="font-mono text-sm font-semibold break-all">{entry.code}</code>
-          <Badge variant="secondary">已使用</Badge>
+          <Badge variant="success">
+            <Check />
+            已使用
+          </Badge>
         </div>
         <CdkeyRewardsLine entry={entry} />
         <p className="text-xs text-muted-foreground">期限 {describeExpiry(entry.expiry)}</p>
@@ -185,7 +195,10 @@ export function CdkeyModule({ accountId, online }: { accountId: number; online: 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>CDKEY</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <IconTile icon={KeyRound} tone="violet" />
+          CDKEY
+        </CardTitle>
         <CardDescription>
           服务端每 10 分钟拉取一次公开兑换码列表并维护所有码；这里显示当前有效且本账号未使用的兑换码。
           单个兑换与一键使用全部都会逐个发送游戏客户端的兑换请求，只有服务端确认成功才记为本账号已使用。
@@ -208,6 +221,7 @@ export function CdkeyModule({ accountId, online }: { accountId: number; online: 
           <>
             {query.isError && (
               <Alert variant="destructive">
+                <CircleAlert />
                 <AlertTitle>兑换码列表加载失败</AlertTitle>
                 <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
                   <span>{errorText(query.error)}</span>
@@ -219,6 +233,7 @@ export function CdkeyModule({ accountId, online }: { accountId: number; online: 
             )}
             {data?.error !== undefined && (
               <Alert variant="destructive">
+                <CircleAlert />
                 <AlertTitle>服务端最近一次拉取兑换码失败</AlertTitle>
                 <AlertDescription>
                   {data.error}
@@ -227,8 +242,9 @@ export function CdkeyModule({ accountId, online }: { accountId: number; online: 
               </Alert>
             )}
             {actionError !== undefined && (
-              <p className="text-xs text-destructive" role="alert">
-                {actionError}
+              <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+                <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+                <span className="break-words">{actionError}</span>
               </p>
             )}
             {data !== undefined && (

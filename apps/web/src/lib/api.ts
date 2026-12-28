@@ -26,7 +26,6 @@ import type {
   ServerEvent,
   User,
   UsersResult,
-  Zones,
 } from '@shared/schemas';
 
 /** What the server answers when a request is not OK: the `{ error, issues? }` of shared/schemas.ts. */
@@ -64,7 +63,6 @@ function postJson<T>(path: string, body: unknown): Promise<T> {
 
 export const api = {
   health: (): Promise<Health> => request<Health>('/api/health'),
-  zones: (): Promise<Zones> => request<Zones>('/api/zones'),
   echo: async (input: EchoInput): Promise<ServerEvent<EchoEventData>> => {
     const body = await request<{ ok: true; event: ServerEvent<EchoEventData> }>('/api/echo', {
       method: 'POST',

@@ -12,7 +12,7 @@ import {
 } from '@ltzj/features';
 import { loadNs, type Ns } from '@ltzj/ns';
 import {
-  describeFailure, HTTP_COMMAND_COUNT, isOk, loadCatalogSync, ProtocolClient, RELEASE_ZONE, Session, WS_COMMAND_COUNT,
+  describeFailure, findZone, HTTP_COMMAND_COUNT, isOk, loadCatalogSync, ProtocolClient, RELEASE_ZONE, Session, WS_COMMAND_COUNT,
   type Fetch, type GameResponse, type ResponseEvent,
 } from '@ltzj/protocol';
 import {
@@ -280,7 +280,7 @@ export class GameManager implements GameService {
   // ── accounts ────────────────────────────────────────────────────────────────
 
   accounts(actor: GameActor): GameAccount[] {
-    const rows = this.#store.gameAccounts().filter((row) => actor.role === 'admin' || row.userId === actor.id);
+    const rows = this.#store.gameAccounts().filter((row) => row.userId === actor.id);
     const nicknames = this.#store.playerNicknames();
     return rows.map((row) => this.#publicAccount(row, nicknames.get(row.id) ?? ''));
   }
@@ -297,7 +297,7 @@ export class GameManager implements GameService {
     const session = new Session(row.url === '' ? {} : { url: row.url });
     this.#logs.delete(row.id);
     const { protocol, features } = await this.#createFeatures(session);
-    const offTraffic = this.#attachTraffic(protocol, (entry) => this.#recordLog(row.id, entry));
+    const offTraffic = this.#attachTraffic(protocol, (entry) => this.#recordLog(row.id, entry, row.userId));
     let loginResult: XsdkLoginResult;
     let outcome: LoginOutcome;
     let friendList: GameResponse | undefined;
@@ -362,7 +362,7 @@ export class GameManager implements GameService {
     this.#watchHeartbeat(runtime);
     await this.#fetchMainPage(row.id, runtime);
     const updated = this.#store.gameAccount(row.id) ?? row;
-    this.#publishAccount('online', row.id, this.#publicAccount(updated));
+    this.#publishAccount('online', row.id, row.userId, this.#publicAccount(updated));
     return this.#publicAccount(updated);
   }
 
@@ -577,7 +577,7 @@ export class GameManager implements GameService {
     const wasOnline = this.#online.has(row.id);
     this.#stopRuntime(row.id);
     const account = this.#publicAccount(row);
-    if (wasOnline) this.#publishAccount('offline', row.id, account);
+    if (wasOnline) this.#publishAccount('offline', row.id, row.userId, account);
     return account;
   }
 
@@ -586,7 +586,7 @@ export class GameManager implements GameService {
     this.#stopRuntime(row.id);
     this.#logs.delete(row.id);
     this.#store.deleteGameAccount(row.id);
-    this.#publishAccount('removed', row.id);
+    this.#publishAccount('removed', row.id, row.userId);
   }
 
   // ── QR login ────────────────────────────────────────────────────────────────
@@ -634,12 +634,12 @@ export class GameManager implements GameService {
           bufferedLogs.push(log);
           if (bufferedLogs.length > MAX_GAME_LOGS) bufferedLogs.shift();
         } else {
-          this.#recordLog(logAccountId, log);
+          this.#recordLog(logAccountId, log, entry.ownerId);
         }
       });
       entry.flushLogs = (accountId) => {
         logAccountId = accountId;
-        for (const log of bufferedLogs.splice(0)) this.#recordLog(accountId, log);
+        for (const log of bufferedLogs.splice(0)) this.#recordLog(accountId, log, entry.ownerId);
       };
       // UpCmdXsdkConfig on the login connection: the UG SDK server and key, no account needed
       const config: GameResponse = await features.auth.xsdkConfig();
@@ -693,14 +693,14 @@ export class GameManager implements GameService {
   qr(loginId: string, actor: GameActor): QrState | undefined {
     const entry = this.#qr.get(loginId);
     if (entry === undefined) return undefined;
-    if (actor.role !== 'admin' && entry.ownerId !== actor.id) throw new GameError(403, '这不是你的扫码登录');
+    if (entry.ownerId !== actor.id) throw new GameError(403, '这不是你的扫码登录');
     return { ...entry.state };
   }
 
   cancelQr(loginId: string, actor: GameActor): boolean {
     const entry = this.#qr.get(loginId);
     if (entry === undefined) return false;
-    if (actor.role !== 'admin' && entry.ownerId !== actor.id) throw new GameError(403, '这不是你的扫码登录');
+    if (entry.ownerId !== actor.id) throw new GameError(403, '这不是你的扫码登录');
     const pending = entry.state.status === 'starting' || entry.state.status === 'qrcode' || entry.state.status === 'scanned';
     if (pending) {
       entry.cancelled = true;
@@ -805,9 +805,9 @@ export class GameManager implements GameService {
         this.#bus.publish<{ accountId: number; newAccountId: number }>('relogin-added', {
           accountId: target.id,
           newAccountId: row.id,
-        });
+        }, { ownerId: target.userId });
       }
-      this.#publishAccount('online', row.id, this.#publicAccount(row));
+      this.#publishAccount('online', row.id, row.userId, this.#publicAccount(row));
     } catch (err) {
       entry.offTraffic?.();
       entry.offTraffic = undefined;
@@ -878,6 +878,8 @@ export class GameManager implements GameService {
         httpCommands: HTTP_COMMAND_COUNT,
         wsCommands: WS_COMMAND_COUNT,
         zone: RELEASE_ZONE,
+        zoneUrl: findZone(catalog, RELEASE_ZONE)?.url ?? '',
+        zoneUrl2: findZone(catalog, RELEASE_ZONE)?.url2 ?? '',
         cdnUrl: catalog.constants.cdnUrl,
       };
     }
@@ -970,7 +972,7 @@ export class GameManager implements GameService {
     };
   }
 
-  #recordLog(accountId: number, input: GameLogInput): void {
+  #recordLog(accountId: number, input: GameLogInput, ownerId: number): void {
     const entry: GameLogEntry = { id: this.#logSeq++, accountId, ...input };
     const entries = this.#logs.get(accountId);
     if (entries === undefined) {
@@ -979,7 +981,7 @@ export class GameManager implements GameService {
       entries.push(entry);
       if (entries.length > MAX_GAME_LOGS) entries.splice(0, entries.length - MAX_GAME_LOGS);
     }
-    this.#bus.publish<GameLogEntry>('game-log', entry);
+    this.#bus.publish<GameLogEntry>('game-log', entry, { ownerId });
   }
 
   async #createFeatures(session: Session): Promise<{ protocol: ProtocolClient; features: Features }> {
@@ -1233,7 +1235,7 @@ export class GameManager implements GameService {
   #rowFor(accountId: number, actor: GameActor): GameAccountRow {
     const row = this.#store.gameAccount(accountId);
     if (row === undefined) throw new GameError(404, '游戏账号不存在');
-    if (actor.role !== 'admin' && row.userId !== actor.id) throw new GameError(403, '这不是你的游戏账号');
+    if (row.userId !== actor.id) throw new GameError(403, '这不是你的游戏账号');
     return row;
   }
 
@@ -1285,13 +1287,13 @@ export class GameManager implements GameService {
       if (this.#online.get(runtime.accountId) !== runtime) return;
       this.#stopRuntime(runtime.accountId);
       const row = this.#store.gameAccount(runtime.accountId);
-      if (row !== undefined) this.#publishAccount('offline', row.id, this.#publicAccount(row), 'timeout');
+      if (row !== undefined) this.#publishAccount('offline', row.id, row.userId, this.#publicAccount(row), 'timeout');
     });
     runtime.features.heartbeat.on('sessionExpired', () => {
       if (this.#online.get(runtime.accountId) !== runtime) return;
       this.#stopRuntime(runtime.accountId);
       const row = this.#store.gameAccount(runtime.accountId);
-      if (row !== undefined) this.#publishAccount('offline', row.id, this.#publicAccount(row), 'session-expired');
+      if (row !== undefined) this.#publishAccount('offline', row.id, row.userId, this.#publicAccount(row), 'session-expired');
     });
     runtime.features.heartbeat.on('response', (response) => {
       this.#captureMessages(runtime, response);
@@ -1313,7 +1315,7 @@ export class GameManager implements GameService {
     if (!changed) return;
     this.#store.saveSnapshotMessages(runtime.accountId, JSON.stringify([...runtime.messages.values()]), this.#now());
     const row = this.#store.gameAccount(runtime.accountId);
-    if (row !== undefined) this.#publishAccount('updated', row.id, this.#publicAccount(row));
+    if (row !== undefined) this.#publishAccount('updated', row.id, row.userId, this.#publicAccount(row));
   }
 
   /** Mark activity for an online account, so its idle timer is reset. */
@@ -1341,7 +1343,7 @@ export class GameManager implements GameService {
   #offline(accountId: number, reason: string): void {
     this.#stopRuntime(accountId);
     const row = this.#store.gameAccount(accountId);
-    if (row !== undefined) this.#publishAccount('offline', row.id, this.#publicAccount(row), reason);
+    if (row !== undefined) this.#publishAccount('offline', row.id, row.userId, this.#publicAccount(row), reason);
   }
 
   #stopRuntime(accountId: number): void {
@@ -1359,16 +1361,22 @@ export class GameManager implements GameService {
   }
 
   #publishQr(entry: QrEntry): void {
-    this.#bus.publish<QrState>('qr', { ...entry.state });
+    this.#bus.publish<QrState>('qr', { ...entry.state }, { ownerId: entry.ownerId });
   }
 
-  #publishAccount(action: AccountEventData['action'], accountId: number, account?: GameAccount, reason?: string): void {
+  #publishAccount(
+    action: AccountEventData['action'],
+    accountId: number,
+    ownerId: number,
+    account?: GameAccount,
+    reason?: string,
+  ): void {
     this.#bus.publish<AccountEventData>('account', {
       action,
       accountId,
       ...(account === undefined ? {} : { account }),
       ...(reason === undefined ? {} : { reason }),
-    });
+    }, { ownerId });
   }
 
   #pruneQr(): void {

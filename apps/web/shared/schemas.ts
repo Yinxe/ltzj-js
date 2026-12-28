@@ -5,7 +5,6 @@ import type { Expiry, Reward } from '@ltzj/cdkey';
 import type {
   ActivityRewardData, BattlePassView, ClaimJudgement, ClaimVerdict, DailyGroup, PassCellView, PassLevelView,
 } from '@ltzj/features';
-import type { Zone } from '@ltzj/protocol';
 import { z } from 'zod';
 
 /** `POST /api/echo` */
@@ -93,21 +92,15 @@ export interface Health {
   node: string;
 }
 
-/** `GET /api/zones`: `cfg_zone_data` of the packaged catalog; nothing goes over the network. */
-export interface Zones {
-  releaseZone: number;
-  clientVersion: string;
-  buildVersion: number;
-  zones: Zone[];
-}
-
-/** One event of `GET /api/events`: the SSE `event` is `kind`, the SSE `id` is `id`. */
+/** One event of `GET /api/events` or `GET /api/game/events`: the SSE `event` is `kind`, the SSE `id` is `id`. */
 export interface ServerEvent<T = unknown> {
   id: number;
   kind: string;
   /** Unix ms. */
   at: number;
   data: T;
+  /** Set on events that belong to one console user (qr / account / game-log / relogin-added); absent on global events. */
+  ownerId?: number;
 }
 
 /** `kind: "request"`: one API call that was answered. */
@@ -274,6 +267,10 @@ export interface GameVersion {
   wsCommands: number;
   /** Release zone id. */
   zone: number;
+  /** Release zone (正式服) server address from `cfg_zone_data`. */
+  zoneUrl: string;
+  /** Compatibility mode: the release zone's backup address; "" when none. */
+  zoneUrl2: string;
   cdnUrl: string;
 }
 

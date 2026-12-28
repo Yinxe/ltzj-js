@@ -641,7 +641,7 @@ function setup(options: {
     return { status: response.status, body };
   };
   const qrState = (id: string, user: User): QrState | undefined =>
-    game.qr(id, { id: user.id, role: user.role });
+    game.qr(id, { id: user.id });
 
   const qrLogin = async (cookie: string, token: string): Promise<number> => {
     const started = await call<QrResult>('POST', '/api/game/qr', cookie);
@@ -679,6 +679,8 @@ test('game version and notices need no login; notices are filtered and cached', 
     httpCommands: HTTP_COMMAND_COUNT,
     wsCommands: WS_COMMAND_COUNT,
     zone: 3,
+    zoneUrl: 'https://wxmini.jj5agame.com/p.f',
+    zoneUrl2: 'https://clover-wxmini.lightboat.games/p.f',
     cdnUrl: catalog.constants.cdnUrl,
   });
 
@@ -845,7 +847,7 @@ test('QR login binds the account, saves the session in SQLite and brings it onli
   assert.equal(h.store.gameAccount(2)?.deviceId, third.options.deviceId);
 });
 
-test('accounts belong to their owner; admins see and manage all of them', async () => {
+test('each game account is visible and controllable only by its owner, admins included', async () => {
   const h = setup();
   const admin = await h.register('admin@qq.com', '管理员'); // first user → admin
   const bob = await h.register('bob@qq.com', '小B'); // second → user
@@ -856,34 +858,55 @@ test('accounts belong to their owner; admins see and manage all of them', async 
   assert.equal(await h.qrLogin(bob.cookie, 'b'), 2);
 
   const adminList = await h.call<GameAccountsResult>('GET', '/api/game/accounts', admin.cookie);
-  assert.deepEqual(adminList.body.accounts.map((account) => [account.id, account.ownerEmail]), [
-    [1, 'admin@qq.com'],
-    [2, 'bob@qq.com'],
-  ]);
-  const [adminAccount, bobAccount] = adminList.body.accounts;
-  assert.match(adminAccount?.deviceId ?? '', /^[0-9a-f]{32}$/);
-  assert.match(bobAccount?.deviceId ?? '', /^[0-9a-f]{32}$/);
-  assert.notEqual(adminAccount?.deviceId, bobAccount?.deviceId, 'each game account has its own device id');
+  assert.deepEqual(adminList.body.accounts.map((account) => [account.id, account.ownerEmail]), [[1, 'admin@qq.com']]);
   const bobList = await h.call<GameAccountsResult>('GET', '/api/game/accounts', bob.cookie);
   assert.deepEqual(bobList.body.accounts.map((account) => account.id), [2]);
-  assert.deepEqual(adminList.body.accounts.map((account) => account.nickname), ['玩家a', '玩家b'], 'the list shows the in-game nicknames');
+  assert.deepEqual(adminList.body.accounts.map((account) => account.nickname), ['玩家a'], 'only their own account, with its nickname');
+  assert.deepEqual(bobList.body.accounts.map((account) => account.nickname), ['玩家b']);
+  const adminDevice = adminList.body.accounts[0]?.deviceId ?? '';
+  const bobDevice = bobList.body.accounts[0]?.deviceId ?? '';
+  assert.match(adminDevice, /^[0-9a-f]{32}$/);
+  assert.match(bobDevice, /^[0-9a-f]{32}$/);
+  assert.notEqual(adminDevice, bobDevice, 'each game account has its own device id');
 
+  // every function of an account is owner-only: an admin is refused on someone else's account too
+  const endpoints: Array<[string, string, unknown?]> = [
+    ['GET', '/api/game/accounts/2'],
+    ['GET', '/api/game/accounts/2/logs'],
+    ['GET', '/api/game/accounts/2/cdkeys'],
+    ['POST', '/api/game/accounts/2/cdkeys/redeem', { all: true }],
+    ['POST', '/api/game/accounts/2/relogin'],
+    ['POST', '/api/game/accounts/2/refresh'],
+    ['POST', '/api/game/accounts/2/claim', { kind: 'mail', id: 1 }],
+    ['POST', '/api/game/accounts/2/online'],
+    ['POST', '/api/game/accounts/2/offline'],
+    ['DELETE', '/api/game/accounts/2'],
+  ];
+  for (const [method, url, payload] of endpoints) {
+    const denied = await h.call<ApiError>(method, url, admin.cookie, payload);
+    assert.equal(denied.status, 403, `admin ${method} ${url}`);
+    assert.equal(denied.body.error, '这不是你的游戏账号');
+  }
   for (const [method, url] of [
     ['POST', '/api/game/accounts/1/offline'],
     ['POST', '/api/game/accounts/1/online'],
     ['DELETE', '/api/game/accounts/1'],
   ] as const) {
     const denied = await h.call<ApiError>(method, url, bob.cookie);
-    assert.equal(denied.status, 403, `${method} ${url}`);
+    assert.equal(denied.status, 403, `bob ${method} ${url}`);
     assert.equal(denied.body.error, '这不是你的游戏账号');
   }
-
-  // an admin can take another user's account offline
-  const off = await h.call<{ account: GameAccount }>('POST', '/api/game/accounts/2/offline', admin.cookie);
+  // the owner can still control their own account
+  const off = await h.call<{ account: GameAccount }>('POST', '/api/game/accounts/2/offline', bob.cookie);
   assert.equal(off.status, 200);
   assert.equal(off.body.account.online, false);
-  const after = await h.call<GameAccountsResult>('GET', '/api/game/accounts', bob.cookie);
-  assert.equal(after.body.accounts[0]?.online, false);
+
+  // a QR login is owner-only too, admins included
+  const bobQr = await h.call<QrResult>('POST', '/api/game/qr', bob.cookie);
+  assert.equal(bobQr.status, 200);
+  assert.equal((await h.call<ApiError>('GET', `/api/game/qr/${bobQr.body.qr.id}`, admin.cookie)).status, 403);
+  assert.equal((await h.call<ApiError>('DELETE', `/api/game/qr/${bobQr.body.qr.id}`, admin.cookie)).status, 403);
+  await h.call<{ ok: true }>('DELETE', `/api/game/qr/${bobQr.body.qr.id}`, bob.cookie);
 
   // adding by QR is open to everyone: another console user may bind the same SDK user on a new device
   const carol = await h.register('carol@qq.com');
@@ -901,9 +924,10 @@ test('accounts belong to their owner; admins see and manage all of them', async 
   assert.equal(carolAccounts[0]?.deviceId, provider.options.deviceId);
   assert.equal(h.store.gameAccounts().length, 3);
 
-  // re-login is still limited to the account's owner (or an admin)
+  // re-login is limited to the account's owner too
   const deniedRelogin = await h.call<ApiError>('POST', '/api/game/accounts/1/relogin', carol.cookie);
   assert.equal(deniedRelogin.status, 403);
+  assert.equal((await h.call<ApiError>('POST', '/api/game/accounts/2/relogin', admin.cookie)).status, 403);
   assert.equal((await h.call<ApiError>('POST', '/api/game/accounts/999/relogin', carol.cookie)).status, 404);
   assert.equal((await h.call<ApiError>('POST', '/api/game/accounts/abc/relogin', carol.cookie)).status, 400);
   assert.equal((await h.call<ApiError>('POST', '/api/game/accounts/1/relogin')).status, 401);
@@ -1068,7 +1092,8 @@ test('route errors from any GameService become their status and message', async 
       throw new GameError(502, '公告获取失败：x');
     },
     version: () => ({
-      clientVersion: 'x', buildVersion: 1, protocolVersion: 0, bundleHash: '', httpCommands: 0, wsCommands: 0, zone: 3, cdnUrl: '',
+      clientVersion: 'x', buildVersion: 1, protocolVersion: 0, bundleHash: '', httpCommands: 0, wsCommands: 0, zone: 3,
+      zoneUrl: '', zoneUrl2: '', cdnUrl: '',
     }),
     close: () => undefined,
   };

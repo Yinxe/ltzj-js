@@ -39,14 +39,25 @@ export class EventBus {
   /**
    * Calls `listener` for every event from now on, first with the kept ones after `after` (the id of
    * the last event it has seen). `userId` marks the stream as a connection of that console user so
-   * that `onUserPresence` can tell when they leave; anonymous streams are not tracked. Returns what
-   * stops the calls.
+   * that `onUserPresence` can tell when they leave; anonymous streams are not tracked. `filter`
+   * narrows what the listener is given (the game stream passes only the events owned by that user).
+   * Returns what stops the calls.
    */
-  subscribe(listener: EventListener, after = 0, userId?: number): () => void {
+  subscribe(
+    listener: EventListener,
+    after = 0,
+    userId?: number,
+    filter?: (event: ServerEvent) => boolean,
+  ): () => void {
     for (const event of this.#past) {
-      if (event.id > after) listener(event);
+      if (event.id > after && (filter === undefined || filter(event))) listener(event);
     }
-    this.#listeners.add(listener);
+    const wrapped: EventListener = filter === undefined
+      ? listener
+      : (event) => {
+        if (filter(event)) listener(event);
+      };
+    this.#listeners.add(wrapped);
     if (userId !== undefined) {
       const streams = (this.#userStreams.get(userId) ?? 0) + 1;
       this.#userStreams.set(userId, streams);
@@ -54,7 +65,7 @@ export class EventBus {
     }
     let released = false;
     return () => {
-      if (released || !this.#listeners.delete(listener)) return;
+      if (released || !this.#listeners.delete(wrapped)) return;
       released = true;
       if (userId === undefined) return;
       const streams = (this.#userStreams.get(userId) ?? 1) - 1;
@@ -78,8 +89,14 @@ export class EventBus {
     for (const listener of [...this.#presenceListeners]) listener(userId, online);
   }
 
-  publish<T>(kind: string, data: T, at = Date.now()): ServerEvent<T> {
-    const event: ServerEvent<T> = { id: this.#next++, kind, at, data };
+  publish<T>(kind: string, data: T, options: { at?: number; ownerId?: number } = {}): ServerEvent<T> {
+    const event: ServerEvent<T> = {
+      id: this.#next++,
+      kind,
+      at: options.at ?? Date.now(),
+      data,
+      ...(options.ownerId === undefined ? {} : { ownerId: options.ownerId }),
+    };
     this.#past.push(event);
     if (this.#past.length > this.history) this.#past.splice(0, this.#past.length - this.history);
     for (const listener of this.#listeners) listener(event);

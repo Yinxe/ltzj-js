@@ -3,25 +3,47 @@
 // non-shop daily items. Each row carries the claim gate's verdict; only `claimable` sends a request.
 
 import { useState, type ReactNode } from 'react';
+import {
+  BadgeCheck, CalendarDays, ChevronDown, Crown, Flame, Gift, ListChecks, Mail, PartyPopper, Sparkles, Trophy,
+  type LucideIcon,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { IconTile, type IconTone } from '@/components/ui/icon-tile';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type {
   AccountRewards, ActivityRewardData, BattlePassView, ClaimInput, ClaimVerdict, PassCellView, PassLevelView,
 } from '@shared/schemas';
 import { cn } from 'cn';
-import { ClaimRow, Countdown, VERDICT_LABEL } from './ClaimRow';
+import { ClaimRow, Countdown, VERDICT_LABEL, VERDICT_VARIANT } from './ClaimRow';
 import { fmt, time } from './format';
 
 type RewardLists = Omit<AccountRewards, 'activity' | 'passes'>;
 
-function RewardSection({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+function RewardSection({
+  title,
+  count,
+  icon,
+  tone = 'primary',
+  children,
+}: {
+  title: string;
+  count?: number;
+  icon?: LucideIcon;
+  tone?: IconTone;
+  children: ReactNode;
+}) {
   return (
-    <section className="min-w-0 space-y-2 rounded-lg border bg-muted/15 p-3">
-      <h3 className="text-sm font-medium">
+    <section className="min-w-0 space-y-2 rounded-xl border bg-muted/15 p-3">
+      <h3 className="flex items-center gap-2 text-sm font-medium">
+        {icon !== undefined && <IconTile icon={icon} tone={tone} size="sm" />}
         {title}
-        {count !== undefined && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{count} 条</span>}
+        {count !== undefined && (
+          <Badge variant="secondary" className="ml-auto tabular-nums">
+            {count} 条
+          </Badge>
+        )}
       </h3>
       {children}
     </section>
@@ -44,14 +66,14 @@ function ActivityCard({
 }) {
   const percent = activity.max > 0 ? Math.min(100, Math.max(0, (activity.value / activity.max) * 100)) : 0;
   return (
-    <RewardSection title="活跃度">
+    <RewardSection title="活跃度" icon={Flame} tone="amber">
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
           <span className="text-muted-foreground">今日活跃度</span>
           <span className="font-medium tabular-nums">{fmt(activity.value)} / {fmt(activity.max)}</span>
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary/70" style={{ width: `${percent}%` }} />
+          <div className="h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-500" style={{ width: `${percent}%` }} />
         </div>
         {activity.tasks.length > 0 && (
           <ul className="grid grid-cols-1 gap-1 pt-1 sm:grid-cols-2">
@@ -117,7 +139,7 @@ function PassCell({
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex flex-wrap items-center gap-1">
           <span className="text-muted-foreground">{cell.tierName}</span>
-          <Badge variant={claimable ? 'default' : 'secondary'} className="h-5 px-1.5 text-[10px]">
+          <Badge variant={VERDICT_VARIANT[cell.judgment.verdict]} className="h-5 px-1.5 text-[10px]">
             {VERDICT_LABEL[cell.judgment.verdict]}
           </Badge>
         </div>
@@ -129,7 +151,6 @@ function PassCell({
       </div>
       {claimable && cell.key !== undefined && (
         <Button
-          variant="outline"
           size="xs"
           className="shrink-0"
           disabled={!online || pendingKey === key}
@@ -160,12 +181,13 @@ function PassCard({
     || pass.tasks.some((task) => task.judgment.verdict === 'claimable');
   const [open, setOpen] = useState(hasClaimable);
   return (
-    <section className="min-w-0 rounded-lg border bg-background/60">
+    <section className="min-w-0 rounded-xl border bg-background/60 shadow-xs">
       <div className="flex flex-wrap items-start justify-between gap-2 p-3">
         <div className="min-w-0 space-y-0.5">
           <h4 className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+            <IconTile icon={Crown} tone={pass.active ? 'amber' : 'slate'} size="sm" />
             {pass.name}
-            <Badge variant={pass.active ? 'default' : 'secondary'} className="h-5 px-1.5 text-[10px]">
+            <Badge variant={pass.active ? 'success' : 'secondary'} className="h-5 px-1.5 text-[10px]">
               {pass.active ? '进行中' : '未开启'}
             </Badge>
           </h4>
@@ -173,6 +195,7 @@ function PassCard({
         </div>
         <Button variant="ghost" size="xs" onClick={() => setOpen((value) => !value)}>
           {open ? '收起' : '展开奖励'}
+          <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} />
         </Button>
       </div>
       {open && (
@@ -266,7 +289,7 @@ function PassesCard({
 }) {
   if (passes.length === 0) return null;
   return (
-    <RewardSection title="战令与基金">
+    <RewardSection title="战令与基金" icon={Crown} tone="violet">
       <div className="space-y-3">
         {passes.map((pass) => (
           <PassCard
@@ -283,11 +306,16 @@ function PassesCard({
   );
 }
 
-const REWARD_TABS: ReadonlyArray<{ category: 'daily' | 'task' | 'achievement' | 'activity'; title: string }> = [
-  { category: 'daily', title: '日常任务' },
-  { category: 'task', title: '任务' },
-  { category: 'achievement', title: '成就' },
-  { category: 'activity', title: '活动' },
+const REWARD_TABS: ReadonlyArray<{
+  category: 'daily' | 'task' | 'achievement' | 'activity';
+  title: string;
+  icon: LucideIcon;
+  tone: IconTone;
+}> = [
+  { category: 'daily', title: '日常任务', icon: CalendarDays, tone: 'sky' },
+  { category: 'task', title: '任务', icon: ListChecks, tone: 'violet' },
+  { category: 'achievement', title: '成就', icon: Trophy, tone: 'amber' },
+  { category: 'activity', title: '活动', icon: PartyPopper, tone: 'rose' },
 ];
 
 /** The reward groups of one tab's lists (already filtered by verdict). Empty groups are omitted. */
@@ -307,11 +335,20 @@ function RewardGroups({
   claimError: { key: string; message: string } | undefined;
   onClaim: (input: ClaimInput) => void;
 }) {
-  const rewardGroups = REWARD_TABS.map(({ category, title }) => {
+  const rewardGroups: Array<{
+    key: string;
+    title: string;
+    icon: LucideIcon;
+    tone: IconTone;
+    count: number;
+    rows: ReactNode[];
+  }> = REWARD_TABS.map(({ category, title, icon, tone }) => {
     const entries = rewards.rewards.filter((item) => item.category === category);
     return {
       key: `rewards-${category}`,
       title,
+      icon,
+      tone,
       count: entries.length,
       rows: entries.map((item) => {
         const key = `reward:${item.type}:${item.id}`;
@@ -336,11 +373,20 @@ function RewardGroups({
     };
   });
 
-  const groups = [
+  const groups: Array<{
+    key: string;
+    title: string;
+    icon: LucideIcon;
+    tone: IconTone;
+    count: number;
+    rows: ReactNode[];
+  }> = [
     ...rewardGroups,
     {
       key: 'actionAwards',
       title: '行动奖励',
+      icon: BadgeCheck,
+      tone: 'emerald' as IconTone,
       count: rewards.actionAwards.length,
       rows: rewards.actionAwards.map((item) => {
         const key = `actionAward:${item.actionId}`;
@@ -362,6 +408,8 @@ function RewardGroups({
     {
       key: 'mails',
       title: '系统邮件',
+      icon: Mail,
+      tone: 'sky' as IconTone,
       count: rewards.mails.length,
       rows: rewards.mails.map((mail) => {
         const key = `mail:${mail.id}`;
@@ -390,6 +438,8 @@ function RewardGroups({
     {
       key: 'daily',
       title: '每日免费',
+      icon: Sparkles,
+      tone: 'amber' as IconTone,
       count: rewards.daily.length,
       rows: rewards.daily.map((item) => {
         const key = `daily:${item.key}`;
@@ -427,7 +477,7 @@ function RewardGroups({
   return (
     <div className={cn('grid grid-cols-1 gap-4', groups.length > 1 && 'md:grid-cols-2')}>
       {groups.map((group) => (
-        <RewardSection key={group.key} title={group.title} count={group.count}>
+        <RewardSection key={group.key} title={group.title} count={group.count} icon={group.icon} tone={group.tone}>
           <ul className="space-y-1.5">{group.rows}</ul>
         </RewardSection>
       ))}
@@ -502,7 +552,10 @@ export function RewardsModule({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>奖励信息</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <IconTile icon={Gift} tone="rose" />
+          奖励信息
+        </CardTitle>
         <CardDescription>
           {online
             ? '只领取真机客户端也会领取的条目；不可领取的写明原因，控制台不发起请求。标「广告」的条目需看完激励视频（有免广告特权时跳过），控制台直接发同一请求，结果以服务端为准。'

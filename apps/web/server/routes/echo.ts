@@ -1,12 +1,16 @@
 // `POST /api/echo`: the example of a request body that is validated before anything is done with it.
-// What arrives is told to every browser on `/api/events`, and given back to the one that sent it.
+// What arrives is told to admins on `/api/events`, and given back to the one that sent it.
 
 import { Hono } from 'hono';
 import { echoInput, type ApiError, type EchoEventData, type ServerEvent } from '../../shared/schemas.ts';
 import type { EventBus } from '../events.ts';
+import type { AppEnv } from '../middleware.ts';
 
-export function echoRoute(bus: EventBus): Hono {
-  return new Hono().post('/', async (c) => {
+export function echoRoute(bus: EventBus): Hono<AppEnv> {
+  return new Hono<AppEnv>().post('/', async (c) => {
+    const user = c.get('user');
+    if (user === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+    if (user.role !== 'admin') return c.json<ApiError>({ error: '需要管理员角色' }, 403);
     let raw: unknown;
     try {
       raw = await c.req.json();

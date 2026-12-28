@@ -5,11 +5,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchCdkeys, isExpired } from '@ltzj/cdkey';
-import { Check, Copy, RefreshCw } from 'lucide-react';
+import { Check, Clock, Copy, RefreshCw, Sparkles, Ticket } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { IconTile } from '@/components/ui/icon-tile';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { copyText } from '@/lib/clipboard';
@@ -69,18 +70,29 @@ function CdkeyRow({
   const expiringSoon = kind === 'active' && isExpiringSoon(entry, now);
   const rewards = describeRewards(entry);
   return (
-    <li className="flex items-start gap-2 rounded-md border px-3 py-2 odd:bg-muted/30">
+    <li className="flex items-start gap-2 rounded-lg border bg-background/55 px-3 py-2.5 transition-colors hover:border-amber-500/25 hover:bg-amber-500/[0.03]">
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <code className="font-mono text-sm font-semibold break-all">{entry.code}</code>
-          {entry.isNew && <Badge>新</Badge>}
+          {entry.isNew && (
+            <Badge>
+              <Sparkles />
+              新
+            </Badge>
+          )}
           {expiringSoon && (
-            <Badge variant="outline" className="border-amber-500/60 text-amber-600 dark:text-amber-400">
+            <Badge variant="warning">
+              <Clock />
               即将过期
             </Badge>
           )}
-          {entry.usedAt !== undefined && <Badge variant="secondary">已使用</Badge>}
-          {permanent && <Badge variant="outline">永久</Badge>}
+          {entry.usedAt !== undefined && (
+            <Badge variant="secondary">
+              <Check />
+              已使用
+            </Badge>
+          )}
+          {permanent && <Badge variant="violet">永久</Badge>}
           {expired && <Badge variant="destructive">已过期</Badge>}
           {delisted && <Badge variant="outline">已下架</Badge>}
         </div>
@@ -93,7 +105,7 @@ function CdkeyRow({
       <Button
         variant={copied ? 'secondary' : 'outline'}
         size="sm"
-        className="shrink-0"
+        className={copied ? 'shrink-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'shrink-0'}
         aria-label={`复制兑换码 ${entry.code}`}
         onClick={() => onCopy(entry.code)}
       >
@@ -150,9 +162,12 @@ export function CdkeyCard() {
   }
 
   return (
-    <Card className="md:col-span-2">
+    <Card>
       <CardHeader>
-        <CardTitle>兑换码</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <IconTile icon={Ticket} tone="amber" />
+          兑换码
+        </CardTitle>
         <CardAction>
           <Button variant="outline" size="sm" disabled={cdkeys.isFetching} onClick={() => void cdkeys.refetch()}>
             <RefreshCw className={cdkeys.isFetching ? 'animate-spin' : undefined} />

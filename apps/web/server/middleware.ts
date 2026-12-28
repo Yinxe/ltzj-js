@@ -23,7 +23,7 @@ export const SESSION_COOKIE = 'ltzj_session';
 export const isApiPath = (path: string): boolean => path === '/api' || path.startsWith('/api/');
 
 /** The event stream itself is left out: it would report its own start for as long as it stays open. */
-const QUIET_PATHS: ReadonlySet<string> = new Set(['/api/events']);
+const QUIET_PATHS: ReadonlySet<string> = new Set(['/api/events', '/api/game/events']);
 
 /** Resolves the session cookie to a user (or not) before every API request. */
 export function sessionAuth(store: Store): MiddlewareHandler<AppEnv> {

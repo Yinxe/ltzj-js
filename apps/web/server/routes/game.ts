@@ -12,7 +12,7 @@ import type { AppEnv } from '../middleware.ts';
 
 function actorOf(c: Context<AppEnv>): GameActor | undefined {
   const user = c.get('user');
-  return user === undefined ? undefined : { id: user.id, role: user.role };
+  return user === undefined ? undefined : { id: user.id };
 }
 
 function handleError(c: Context<AppEnv>, err: unknown): Response {

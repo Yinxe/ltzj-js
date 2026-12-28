@@ -13,10 +13,9 @@ import { isApiPath, requestLog, sessionAuth, type AppEnv, type Note } from './mi
 import { adminRoute } from './routes/admin.ts';
 import { authRoute } from './routes/auth.ts';
 import { echoRoute } from './routes/echo.ts';
-import { eventsRoute } from './routes/events.ts';
+import { eventsRoute, gameEventsRoute } from './routes/events.ts';
 import { gameRoute } from './routes/game.ts';
 import { healthRoute } from './routes/health.ts';
-import { zonesRoute } from './routes/zones.ts';
 import { Store } from './store.ts';
 
 export interface AppOptions {
@@ -67,11 +66,11 @@ export interface ApiDependencies {
 export function createApi(deps: ApiDependencies): Hono<AppEnv> {
   const api = new Hono<AppEnv>()
     .route('/health', healthRoute())
-    .route('/zones', zonesRoute())
     .route('/echo', echoRoute(deps.bus))
     .route('/events', eventsRoute(deps.bus))
     .route('/auth', authRoute({ store: deps.store, mailer: deps.mailer, adminEmail: deps.adminEmail }))
     .route('/admin', adminRoute(deps.store))
+    .route('/game/events', gameEventsRoute(deps.bus))
     .route('/game', gameRoute(deps.game));
   api.onError((error, c) => {
     deps.note(`error: ${errorBody(error).error}`);

@@ -3,10 +3,11 @@
 // `game-log` SSE events for this account.
 
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, Search, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ScrollText, Search, Trash2, TriangleAlert } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { IconTile } from '@/components/ui/icon-tile';
 import { Input } from '@/components/ui/input';
 import type { StreamStatus } from '@/lib/sse';
 import type { GameLogEntry } from '@shared/schemas';
@@ -27,9 +28,9 @@ const STREAM_LABEL: Record<StreamStatus, string> = {
   closed: '已断开',
 };
 
-const STREAM_VARIANT: Record<StreamStatus, 'default' | 'secondary' | 'destructive'> = {
-  connecting: 'secondary',
-  open: 'default',
+const STREAM_VARIANT: Record<StreamStatus, 'success' | 'warning' | 'destructive'> = {
+  connecting: 'warning',
+  open: 'success',
   closed: 'destructive',
 };
 
@@ -73,7 +74,7 @@ function LogRow({ entry }: { entry: GameLogEntry }) {
     : undefined;
 
   return (
-    <li className={cn('overflow-hidden rounded-lg border bg-muted/10', failed && 'border-destructive/35')}>
+    <li className={cn('overflow-hidden rounded-lg border bg-muted/10 transition-colors hover:border-primary/20', failed && 'border-destructive/35 bg-destructive/[0.03]')}>
       <button
         type="button"
         disabled={!canExpand}
@@ -86,7 +87,7 @@ function LogRow({ entry }: { entry: GameLogEntry }) {
       >
         <span className="shrink-0 font-mono tabular-nums text-muted-foreground">{logTime(entry.at)}</span>
         <Badge
-          variant={failed ? 'destructive' : entry.kind === 'request' ? 'outline' : 'secondary'}
+          variant={failed ? 'destructive' : entry.kind === 'request' ? 'info' : 'success'}
           className="shrink-0 gap-1"
         >
           <Icon />
@@ -98,7 +99,7 @@ function LogRow({ entry }: { entry: GameLogEntry }) {
         )}
         <span className="shrink-0 font-mono text-muted-foreground">seq {entry.seq}</span>
         {responseTag !== undefined && (
-          <Badge variant={failed ? 'destructive' : 'secondary'} className="shrink-0">
+          <Badge variant={failed ? 'destructive' : 'success'} className="shrink-0">
             {responseTag}
           </Badge>
         )}
@@ -165,10 +166,25 @@ export function LogsModule({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>请求日志</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <IconTile icon={ScrollText} tone="primary" />
+          请求日志
+        </CardTitle>
         <CardDescription>账号级游戏协议请求与应答实时流；敏感字段已脱敏，大报文会截断</CardDescription>
         <CardAction>
-          <Badge variant={STREAM_VARIANT[streamStatus]}>{STREAM_LABEL[streamStatus]}</Badge>
+          <Badge variant={STREAM_VARIANT[streamStatus]}>
+            <span
+              className={cn(
+                'size-1.5 rounded-full',
+                streamStatus === 'open'
+                  ? 'animate-pulse bg-emerald-500'
+                  : streamStatus === 'connecting'
+                    ? 'bg-amber-500'
+                    : 'bg-destructive',
+              )}
+            />
+            {STREAM_LABEL[streamStatus]}
+          </Badge>
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -182,7 +198,7 @@ export function LogsModule({
                 className={cn(
                   'inline-flex h-7 items-center rounded-md border px-2.5 text-xs transition-colors',
                   filter === item.id
-                    ? 'bg-muted font-medium text-foreground'
+                    ? 'border-primary/25 bg-primary/10 font-medium text-primary'
                     : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
                 )}
               >

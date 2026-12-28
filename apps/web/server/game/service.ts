@@ -2,13 +2,12 @@
 
 import type {
   AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, ClaimInput, GameAccount, GameLogEntry, GameNotices,
-  GameVersion, QrState, RedeemCdkeysInput, UserRole,
+  GameVersion, QrState, RedeemCdkeysInput,
 } from '../../shared/schemas.ts';
 
-/** The console user making the call: who owns the accounts, and whether they are an admin. */
+/** The console user making the call. Every account and QR login is visible and controllable only by its owner. */
 export interface GameActor {
   id: number;
-  role: UserRole;
 }
 
 /** A refusal or failure with the status the API should answer: 400, 403, 404, 409, 502. */

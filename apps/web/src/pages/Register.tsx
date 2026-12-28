@@ -4,10 +4,12 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { CircleAlert, CircleCheck, KeyRound, LoaderCircle, Mail, Send, ShieldCheck, UserPlus, UserRound } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { IconTile } from '@/components/ui/icon-tile';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { api, ApiError } from '@/lib/api';
@@ -68,6 +70,8 @@ export function Register() {
         password,
         ...(name.trim() === '' ? {} : { name: name.trim() }),
       });
+      queryClient.removeQueries({ queryKey: ['game'] });
+      queryClient.removeQueries({ queryKey: ['admin'] });
       queryClient.setQueryData(['me'], user);
       void navigate('/');
     } catch (err) {
@@ -79,9 +83,10 @@ export function Register() {
 
   return (
     <div className="mx-auto max-w-sm">
-      <Card>
-        <CardHeader>
-          <CardTitle>注册</CardTitle>
+      <Card className="shadow-sm ring-border/70">
+        <CardHeader className="gap-2">
+          <IconTile icon={UserPlus} tone="violet" size="lg" />
+          <CardTitle className="text-xl">注册</CardTitle>
           <CardDescription>只接受 QQ 邮箱（@qq.com）。先获取验证码，再填验证码和密码。</CardDescription>
         </CardHeader>
         <CardContent>
@@ -89,15 +94,19 @@ export function Register() {
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="register-email">QQ 邮箱</Label>
               <div className="flex gap-2">
-                <Input
-                  id="register-email"
-                  type="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="123456@qq.com"
-                  autoComplete="username"
-                  aria-invalid={codeError !== undefined || (email.trim() !== '' && !emailOk)}
-                />
+                <div className="relative min-w-0 flex-1">
+                  <Mail className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="register-email"
+                    type="email"
+                    className="pl-8"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    placeholder="123456@qq.com"
+                    autoComplete="username"
+                    aria-invalid={codeError !== undefined || (email.trim() !== '' && !emailOk)}
+                  />
+                </div>
                 <Button
                   type="button"
                   variant="outline"
@@ -105,19 +114,22 @@ export function Register() {
                   disabled={sending || secondsLeft > 0 || !emailOk}
                   onClick={() => void requestCode()}
                 >
+                  {sending ? <LoaderCircle className="animate-spin" /> : <Send />}
                   {secondsLeft > 0 ? `${secondsLeft} 秒后重发` : sending ? '发送中…' : '获取验证码'}
                 </Button>
               </div>
               {email.trim() !== '' && !emailOk && <p className="text-xs text-muted-foreground">邮箱需以 @qq.com 结尾</p>}
               {codeError && (
-                <p className="text-xs text-destructive" role="alert">
-                  {codeError}
+                <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+                  <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+                  <span className="break-words">{codeError}</span>
                 </p>
               )}
             </div>
 
             {sent && (
-              <Alert>
+              <Alert className="border-emerald-500/25 bg-emerald-500/[0.06]">
+                <CircleCheck />
                 <AlertTitle>验证码已发送</AlertTitle>
                 <AlertDescription>
                   {sent.devCode !== undefined ? (
@@ -134,50 +146,64 @@ export function Register() {
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="register-code">验证码</Label>
-              <Input
-                id="register-code"
-                value={code}
-                onChange={(event) => setCode(event.target.value)}
-                placeholder="6 位数字"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                aria-invalid={error !== undefined}
-              />
+              <div className="relative">
+                <ShieldCheck className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="register-code"
+                  className="pl-8"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  placeholder="6 位数字"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  aria-invalid={error !== undefined}
+                />
+              </div>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="register-password">密码</Label>
-              <Input
-                id="register-password"
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder="至少 8 位"
-                autoComplete="new-password"
-                aria-invalid={error !== undefined}
-              />
+              <div className="relative">
+                <KeyRound className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="register-password"
+                  type="password"
+                  className="pl-8"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="至少 8 位"
+                  autoComplete="new-password"
+                  aria-invalid={error !== undefined}
+                />
+              </div>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="register-name">昵称（可选）</Label>
-              <Input
-                id="register-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="不填就用邮箱前缀"
-                autoComplete="nickname"
-                maxLength={30}
-              />
+              <div className="relative">
+                <UserRound className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="register-name"
+                  className="pl-8"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="不填就用邮箱前缀"
+                  autoComplete="nickname"
+                  maxLength={30}
+                />
+              </div>
             </div>
             {error && (
-              <p className="text-xs text-destructive" role="alert">
-                {error}
+              <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+                <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+                <span className="break-words">{error}</span>
               </p>
             )}
-            <Button type="submit" disabled={pending || !emailOk || code.trim() === '' || password === ''}>
+            <Button type="submit" className="mt-1 shadow-sm" disabled={pending || !emailOk || code.trim() === '' || password === ''}>
+              {pending ? <LoaderCircle className="animate-spin" /> : <UserPlus />}
               {pending ? '注册中…' : '注册并登录'}
             </Button>
             <p className="text-sm text-muted-foreground">
               已有账号？{' '}
-              <Link to="/login" className="text-foreground underline underline-offset-4">
+              <Link to="/login" className="font-medium text-primary underline-offset-4 hover:underline">
                 去登录
               </Link>
             </p>

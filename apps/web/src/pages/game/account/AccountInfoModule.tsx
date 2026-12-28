@@ -1,15 +1,17 @@
 // The account info module: the UG SDK identity saved at QR login and the current game session.
 
 import type { ReactNode } from 'react';
-import { Badge } from '@/components/ui/badge';
+import { UserRound } from 'lucide-react';
+import { OnlineBadge } from '@/components/game/OnlineBadge';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { IconTile } from '@/components/ui/icon-tile';
 import type { GameAccount } from '@shared/schemas';
 import { cn } from 'cn';
 import { time } from './format';
 
 function Field({ label, mono, children }: { label: string; mono?: boolean; children: ReactNode }) {
   return (
-    <div className="min-w-0 rounded-lg border bg-muted/15 px-3 py-2.5">
+    <div className="min-w-0 rounded-lg border bg-muted/15 px-3 py-2.5 transition-colors hover:border-primary/20 hover:bg-primary/[0.035]">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className={cn('mt-0.5 text-sm', mono ? 'font-mono text-xs leading-5 break-all' : 'break-words')}>{children}</dd>
     </div>
@@ -21,13 +23,18 @@ export function AccountInfoModule({ account, nickname }: { account: GameAccount;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>账号信息</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <IconTile icon={UserRound} tone="sky" />
+          账号信息
+        </CardTitle>
         <CardDescription>扫码绑定时保存的 SDK 身份与当前游戏会话</CardDescription>
-        <CardAction>{account.online ? <Badge>在线</Badge> : <Badge variant="secondary">离线</Badge>}</CardAction>
+        <CardAction>
+          <OnlineBadge online={account.online} />
+        </CardAction>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex items-center gap-3 rounded-xl border bg-muted/25 p-3 sm:p-4">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-full border bg-background text-base font-semibold text-foreground">
+        <div className="flex items-center gap-3 rounded-xl border border-sky-500/20 bg-gradient-to-r from-sky-500/10 via-primary/[0.04] to-transparent p-3 sm:p-4">
+          <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-indigo-600 text-base font-semibold text-white shadow-sm ring-1 ring-black/5 dark:ring-white/10">
             {initial}
           </div>
           <div className="min-w-0 space-y-0.5">

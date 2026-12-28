@@ -6,15 +6,17 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft, Boxes, ChartColumn, ChevronDown, Gift, KeyRound, LogIn, Menu, Power, PowerOff,
-  QrCode, RefreshCw, ScrollText, ShoppingCart, Swords, UserRound, X, type LucideIcon,
+  ArrowLeft, Boxes, ChartColumn, ChevronDown, CircleAlert, Clock, Gem, Gift, Hash, KeyRound, LogIn, Power, PowerOff,
+  QrCode, RefreshCw, ScrollText, Server, ShoppingCart, Swords, UserRound, X, type LucideIcon,
 } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { IconTile, type IconTone } from '@/components/ui/icon-tile';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/components/ui/toast';
+import { OnlineBadge } from '@/components/game/OnlineBadge';
 import { QrPanel } from '@/components/game/QrPanel';
 import { api, ApiError } from '@/lib/api';
 import { useServerEvents } from '@/lib/sse';
@@ -34,32 +36,43 @@ import { claimableShopCount, ShopModule } from './account/ShopModule';
 
 type ModuleId = 'account' | 'player' | 'rewards' | 'shop' | 'cdkey' | 'sweep' | 'logs' | 'more';
 
+const MODULE_IDS: readonly ModuleId[] = ['account', 'player', 'rewards', 'shop', 'cdkey', 'sweep', 'logs', 'more'];
+const MODULE_DEFAULT: ModuleId = 'account';
+
+/** `?module=` of the route: the module a link (the overview shortcuts) opens; unknown values fall back. */
+function moduleOf(value: string | null): ModuleId {
+  return value !== null && (MODULE_IDS as readonly string[]).includes(value) ? (value as ModuleId) : MODULE_DEFAULT;
+}
+
 interface ModuleDef {
   id: ModuleId;
   label: string;
   icon: LucideIcon;
+  tone: IconTone;
   /** Set for slots that do not have a working module behind them yet. */
   placeholder?: string;
 }
 
 /** The module list of the account detail. Add a new entry here (and render it below) to extend. */
 const MODULES: readonly ModuleDef[] = [
-  { id: 'account', label: '账号信息', icon: UserRound },
-  { id: 'player', label: '玩家数据', icon: ChartColumn },
-  { id: 'rewards', label: '奖励信息', icon: Gift },
-  { id: 'shop', label: '商店', icon: ShoppingCart },
-  { id: 'cdkey', label: 'CDKEY', icon: KeyRound },
+  { id: 'account', label: '账号信息', icon: UserRound, tone: 'sky' },
+  { id: 'player', label: '玩家数据', icon: ChartColumn, tone: 'emerald' },
+  { id: 'rewards', label: '奖励信息', icon: Gift, tone: 'rose' },
+  { id: 'shop', label: '商店', icon: ShoppingCart, tone: 'amber' },
+  { id: 'cdkey', label: 'CDKEY', icon: KeyRound, tone: 'violet' },
   {
     id: 'sweep',
     label: '扫荡',
     icon: Swords,
+    tone: 'slate',
     placeholder: '后续可按关卡配置扫荡、批量执行并查看结果。',
   },
-  { id: 'logs', label: '请求日志', icon: ScrollText },
+  { id: 'logs', label: '请求日志', icon: ScrollText, tone: 'primary' },
   {
     id: 'more',
     label: '其他模块',
     icon: Boxes,
+    tone: 'slate',
     placeholder: '后续新增的账号模块可以直接加入左侧导航；这里用来放低频或实验性能力。',
   },
 ];
@@ -156,13 +169,13 @@ function ModuleList({
             title={module.placeholder}
             onClick={() => onSelect(module.id)}
             className={cn(
-              'inline-flex h-10 w-full min-w-0 items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors lg:h-8',
+              'inline-flex h-10 w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors lg:h-9',
               current
-                ? 'bg-muted font-medium text-foreground shadow-xs'
+                ? 'bg-primary/10 font-medium text-primary shadow-xs ring-1 ring-primary/15'
                 : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
             )}
           >
-            <Icon className="size-4 shrink-0" />
+            <IconTile icon={Icon} tone={module.tone} size="sm" />
             <span className="truncate">{module.label}</span>
             {badge > 0 && (
               <Badge
@@ -205,7 +218,7 @@ function MobileModuleDrawer({
         <DialogPrimitive.Backdrop className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] transition-opacity duration-200 ease-out data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none" />
         <DialogPrimitive.Viewport className="pointer-events-none fixed inset-0 z-50 flex justify-start">
           <DialogPrimitive.Popup className="pointer-events-auto relative flex h-dvh max-h-dvh w-[min(18rem,86vw)] flex-col border-r bg-background shadow-2xl outline-none transition-transform duration-200 ease-out data-[ending-style]:-translate-x-full data-[starting-style]:-translate-x-full motion-reduce:transition-none">
-            <div className="flex items-start justify-between gap-3 border-b px-4 py-4">
+            <div className="flex items-start justify-between gap-3 border-b bg-gradient-to-r from-primary/10 to-transparent px-4 py-4">
               <div className="min-w-0">
                 <DialogPrimitive.Title className="text-base font-semibold">账号模块</DialogPrimitive.Title>
                 <DialogPrimitive.Description className="mt-0.5 truncate text-xs text-muted-foreground">
@@ -247,8 +260,10 @@ function DetailSkeleton({ back }: { back: ReactNode }) {
 
 export function AccountDetail() {
   const params = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const id = Number(params.id);
   const validId = Number.isSafeInteger(id) && id > 0;
+  const activeModule = moduleOf(searchParams.get('module'));
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const toast = useToast();
@@ -258,7 +273,6 @@ export function AccountDetail() {
   const [reloginQr, setReloginQr] = useState<QrState | undefined>(undefined);
   const [reloginOpen, setReloginOpen] = useState(false);
   const [reloginError, setReloginError] = useState<string | undefined>(undefined);
-  const [activeModule, setActiveModule] = useState<ModuleId>('account');
   const [modulesOpen, setModulesOpen] = useState(false);
   const [logs, setLogs] = useState<GameLogEntry[]>([]);
   const [logsError, setLogsError] = useState<string | undefined>(undefined);
@@ -286,7 +300,6 @@ export function AccountDetail() {
 
   // a new account route starts on the first module again
   useEffect(() => {
-    setActiveModule('account');
     setModulesOpen(false);
     setLogs([]);
     setLogsError(undefined);
@@ -451,6 +464,7 @@ export function AccountDetail() {
       <div className="space-y-4">
         <div>{back}</div>
         <Alert variant="destructive">
+          <CircleAlert />
           <AlertTitle>无效的账号 id</AlertTitle>
           <AlertDescription>地址里的账号 id 不是一个正整数。</AlertDescription>
         </Alert>
@@ -462,6 +476,7 @@ export function AccountDetail() {
       <div className="space-y-4">
         <div>{back}</div>
         <Alert>
+          <LogIn />
           <AlertTitle>需要先登录</AlertTitle>
           <AlertDescription className="flex items-center justify-between gap-4">
             <span>登录控制台后才能查看游戏账号的详情。</span>
@@ -479,6 +494,7 @@ export function AccountDetail() {
       <div className="space-y-4">
         <div>{back}</div>
         <Alert variant="destructive">
+          <CircleAlert />
           <AlertTitle>账号详情取不到</AlertTitle>
           <AlertDescription>{errorText(detail.error)}</AlertDescription>
         </Alert>
@@ -503,8 +519,16 @@ export function AccountDetail() {
   const activeBadge = badges[activeModule] ?? 0;
 
   const selectModule = (next: ModuleId): void => {
-    setActiveModule(next);
     setModulesOpen(false);
+    setSearchParams(
+      (previous) => {
+        const result = new URLSearchParams(previous);
+        if (next === MODULE_DEFAULT) result.delete('module');
+        else result.set('module', next);
+        return result;
+      },
+      { replace: true },
+    );
   };
 
   const renderModule = (): ReactNode => {
@@ -559,14 +583,18 @@ export function AccountDetail() {
     );
   };
 
+  const initial = title.trim()[0]?.toUpperCase() ?? '?';
   return (
     <div className="min-w-0 max-w-full space-y-4">
-      <header className="min-w-0 max-w-full space-y-2.5">
+      <header className="min-w-0 max-w-full space-y-3">
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:gap-3">
           {back}
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-base font-semibold text-white shadow-sm ring-1 ring-black/5 dark:ring-white/10">
+              {initial}
+            </span>
             <h1 className="truncate text-lg font-semibold">{title}</h1>
-            {account.online ? <Badge>在线</Badge> : <Badge variant="secondary">离线</Badge>}
+            <OnlineBadge online={account.online} />
           </div>
           <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
             <Button
@@ -582,6 +610,7 @@ export function AccountDetail() {
             <Button
               variant="outline"
               size="sm"
+              className="border-violet-500/30 text-violet-700 hover:bg-violet-500/10 dark:text-violet-300"
               disabled={startRelogin.isPending || (reloginQr !== undefined && ['starting', 'qrcode', 'scanned'].includes(reloginQr.status))}
               title="用当前账号的设备 id 重新扫码登录，保持设备 id 不变"
               onClick={() => {
@@ -592,31 +621,59 @@ export function AccountDetail() {
               <QrCode /> {startRelogin.isPending ? '获取二维码中…' : '重新扫码登录'}
             </Button>
             {account.online ? (
-              <Button variant="outline" size="sm" disabled={power.isPending} onClick={() => power.mutate('offline')}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-amber-500/30 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                disabled={power.isPending}
+                onClick={() => power.mutate('offline')}
+              >
                 <PowerOff /> 下线
               </Button>
             ) : (
-              <Button variant="outline" size="sm" disabled={power.isPending} onClick={() => power.mutate('online')}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                disabled={power.isPending}
+                onClick={() => power.mutate('online')}
+              >
                 <Power /> 上线
               </Button>
             )}
           </div>
         </div>
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span className="min-w-0 break-words">游戏 UID <span className="font-mono break-all text-foreground/80">{account.gameUid || '—'}</span></span>
-          <span>区服 <span className="text-foreground/80">{account.serverId ?? '—'}</span></span>
-          <span className="min-w-0 break-words">归属 <span className="text-foreground/80">{account.ownerName || '—'}</span></span>
-          {snapshotAt !== undefined && <span>快照 <span className="text-foreground/80">{time(snapshotAt)}</span></span>}
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border bg-muted/25 px-2.5 py-1">
+            <Hash className="size-3 shrink-0 text-sky-500" />
+            游戏 UID <span className="font-mono break-all text-foreground/80">{account.gameUid || '—'}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/25 px-2.5 py-1">
+            <Server className="size-3 shrink-0 text-violet-500" />
+            区服 <span className="text-foreground/80">{account.serverId ?? '—'}</span>
+          </span>
+          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border bg-muted/25 px-2.5 py-1">
+            <UserRound className="size-3 shrink-0 text-emerald-500" />
+            归属 <span className="break-words text-foreground/80">{account.ownerName || '—'}</span>
+          </span>
+          {snapshotAt !== undefined && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/25 px-2.5 py-1">
+              <Clock className="size-3 shrink-0 text-amber-500" />
+              快照 <span className="text-foreground/80">{time(snapshotAt)}</span>
+            </span>
+          )}
         </div>
       </header>
 
       {actionError !== undefined && (
-        <p className="text-xs text-destructive" role="alert">
-          {actionError}
+        <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+          <span className="break-words">{actionError}</span>
         </p>
       )}
       {needsRelogin && (
         <Alert variant="destructive">
+          <CircleAlert />
           <AlertTitle>需要重新扫码登录</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
             <span>自动登录已失效，请点「重新扫码登录」用本账号的设备 id 重新绑定微信，不要去「扫码登录」添加新账号。</span>
@@ -635,8 +692,9 @@ export function AccountDetail() {
         </Alert>
       )}
       {reloginError !== undefined && (
-        <p className="text-xs text-destructive" role="alert">
-          {reloginError}
+        <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+          <span className="break-words">{reloginError}</span>
         </p>
       )}
       <DialogPrimitive.Root open={reloginOpen} onOpenChange={setReloginOpen}>
@@ -644,7 +702,10 @@ export function AccountDetail() {
           <DialogPrimitive.Backdrop className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] transition-opacity duration-200 ease-out data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none" />
           <DialogPrimitive.Viewport className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
             <DialogPrimitive.Popup className="pointer-events-auto w-[min(36rem,100%)] rounded-xl border bg-background p-4 shadow-2xl outline-none">
-              <DialogPrimitive.Title className="mb-3 text-base font-semibold">重新扫码登录</DialogPrimitive.Title>
+              <DialogPrimitive.Title className="mb-3 flex items-center gap-2 text-base font-semibold">
+                <IconTile icon={QrCode} tone="violet" size="sm" />
+                重新扫码登录
+              </DialogPrimitive.Title>
               {reloginQr !== undefined && (
                 <QrPanel
                   qr={reloginQr}
@@ -662,21 +723,27 @@ export function AccountDetail() {
 
       <div className="grid min-w-0 max-w-full grid-cols-1 gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start">
         <aside className="hidden min-w-0 max-w-full space-y-3 lg:sticky lg:top-20 lg:block lg:self-start">
-          <nav aria-label="账号模块" className="rounded-xl border bg-card p-1.5">
+          <nav aria-label="账号模块" className="rounded-2xl border bg-card/85 p-1.5 shadow-xs">
             <ModuleList active={activeModule} onSelect={selectModule} badges={badges} />
           </nav>
-          <div className="rounded-xl border bg-card p-3 text-xs">
-            <dl className="space-y-1.5">
+          <div className="rounded-2xl border bg-card/85 p-3 text-xs shadow-xs">
+            <dl className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">可领取</dt>
+                <dt className="flex items-center gap-1.5 text-muted-foreground">
+                  <Gift className="size-3.5 text-rose-500" /> 可领取
+                </dt>
                 <dd className="font-medium tabular-nums">{claimable} 项</dd>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">快照</dt>
+                <dt className="flex items-center gap-1.5 text-muted-foreground">
+                  <Clock className="size-3.5 text-sky-500" /> 快照
+                </dt>
                 <dd className="text-right">{time(snapshotAt)}</dd>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">货币</dt>
+                <dt className="flex items-center gap-1.5 text-muted-foreground">
+                  <Gem className="size-3.5 text-amber-500" /> 货币
+                </dt>
                 <dd className="tabular-nums">{player === null ? '—' : `${fmt(player.diamond)} 钻`}</dd>
               </div>
             </dl>
@@ -692,7 +759,7 @@ export function AccountDetail() {
             onClick={() => setModulesOpen(true)}
           >
             <span className="flex min-w-0 items-center gap-2">
-              <Menu className="size-4 shrink-0" />
+              <IconTile icon={activeDef.icon} tone={activeDef.tone} size="sm" />
               <span className="text-muted-foreground">模块</span>
               <span className="truncate font-medium text-foreground">{activeDef.label}</span>
             </span>

@@ -5,27 +5,50 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { EventBus } from '../server/events.ts';
 import { createApp, type AppOptions } from '../server/index.ts';
-import type { ApiError, Health, ServerEvent, Zones } from '../shared/schemas.ts';
+import type { ApiError, AuthResult, Health, RequestCodeResult, ServerEvent, User } from '../shared/schemas.ts';
 
 /** The app with a bus and a log line collector the test can look at; no port, no network. */
 function setup(options: Partial<AppOptions> = {}) {
   const bus = new EventBus();
   const lines: string[] = [];
-  const app = createApp({ bus, log: (line) => lines.push(line), ...options });
-  const get = async <T>(url: string): Promise<T> => {
-    const response = await app.request(url);
+  const app = createApp({ bus, log: (line: string) => lines.push(line), ...options });
+  const get = async <T>(url: string, cookie?: string): Promise<T> => {
+    const response = await app.request(url, { headers: cookie === undefined ? {} : { cookie } });
     assert.equal(response.status, 200, `${url}: ${response.status}`);
     return response.json() as Promise<T>;
   };
-  const post = async <T>(url: string, body: unknown): Promise<{ status: number; body: T }> => {
+  const post = async <T>(url: string, body: unknown, cookie?: string): Promise<{ status: number; body: T }> => {
     const response = await app.request(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
+      headers: {
+        ...(cookie === undefined ? {} : { cookie }),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     return { status: response.status, body: (await response.json()) as T };
   };
-  return { app, bus, lines, get, post };
+  /** request-code + register through the API; the first registered user is admin. */
+  const register = async (email: string, name?: string): Promise<{ user: User; cookie: string }> => {
+    const code = await post<RequestCodeResult>('/api/auth/request-code', { email });
+    assert.equal(code.status, 200);
+    const response = await app.request('/api/auth/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        code: code.body.devCode,
+        password: 'password-123',
+        ...(name === undefined ? {} : { name }),
+      }),
+    });
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as AuthResult;
+    const cookie = response.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(cookie !== undefined);
+    return { user: body.user, cookie };
+  };
+  return { app, bus, lines, get, post, register };
 }
 
 test('GET /api/health: ok, with the process and its uptime', async () => {
@@ -38,22 +61,21 @@ test('GET /api/health: ok, with the process and its uptime', async () => {
   assert.ok(health.uptimeSeconds >= 0);
 });
 
-test('GET /api/zones: the zone table of the packaged catalog', async () => {
-  const { get } = setup();
-  const zones = await get<Zones>('/api/zones');
-  assert.equal(zones.releaseZone, 3);
-  assert.equal(zones.zones.length, 31);
-  const release = zones.zones.find((zone) => zone.id === zones.releaseZone);
-  assert.equal(release?.url, 'https://wxmini.jj5agame.com/p.f');
-  assert.ok(zones.zones.every((zone) => zone.id >= 0 && zone.url.length > 0), 'each zone has an id and a url');
-  assert.ok(zones.buildVersion >= 13005 && /^\d+\.\d+\.\d+$/.test(zones.clientVersion));
-});
+test('POST /api/echo: only admins may broadcast; a valid body is given back', async () => {
+  const { post, bus, lines, register, app } = setup();
+  const admin = await register('admin@qq.com');
+  const plain = await register('plain@qq.com');
+  assert.equal((await app.request('/api/echo', { method: 'POST' })).status, 401);
+  assert.equal((await post<ApiError>('/api/echo', { message: 'hello' }, plain.cookie)).status, 403);
 
-test('POST /api/echo: a valid body is broadcast as an event and given back', async () => {
-  const { post, bus, lines } = setup();
   const seen: string[] = [];
-  bus.subscribe((event) => seen.push(`${event.kind}:${String((event.data as { message?: string }).message)}`));
-  const { status, body } = await post<{ ok: true; event: ServerEvent<{ message: string }> }>('/api/echo', { message: '  hello  ' });
+  const after = bus.pastEvents().at(-1)?.id ?? 0;
+  bus.subscribe((event) => seen.push(`${event.kind}:${String((event.data as { message?: string }).message)}`), after);
+  const { status, body } = await post<{ ok: true; event: ServerEvent<{ message: string }> }>(
+    '/api/echo',
+    { message: '  hello  ' },
+    admin.cookie,
+  );
   assert.equal(status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.event.kind, 'echo');
@@ -64,18 +86,19 @@ test('POST /api/echo: a valid body is broadcast as an event and given back', asy
 });
 
 test('POST /api/echo: what does not validate is a 400 with the issues, and is not broadcast', async () => {
-  const { post, bus } = setup();
+  const { post, bus, register } = setup();
+  const admin = await register('admin@qq.com');
   let echoes = 0;
   bus.subscribe((event) => {
     if (event.kind === 'echo') echoes += 1;
   });
   for (const body of [{ message: '' }, { message: 'x'.repeat(201) }, { message: 42 }, {}, { text: 'no such field' }]) {
-    const { status, body: error } = await post<ApiError>('/api/echo', body);
+    const { status, body: error } = await post<ApiError>('/api/echo', body, admin.cookie);
     assert.equal(status, 400, JSON.stringify(body));
     assert.equal(error.error, 'invalid request body');
     assert.ok(Array.isArray(error.issues) && error.issues.length > 0, 'the issues say what is wrong');
   }
-  const missing = await post<ApiError>('/api/echo', undefined);
+  const missing = await post<ApiError>('/api/echo', undefined, admin.cookie);
   assert.equal(missing.status, 400, 'no body at all');
   assert.equal(echoes, 0, 'nothing was published');
 });
@@ -96,7 +119,7 @@ test('an unknown API path is a JSON 404; the request log leaves the event stream
 
 test('without a client directory only the API answers', async () => {
   const { app } = setup();
-  const response = await app.request('/zones');
+  const response = await app.request('/game');
   assert.equal(response.status, 404);
   assert.equal(await response.text(), 'Not Found');
 });
@@ -118,7 +141,7 @@ test('with a client directory: the files, long-lived under /assets/, and index.h
     assert.equal(home.headers.get('cache-control'), 'no-cache');
     assert.equal(await home.text(), index);
 
-    const page = await app.request('/zones');
+    const page = await app.request('/game');
     assert.equal(page.status, 200, 'the page of a single-page app is index.html');
     assert.equal(await page.text(), index);
 
@@ -142,7 +165,7 @@ test('with a client directory: the files, long-lived under /assets/, and index.h
     assert.equal(api.status, 404, 'an unknown API path stays a JSON 404');
     assert.deepEqual(await api.json(), { error: 'not found' });
 
-    assert.ok(lines.some((line) => line.startsWith('GET /zones 200')), `every request is logged: ${JSON.stringify(lines)}`);
+    assert.ok(lines.some((line) => line.startsWith('GET /game 200')), `every request is logged: ${JSON.stringify(lines)}`);
     assert.deepEqual(events, ['/api/nope'], 'only API calls are broadcast; pages and assets stay out of the event stream');
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -151,7 +174,7 @@ test('with a client directory: the files, long-lived under /assets/, and index.h
 
 test('a missing client directory is the same as none', async () => {
   const { app } = setup({ staticDir: path.join(tmpdir(), 'ltzj-web-does-not-exist') });
-  const response = await app.request('/zones');
+  const response = await app.request('/game');
   assert.equal(response.status, 404);
 });
 
@@ -188,14 +211,24 @@ async function readEvents(response: Response, count: number): Promise<Array<{ ev
   return events;
 }
 
-test('GET /api/events: ready first, then every event; a reconnect gets what it missed', async () => {
-  const { app, bus } = setup();
-  const first = await app.request('/api/events');
+test('GET /api/events: admins only; ready first, then every event; a reconnect gets what it missed', async () => {
+  const { app, bus, register } = setup();
+  const admin = await register('admin@qq.com');
+  const plain = await register('plain@qq.com');
+  assert.equal((await app.request('/api/events')).status, 401);
+  assert.equal((await app.request('/api/events', { headers: { cookie: plain.cookie } })).status, 403);
+  const base = bus.pastEvents().at(-1)?.id ?? 0;
+
+  const first = await app.request('/api/events', {
+    headers: { cookie: admin.cookie, 'Last-Event-ID': String(base) },
+  });
   assert.equal(first.status, 200);
   assert.equal(first.headers.get('content-type'), 'text/event-stream');
   assert.equal((await readEvents(first, 1))[0]?.event, 'ready');
 
-  const live = await app.request('/api/events');
+  const live = await app.request('/api/events', {
+    headers: { cookie: admin.cookie, 'Last-Event-ID': String(base) },
+  });
   const reading = readEvents(live, 2);
   await new Promise((resolve) => setImmediate(resolve));
   bus.publish('echo', { message: 'one' });
@@ -204,13 +237,38 @@ test('GET /api/events: ready first, then every event; a reconnect gets what it m
   assert.deepEqual(events.map((event) => event.event), ['ready', 'echo']);
   assert.equal(JSON.parse(events[1]!.data).data.message, 'one');
 
-  // a reconnect with Last-Event-ID 1 already has the echo: the request is what it missed.
+  // a reconnect with Last-Event-ID base+1 already has the echo: the request is what it missed.
   // The missed events are replayed before the ready note goes out.
-  const reconnect = await app.request('/api/events', { headers: { 'Last-Event-ID': '1' } });
+  const reconnect = await app.request('/api/events', {
+    headers: { cookie: admin.cookie, 'Last-Event-ID': String(base + 1) },
+  });
   const caughtUp = await readEvents(reconnect, 2);
   assert.deepEqual(caughtUp.map((event) => [event.event, event.id]), [
-    ['request', '2'], ['ready', undefined],
-  ], 'after id 1: the request; the echo was already delivered');
+    ['request', String(base + 2)], ['ready', undefined],
+  ], 'after the echo: the request; the echo was already delivered');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(bus.listenerCount, 0, `listeners left behind: ${bus.listenerCount}`);
+});
+
+test('GET /api/game/events: signed-in users only get their own account events', async () => {
+  const { app, bus, register } = setup();
+  const admin = await register('admin@qq.com');
+  const bob = await register('bob@qq.com');
+  assert.equal((await app.request('/api/game/events')).status, 401);
+
+  const live = await app.request('/api/game/events', { headers: { cookie: bob.cookie } });
+  assert.equal(live.status, 200);
+  const reading = readEvents(live, 3);
+  await new Promise((resolve) => setImmediate(resolve));
+  bus.publish('echo', { message: 'global' });
+  bus.publish('qr', { id: 'admin-qr' }, { ownerId: admin.user.id });
+  bus.publish('qr', { id: 'bob-qr' }, { ownerId: bob.user.id });
+  bus.publish('account', { action: 'online', accountId: 9 }, { ownerId: bob.user.id });
+  const events = await reading;
+  assert.deepEqual(events.map((event) => event.event), ['ready', 'qr', 'account']);
+  assert.deepEqual(events.slice(1).map((event) => JSON.parse(event.data).data.id ?? JSON.parse(event.data).data.accountId), [
+    'bob-qr', 9,
+  ], 'global and other users\' events stay off the game stream');
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(bus.listenerCount, 0, `listeners left behind: ${bus.listenerCount}`);
 });

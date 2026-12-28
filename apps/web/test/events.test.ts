@@ -77,3 +77,23 @@ test('EventBus: a listener that stops itself while an event is given out gets no
   assert.deepEqual(seen, ['one']);
   assert.equal(bus.listenerCount, 0);
 });
+
+test('EventBus: ownerId tags a user event and a filter scopes a stream to that user', () => {
+  const bus = new EventBus();
+  const all: string[] = [];
+  const mine: string[] = [];
+  bus.subscribe((event) => all.push(`${event.kind}:${event.ownerId ?? '-'}`));
+  bus.subscribe((event) => mine.push(event.kind), 0, undefined, (event) => event.ownerId === 7);
+  const global = bus.publish('request', {});
+  const other = bus.publish('qr', {}, { ownerId: 8 });
+  const own = bus.publish('account', {}, { ownerId: 7 });
+  assert.equal(global.ownerId, undefined, 'global events carry no owner');
+  assert.equal(other.ownerId, 8);
+  assert.equal(own.ownerId, 7);
+  assert.deepEqual(all, ['request:-', 'qr:8', 'account:7']);
+  assert.deepEqual(mine, ['account'], 'the filtered stream only sees its owner');
+
+  const past: string[] = [];
+  bus.subscribe((event) => past.push(event.kind), 0, undefined, (event) => event.ownerId === 8);
+  assert.deepEqual(past, ['qr'], 'the kept history is filtered too');
+});

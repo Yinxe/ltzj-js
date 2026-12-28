@@ -3,9 +3,11 @@
 // this: a form up top, and the stream of what the server says below.
 
 import { useState, type FormEvent } from 'react';
+import { LoaderCircle, Radio, Send, Sparkles } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { IconTile } from '@/components/ui/icon-tile';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { api, ApiError } from '@/lib/api';
@@ -16,10 +18,25 @@ import type { ServerEvent } from '@shared/schemas';
 const MAX_EVENTS = 100;
 
 const STATUS_LABEL: Record<StreamStatus, string> = { connecting: '连接中', open: '已连接', closed: '已断开' };
-const STATUS_VARIANT: Record<StreamStatus, 'secondary' | 'default' | 'destructive'> = {
-  connecting: 'secondary',
-  open: 'default',
+const STATUS_VARIANT: Record<StreamStatus, 'warning' | 'success' | 'destructive'> = {
+  connecting: 'warning',
+  open: 'success',
   closed: 'destructive',
+};
+
+const EVENT_VARIANT: Record<string, 'info' | 'violet' | 'warning' | 'success' | 'secondary' | 'default'> = {
+  request: 'info',
+  echo: 'violet',
+  qr: 'warning',
+  account: 'success',
+  'game-log': 'secondary',
+  'relogin-added': 'default',
+};
+
+const STATUS_DOT: Record<StreamStatus, string> = {
+  connecting: 'bg-amber-500',
+  open: 'animate-pulse bg-emerald-500',
+  closed: 'bg-destructive',
 };
 
 function describe(event: ServerEvent): string {
@@ -38,7 +55,7 @@ export function Events() {
   const [events, setEvents] = useState<ServerEvent[]>([]);
   const status = useServerEvents((event) => {
     setEvents((previous) => [event, ...previous].slice(0, MAX_EVENTS));
-  });
+  }, 'admin');
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -70,7 +87,10 @@ export function Events() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <CardTitle>发一条 echo</CardTitle>
+            <CardTitle className="flex items-center gap-2">
+              <IconTile icon={Send} tone="sky" />
+              发一条 echo
+            </CardTitle>
             <CardDescription>POST /api/echo，服务器的应答会出现在右边的事件流里</CardDescription>
           </CardHeader>
           <CardContent>
@@ -88,6 +108,7 @@ export function Events() {
               </div>
               {error && <p className="text-xs text-destructive">{error}</p>}
               <Button type="submit" disabled={pending || message.trim() === ''} className="self-start">
+                {pending ? <LoaderCircle className="animate-spin" /> : <Send />}
                 {pending ? '发送中…' : '发送'}
               </Button>
             </form>
@@ -96,11 +117,17 @@ export function Events() {
 
         <Card>
           <CardHeader>
-            <CardTitle>这个页面怎么用</CardTitle>
+            <CardTitle className="flex items-center gap-2">
+              <IconTile icon={Sparkles} tone="violet" />
+              这个页面怎么用
+            </CardTitle>
           </CardHeader>
-          <CardContent className="text-sm text-muted-foreground">
-            事件流走 <code className="text-foreground">GET /api/events</code>（server-sent events），服务器有话才说。
-            之后扫码登录的进度、请求日志都走这条通道，页面照这里的写法订阅即可。
+          <CardContent className="space-y-2 text-sm text-muted-foreground">
+            <p>
+              事件流走 <code className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-xs text-foreground">GET /api/events</code>
+              （server-sent events），服务器有话才说；这个完整事件流只有管理员能看到。
+            </p>
+            <p>扫码登录进度、账号变化和请求日志走已登录用户自己的 <code className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-xs text-foreground">GET /api/game/events</code>。</p>
           </CardContent>
         </Card>
       </div>
@@ -108,8 +135,12 @@ export function Events() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
+            <IconTile icon={Radio} tone="primary" />
             事件流
-            <Badge variant={STATUS_VARIANT[status]}>{STATUS_LABEL[status]}</Badge>
+            <Badge variant={STATUS_VARIANT[status]}>
+              <span className={`size-1.5 rounded-full ${STATUS_DOT[status]}`} />
+              {STATUS_LABEL[status]}
+            </Badge>
           </CardTitle>
           <CardDescription>最多保留 {MAX_EVENTS} 条，新的在最上面</CardDescription>
         </CardHeader>
@@ -121,10 +152,17 @@ export function Events() {
           ) : (
             <ul className="max-h-[28rem] space-y-1 overflow-y-auto font-mono text-xs">
               {events.map((event) => (
-                <li key={event.id} className="flex items-baseline gap-2 rounded px-1.5 py-1 odd:bg-muted/40">
-                  <span className="shrink-0 text-muted-foreground">{new Date(event.at).toLocaleTimeString()}</span>
-                  <span className="shrink-0 font-sans font-medium">{event.kind}</span>
-                  <span className="break-all">{describe(event)}</span>
+                <li
+                  key={event.id}
+                  className="flex items-start gap-2 rounded-lg border border-transparent px-2 py-1.5 transition-colors odd:bg-muted/25 hover:border-border/70 hover:bg-muted/35"
+                >
+                  <span className="shrink-0 pt-0.5 tabular-nums text-muted-foreground">
+                    {new Date(event.at).toLocaleTimeString()}
+                  </span>
+                  <Badge variant={EVENT_VARIANT[event.kind] ?? 'outline'} className="shrink-0">
+                    {event.kind}
+                  </Badge>
+                  <span className="min-w-0 break-all pt-0.5">{describe(event)}</span>
                 </li>
               ))}
             </ul>

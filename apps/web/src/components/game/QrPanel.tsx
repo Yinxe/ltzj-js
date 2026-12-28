@@ -20,11 +20,14 @@ const QR_STATUS_TEXT: Record<QrState['status'], string> = {
   cancelled: '已取消',
 };
 
-const QR_STATUS_VARIANT: Record<QrState['status'], 'secondary' | 'default' | 'destructive' | 'outline'> = {
-  starting: 'secondary',
-  qrcode: 'default',
-  scanned: 'default',
-  success: 'default',
+const QR_STATUS_VARIANT: Record<
+  QrState['status'],
+  'secondary' | 'default' | 'destructive' | 'outline' | 'success' | 'warning' | 'info' | 'violet'
+> = {
+  starting: 'warning',
+  qrcode: 'info',
+  scanned: 'violet',
+  success: 'success',
   error: 'destructive',
   cancelled: 'outline',
 };
@@ -52,7 +55,7 @@ export function QrPanel({
   });
   const pending = QR_PENDING.has(qr.status);
   return (
-    <div className="flex flex-col gap-4 rounded-md border p-4 sm:flex-row sm:items-center">
+    <div className="flex flex-col gap-4 rounded-xl border border-primary/20 bg-gradient-to-br from-primary/[0.05] via-background to-sky-500/[0.04] p-4 shadow-xs sm:flex-row sm:items-center">
       {qr.dataUrl !== undefined && pending ? (
         <img src={qr.dataUrl} alt="微信登录二维码" className="size-44 shrink-0 rounded-md border bg-white p-1.5" />
       ) : qr.status === 'starting' ? (

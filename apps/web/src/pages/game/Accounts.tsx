@@ -4,14 +4,15 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LogIn, Power, PowerOff, QrCode, RefreshCw, Trash2 } from 'lucide-react';
+import { CircleAlert, Gamepad2, LogIn, Power, PowerOff, QrCode, RefreshCw, Trash2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { IconTile } from '@/components/ui/icon-tile';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { OnlineBadge } from '@/components/game/OnlineBadge';
 import { QrPanel } from '@/components/game/QrPanel';
 import { api, ApiError } from '@/lib/api';
 import { useServerEvents } from '@/lib/sse';
@@ -74,7 +75,8 @@ export function Accounts() {
   function renderAccounts() {
     if (anonymous) {
       return (
-        <Alert>
+        <Alert className="border-primary/25 bg-gradient-to-r from-primary/[0.07] to-card">
+          <LogIn />
           <AlertTitle>需要先登录</AlertTitle>
           <AlertDescription className="flex items-center justify-between gap-4">
             <span>登录控制台后才能扫码绑定和管理游戏账号。</span>
@@ -97,6 +99,7 @@ export function Accounts() {
     if (accounts.isError) {
       return (
         <Alert variant="destructive">
+          <CircleAlert />
           <AlertTitle>游戏账号列表取不到</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
             <span>{errorText(accounts.error)}</span>
@@ -109,9 +112,15 @@ export function Accounts() {
     }
     if (accounts.data.length === 0) {
       return (
-        <p className="rounded-md border border-dashed px-3 py-8 text-center text-xs text-muted-foreground">
-          还没有游戏账号。点右上角「扫码登录」，用微信扫码绑定一个。
-        </p>
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed bg-muted/10 px-4 py-12 text-center">
+          <span className="inline-flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/15">
+            <QrCode className="size-5" />
+          </span>
+          <div className="space-y-1">
+            <p className="text-sm font-medium">还没有游戏账号</p>
+            <p className="text-xs text-muted-foreground">点右上角「扫码登录」，用微信扫码绑定一个。</p>
+          </div>
+        </div>
       );
     }
     return (
@@ -123,41 +132,53 @@ export function Accounts() {
             <TableHead>游戏 UID</TableHead>
             <TableHead>归属</TableHead>
             <TableHead className="w-20">状态</TableHead>
-            <TableHead className="w-44 text-right">操作</TableHead>
+            <TableHead className="w-56 text-right">操作</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {accounts.data.map((account: GameAccount) => {
             const pending = act.isPending && act.variables?.id === account.id;
+            const initial = (account.nickname || account.name || '?').trim()[0]?.toUpperCase() ?? '?';
             return (
               <TableRow
                 key={account.id}
-                className="cursor-pointer hover:bg-muted/50"
+                className="cursor-pointer transition-colors hover:bg-primary/[0.035]"
                 onClick={() => void navigate(`/game/accounts/${account.id}`)}
               >
-                <TableCell>{account.id}</TableCell>
+                <TableCell className="text-muted-foreground">{account.id}</TableCell>
                 <TableCell>
-                  <div className="text-sm font-medium">
-                    {account.nickname || <span className="font-normal text-muted-foreground">暂无昵称</span>}
-                  </div>
-                  {(account.xsdkUid !== '' || account.deviceId !== '') && (
-                    <div
-                      className="text-xs text-muted-foreground"
-                      title={`SDK uid ${account.xsdkUid} · 设备 id ${account.deviceId}`}
-                    >
-                      {account.xsdkUid !== '' && `SDK ${account.xsdkUid}`}
-                      {account.xsdkUid !== '' && account.deviceId !== '' && ' · '}
-                      {account.deviceId !== '' && `设备 ${account.deviceId.slice(0, 8)}…`}
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500/15 to-indigo-500/15 text-sm font-semibold text-sky-700 ring-1 ring-primary/15 dark:text-sky-300">
+                      {initial}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium">
+                        {account.nickname || <span className="font-normal text-muted-foreground">暂无昵称</span>}
+                      </div>
+                      {(account.xsdkUid !== '' || account.deviceId !== '') && (
+                        <div
+                          className="text-xs text-muted-foreground"
+                          title={`SDK uid ${account.xsdkUid} · 设备 id ${account.deviceId}`}
+                        >
+                          {account.xsdkUid !== '' && `SDK ${account.xsdkUid}`}
+                          {account.xsdkUid !== '' && account.deviceId !== '' && ' · '}
+                          {account.deviceId !== '' && `设备 ${account.deviceId.slice(0, 8)}…`}
+                        </div>
+                      )}
                     </div>
-                  )}
+                  </div>
                 </TableCell>
-                <TableCell className="font-mono text-xs">{account.gameUid || '—'}</TableCell>
+                <TableCell>
+                  <code className="rounded-md bg-muted/60 px-1.5 py-0.5 font-mono text-xs text-foreground/85">
+                    {account.gameUid || '—'}
+                  </code>
+                </TableCell>
                 <TableCell>
                   <div className="text-sm">{account.ownerName || '—'}</div>
                   <div className="text-xs break-all text-muted-foreground">{account.ownerEmail}</div>
                 </TableCell>
                 <TableCell>
-                  {account.online ? <Badge>在线</Badge> : <Badge variant="secondary">离线</Badge>}
+                  <OnlineBadge online={account.online} />
                 </TableCell>
                 <TableCell onClick={(event) => event.stopPropagation()}>
                   <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -171,6 +192,7 @@ export function Accounts() {
                       <Button
                         variant="outline"
                         size="sm"
+                        className="border-amber-500/30 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
                         disabled={pending}
                         onClick={() => act.mutate({ kind: 'offline', id: account.id })}
                       >
@@ -180,6 +202,7 @@ export function Accounts() {
                       <Button
                         variant="outline"
                         size="sm"
+                        className="border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
                         disabled={pending}
                         onClick={() => act.mutate({ kind: 'online', id: account.id })}
                       >
@@ -226,7 +249,11 @@ export function Accounts() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>游戏账号</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <IconTile icon={Gamepad2} tone="sky" />
+          游戏账号
+        </CardTitle>
+        <CardDescription>扫码绑定的游戏账号；点击任意一行进入账号详情</CardDescription>
         <CardAction>
           <Button
             size="sm"
@@ -242,8 +269,9 @@ export function Accounts() {
       </CardHeader>
       <CardContent className="space-y-4">
         {qrError !== undefined && (
-          <p className="text-xs text-destructive" role="alert">
-            {qrError}
+          <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+            <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+            <span className="break-words">{qrError}</span>
           </p>
         )}
         {qr !== undefined && <QrPanel qr={qr} onClose={() => setQr(undefined)} onQrChange={setQr} />}
