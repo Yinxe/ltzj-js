@@ -35,3 +35,6 @@ hot-update/
 
 # Web 控制台的数据库（SQLite：账号、游戏账号、设备 id），运行后由 server/main.ts 生成
 apps/web/data/
+
+# 分析用的临时产物（解包模块、配置表导出、数据库副本、会话库备份等，含 cookie / 凭据副本），不提交
+analysis/
