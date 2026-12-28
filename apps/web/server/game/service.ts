@@ -1,8 +1,19 @@
 // 游戏路由从游戏层需要的接口，以及携带 HTTP 状态码的错误。
 
 import type {
-  AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, AccountGuild, ClaimInput, GameAccount, GameLogEntry,
-  GameNotices, GameVersion, GuildActionInput, GuildActionOutcome, QrState, RedeemCdkeysInput,
+  AccountCdkeyRedeemResult,
+  AccountCdkeys,
+  AccountDetail,
+  AccountGuild,
+  ClaimInput,
+  GameAccount,
+  GameLogEntry,
+  GameNotices,
+  GameVersion,
+  GuildActionInput,
+  GuildActionOutcome,
+  QrState,
+  RedeemCdkeysInput,
 } from '../../shared/schemas.ts';
 
 /** 发起调用的控制台用户。每个账号和扫码登录仅对其所有者可见且可控。 */

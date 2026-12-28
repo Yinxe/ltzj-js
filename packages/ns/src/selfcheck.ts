@@ -32,10 +32,17 @@ export async function selfCheck(wasmPath?: string): Promise<SelfCheckResult> {
   const ns = await loadNs(path);
   const other = await loadNs(path);
   const first = ns.e(encode('{}'));
-  check('e', differs(first, ns.e(encode('{}'))) && differs(first, other.e(encode('{}'))),
-    `${first.length} bytes for "{}"; ciphertext differs per call and per instance`);
+  check(
+    'e',
+    differs(first, ns.e(encode('{}'))) && differs(first, other.e(encode('{}'))),
+    `${first.length} bytes for "{}"; ciphertext differs per call and per instance`,
+  );
   const long = ns.e(encode(JSON.stringify({ blob: 'x'.repeat(400) })));
-  check('size', long.length > first.length, `2 byte input -> ${first.length} bytes, 414 byte input -> ${long.length} bytes`);
+  check(
+    'size',
+    long.length > first.length,
+    `2 byte input -> ${first.length} bytes, 414 byte input -> ${long.length} bytes`,
+  );
   check('ge', ns.ge(encode('{}')).length === first.length, 'same length as e for "{}"');
   try {
     ns.n();
@@ -55,7 +62,11 @@ export async function selfCheck(wasmPath?: string): Promise<SelfCheckResult> {
     ns.d(first);
     check('d', true, 'decrypted an e() ciphertext, which is not expected');
   } catch (err) {
-    check('d', true, `rejects an e() ciphertext (${String(err)}); it decrypts server responses, and this check has none`);
+    check(
+      'd',
+      true,
+      `rejects an e() ciphertext (${String(err)}); it decrypts server responses, and this check has none`,
+    );
   }
 
   return {

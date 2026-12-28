@@ -32,8 +32,12 @@ export class ServerClock {
    */
   syncServerTime(serverTime: number, rtt: number): void {
     const offset = serverTime - this.localNow() + rtt / 2;
-    if (this.#offset === undefined || this.#rtt === undefined
-      || Math.abs(this.#offset - offset) > OFFSET_JUMP_MS || rtt < this.#rtt) {
+    if (
+      this.#offset === undefined ||
+      this.#rtt === undefined ||
+      Math.abs(this.#offset - offset) > OFFSET_JUMP_MS ||
+      rtt < this.#rtt
+    ) {
       this.#offset = offset;
       this.#rtt = rtt;
     }

@@ -16,8 +16,20 @@ export interface ConsoleSinkOptions {
   maxLineChars?: number;
 }
 
-const LEVEL_LABEL: Record<LogRecord['level'], string> = { trace: 'TRACE', debug: 'DEBUG', info: 'INFO ', warn: 'WARN ', error: 'ERROR' };
-const LEVEL_COLOR: Record<LogRecord['level'], string> = { trace: '\x1b[90m', debug: '\x1b[36m', info: '\x1b[32m', warn: '\x1b[33m', error: '\x1b[31m' };
+const LEVEL_LABEL: Record<LogRecord['level'], string> = {
+  trace: 'TRACE',
+  debug: 'DEBUG',
+  info: 'INFO ',
+  warn: 'WARN ',
+  error: 'ERROR',
+};
+const LEVEL_COLOR: Record<LogRecord['level'], string> = {
+  trace: '\x1b[90m',
+  debug: '\x1b[36m',
+  info: '\x1b[32m',
+  warn: '\x1b[33m',
+  error: '\x1b[31m',
+};
 const RESET = '\x1b[0m';
 const DIM = '\x1b[2m';
 
@@ -36,7 +48,9 @@ export function formatText(record: LogRecord, colors = false, maxLineChars = 400
     const json = JSON.stringify(record.data);
     line += ` ${json.length > maxLineChars && maxLineChars > 0 ? `${json.slice(0, maxLineChars)}…(+${json.length - maxLineChars})` : json}`;
   }
-  return maxLineChars > 0 && line.length > maxLineChars ? `${line.slice(0, maxLineChars)}…(+${line.length - maxLineChars})` : line;
+  return maxLineChars > 0 && line.length > maxLineChars
+    ? `${line.slice(0, maxLineChars)}…(+${line.length - maxLineChars})`
+    : line;
 }
 
 /** 每行一个 JSON 对象：`jq`、Loki 或 notebook 所要的格式。 */
@@ -110,7 +124,11 @@ export function memorySink(limit = 500): MemorySink {
   };
   return Object.defineProperties(sink, {
     records: { value: (): LogRecord[] => [...kept] },
-    clear: { value: (): void => { kept.length = 0; } },
+    clear: {
+      value: (): void => {
+        kept.length = 0;
+      },
+    },
     size: { get: (): number => kept.length },
   }) as unknown as MemorySink;
 }

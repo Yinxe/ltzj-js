@@ -1,6 +1,6 @@
 // 登录流水线中的 `UpCmdIndex` 及玩家数据请求。
 
-import { type GameResponse, type ProtocolClient } from '@ltzj/protocol';
+import type { GameResponse, ProtocolClient } from '@ltzj/protocol';
 import type { Logger } from './log/types.ts';
 
 export class Player {
@@ -21,7 +21,9 @@ export class Player {
    */
   async index(): Promise<GameResponse> {
     if (this.anticheat.enabled) {
-      this.log.warn('UpCmdIndex: the server switched the native collector on (D007); this library has no such data and sends ""');
+      this.log.warn(
+        'UpCmdIndex: the server switched the native collector on (D007); this library has no such data and sends ""',
+      );
     }
     const startedAt = this.protocol.clock.localNow();
     const response = await this.protocol.front.send('UpCmdIndex', {}, { data2: '' });

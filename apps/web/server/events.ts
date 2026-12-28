@@ -43,20 +43,16 @@ export class EventBus {
    * `filter` 缩小传给 listener 的事件范围（游戏流只传属于该用户的事件）。
    * 返回一个用于停止调用的函数。
    */
-  subscribe(
-    listener: EventListener,
-    after = 0,
-    userId?: number,
-    filter?: (event: ServerEvent) => boolean,
-  ): () => void {
+  subscribe(listener: EventListener, after = 0, userId?: number, filter?: (event: ServerEvent) => boolean): () => void {
     for (const event of this.#past) {
       if (event.id > after && (filter === undefined || filter(event))) listener(event);
     }
-    const wrapped: EventListener = filter === undefined
-      ? listener
-      : (event) => {
-        if (filter(event)) listener(event);
-      };
+    const wrapped: EventListener =
+      filter === undefined
+        ? listener
+        : (event) => {
+            if (filter(event)) listener(event);
+          };
     this.#listeners.add(wrapped);
     if (userId !== undefined) {
       const streams = (this.#userStreams.get(userId) ?? 0) + 1;

@@ -269,7 +269,10 @@ export function Accounts() {
       </CardHeader>
       <CardContent className="space-y-4">
         {qrError !== undefined && (
-          <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+          <p
+            className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive"
+            role="alert"
+          >
             <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
             <span className="break-words">{qrError}</span>
           </p>

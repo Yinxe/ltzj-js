@@ -13,7 +13,9 @@ function Field({ label, mono, children }: { label: string; mono?: boolean; child
   return (
     <div className="min-w-0 rounded-lg border bg-muted/15 px-3 py-2.5 transition-colors hover:border-primary/20 hover:bg-primary/[0.035]">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={cn('mt-0.5 text-sm', mono ? 'font-mono text-xs leading-5 break-all' : 'break-words')}>{children}</dd>
+      <dd className={cn('mt-0.5 text-sm', mono ? 'font-mono text-xs leading-5 break-all' : 'break-words')}>
+        {children}
+      </dd>
     </div>
   );
 }
@@ -59,15 +61,19 @@ export function AccountInfoModule({ account, nickname }: { account: GameAccount;
               <span className="mt-0.5 block truncate text-xs text-muted-foreground">{account.loginName}</span>
             )}
           </Field>
-          <Field label="SDK uid" mono>{account.xsdkUid || '—'}</Field>
-          <Field label="游戏 UID" mono>{account.gameUid || '—'}</Field>
+          <Field label="SDK uid" mono>
+            {account.xsdkUid || '—'}
+          </Field>
+          <Field label="游戏 UID" mono>
+            {account.gameUid || '—'}
+          </Field>
           <Field label="serverId">{account.serverId ?? '—'}</Field>
-          <Field label="设备 id" mono>{account.deviceId || '—'}</Field>
+          <Field label="设备 id" mono>
+            {account.deviceId || '—'}
+          </Field>
           <Field label="绑定时间">{time(account.createdAt)}</Field>
           <Field label="上次登录">{time(account.lastLoginAt)}</Field>
-          <Field label="在线">
-            {account.online ? `自 ${time(account.onlineSince)}` : '离线'}
-          </Field>
+          <Field label="在线">{account.online ? `自 ${time(account.onlineSince)}` : '离线'}</Field>
         </dl>
       </CardContent>
     </Card>

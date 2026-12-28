@@ -327,12 +327,23 @@ export class Store {
       );
     `);
     // 在这些列存在之前创建的表会在原表中补上缺少的列
-    const columns = new Set((this.#db.prepare('pragma table_info(game_accounts)').all() as Array<{ name: string }>).map((column) => column.name));
-    if (!columns.has('device_id')) this.#db.exec("alter table game_accounts add column device_id text not null default ''");
-    if (!columns.has('xsdk_token')) this.#db.exec("alter table game_accounts add column xsdk_token text not null default ''");
+    const columns = new Set(
+      (this.#db.prepare('pragma table_info(game_accounts)').all() as Array<{ name: string }>).map(
+        (column) => column.name,
+      ),
+    );
+    if (!columns.has('device_id'))
+      this.#db.exec("alter table game_accounts add column device_id text not null default ''");
+    if (!columns.has('xsdk_token'))
+      this.#db.exec("alter table game_accounts add column xsdk_token text not null default ''");
     if (!columns.has('new_account')) this.#db.exec('alter table game_accounts add column new_account integer');
-    const snapshotColumns = new Set((this.#db.prepare('pragma table_info(player_snapshots)').all() as Array<{ name: string }>).map((column) => column.name));
-    if (!snapshotColumns.has('panels_json')) this.#db.exec("alter table player_snapshots add column panels_json text not null default '{}'");
+    const snapshotColumns = new Set(
+      (this.#db.prepare('pragma table_info(player_snapshots)').all() as Array<{ name: string }>).map(
+        (column) => column.name,
+      ),
+    );
+    if (!snapshotColumns.has('panels_json'))
+      this.#db.exec("alter table player_snapshots add column panels_json text not null default '{}'");
     this.#byEmail = this.#db.prepare('select * from users where email = ?');
     this.#byId = this.#db.prepare('select id, email, name, role, created_at from users where id = ?');
     this.#insertUser = this.#db.prepare(
@@ -356,7 +367,9 @@ export class Store {
         attempts = 0,
         last_sent_at = excluded.last_sent_at
     `);
-    this.#codeByEmail = this.#db.prepare('select code_hash, created_at, attempts, last_sent_at from email_codes where email = ?');
+    this.#codeByEmail = this.#db.prepare(
+      'select code_hash, created_at, attempts, last_sent_at from email_codes where email = ?',
+    );
     this.#bumpCodeAttempts = this.#db.prepare('update email_codes set attempts = attempts + 1 where email = ?');
     this.#deleteCode = this.#db.prepare('delete from email_codes where email = ?');
     this.#deleteOldCodes = this.#db.prepare('delete from email_codes where created_at < ?');
@@ -576,7 +589,9 @@ export class Store {
    * 一次（user_version 0 → 1）；返回删除的行数。
    */
   mergeDuplicateGameAccounts(): number {
-    const version = Number((this.#db.prepare('pragma user_version').get() as { user_version: number | bigint }).user_version);
+    const version = Number(
+      (this.#db.prepare('pragma user_version').get() as { user_version: number | bigint }).user_version,
+    );
     if (version >= 1) return 0;
     const groups = new Map<string, GameAccountDbRow[]>();
     for (const row of this.#allGameAccounts.all() as unknown as GameAccountDbRow[]) {
@@ -604,7 +619,9 @@ export class Store {
       if (group.length < 2) continue;
       const [keeper, ...others] = [...group].sort((a, b) => Number(a.id) - Number(b.id));
       if (keeper === undefined) continue;
-      const newest = this.#gameRow([...group].reduce((best, row) => (Number(row.updated_at) > Number(best.updated_at) ? row : best)));
+      const newest = this.#gameRow(
+        [...group].reduce((best, row) => (Number(row.updated_at) > Number(best.updated_at) ? row : best)),
+      );
       // 组内最新的快照最终落到保留行上（`open_id` 唯一，所以先删除其它行）
       for (const row of [...others].sort((a, b) => timeOf(Number(a.id)) - timeOf(Number(b.id)))) {
         moveSnapshot.run({ keeper: keeper.id, other: Number(row.id) });
@@ -614,9 +631,24 @@ export class Store {
         removed += 1;
       }
       this.#updateGameAccount.run(
-        newest.openId, newest.url, newest.uid, newest.sid, newest.serverId, newest.flowType, newest.registered,
-        newest.loggedInAt, newest.deviceId, newest.xsdkUid, newest.xsdkToken, newest.name, newest.loginName,
-        newest.wxOpenId, newest.accountType, newest.newAccount, newest.updatedAt, keeper.id,
+        newest.openId,
+        newest.url,
+        newest.uid,
+        newest.sid,
+        newest.serverId,
+        newest.flowType,
+        newest.registered,
+        newest.loggedInAt,
+        newest.deviceId,
+        newest.xsdkUid,
+        newest.xsdkToken,
+        newest.name,
+        newest.loginName,
+        newest.wxOpenId,
+        newest.accountType,
+        newest.newAccount,
+        newest.updatedAt,
+        keeper.id,
       );
     }
     return removed;
@@ -624,9 +656,25 @@ export class Store {
 
   createGameAccount(input: NewGameAccount): GameAccountRow {
     const result = this.#insertGameAccount.run(
-      input.userId, input.openId, input.url, input.uid, input.sid, input.serverId, input.flowType,
-      input.registered, input.loggedInAt, input.deviceId, input.xsdkUid, input.xsdkToken, input.name,
-      input.loginName, input.wxOpenId, input.accountType, input.newAccount, input.now, input.now,
+      input.userId,
+      input.openId,
+      input.url,
+      input.uid,
+      input.sid,
+      input.serverId,
+      input.flowType,
+      input.registered,
+      input.loggedInAt,
+      input.deviceId,
+      input.xsdkUid,
+      input.xsdkToken,
+      input.name,
+      input.loginName,
+      input.wxOpenId,
+      input.accountType,
+      input.newAccount,
+      input.now,
+      input.now,
     );
     const account = this.gameAccount(Number(result.lastInsertRowid));
     if (account === undefined) throw new Error(`game account row vanished after insert (id ${result.lastInsertRowid})`);
@@ -635,9 +683,24 @@ export class Store {
 
   updateGameAccount(id: number, input: GameAccountUpdate): void {
     this.#updateGameAccount.run(
-      input.openId, input.url, input.uid, input.sid, input.serverId, input.flowType, input.registered,
-      input.loggedInAt, input.deviceId, input.xsdkUid, input.xsdkToken, input.name, input.loginName,
-      input.wxOpenId, input.accountType, input.newAccount, input.now, id,
+      input.openId,
+      input.url,
+      input.uid,
+      input.sid,
+      input.serverId,
+      input.flowType,
+      input.registered,
+      input.loggedInAt,
+      input.deviceId,
+      input.xsdkUid,
+      input.xsdkToken,
+      input.name,
+      input.loginName,
+      input.wxOpenId,
+      input.accountType,
+      input.newAccount,
+      input.now,
+      id,
     );
   }
 
@@ -646,14 +709,35 @@ export class Store {
   }
 
   /** 新的 index；省略 `panelsJson` 时保留现有面板。 */
-  saveSnapshot(input: { accountId: number; indexJson: string; friendJson: string; messagesJson: string; panelsJson?: string; updatedAt: number }): void {
+  saveSnapshot(input: {
+    accountId: number;
+    indexJson: string;
+    friendJson: string;
+    messagesJson: string;
+    panelsJson?: string;
+    updatedAt: number;
+  }): void {
     const panelsJson = input.panelsJson ?? this.snapshot(input.accountId)?.panelsJson ?? '{}';
-    this.#upsertSnapshot.run(input.accountId, input.indexJson, input.friendJson, input.messagesJson, panelsJson, input.updatedAt);
+    this.#upsertSnapshot.run(
+      input.accountId,
+      input.indexJson,
+      input.friendJson,
+      input.messagesJson,
+      panelsJson,
+      input.updatedAt,
+    );
   }
 
   snapshot(accountId: number): PlayerSnapshot | undefined {
     const row = this.#snapshotByAccount.get(accountId) as
-      | { account_id: number; index_json: string; friend_json: string; messages_json: string; panels_json?: string; updated_at: number }
+      | {
+          account_id: number;
+          index_json: string;
+          friend_json: string;
+          messages_json: string;
+          panels_json?: string;
+          updated_at: number;
+        }
       | undefined;
     if (row === undefined) return undefined;
     return {
@@ -759,7 +843,13 @@ export class Store {
   }
 
   #public(row: UserRow): User {
-    return { id: Number(row.id), email: row.email, name: row.name, role: row.role as UserRole, createdAt: Number(row.created_at) };
+    return {
+      id: Number(row.id),
+      email: row.email,
+      name: row.name,
+      role: row.role as UserRole,
+      createdAt: Number(row.created_at),
+    };
   }
 
   #gameRow(row: GameAccountDbRow): GameAccountRow {

@@ -45,24 +45,6 @@ function parseArgs(argv) {
   return out;
 }
 
-/** `root` 之下的每个节点，深度优先。 */
-function* walk(root) {
-  const stack = [root];
-  while (stack.length > 0) {
-    const node = stack.pop();
-    if (node === null || typeof node !== 'object') continue;
-    if (Array.isArray(node)) {
-      for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
-      continue;
-    }
-    if (typeof node.type === 'string') yield node;
-    for (const key of Object.keys(node)) {
-      if (key === 'loc' || key === 'start' || key === 'end' || key === 'extra' || key === 'range') continue;
-      stack.push(node[key]);
-    }
-  }
-}
-
 /**
  * `function (t) { e = t.cclegacy; n = t.Tracer }` → 模块的各个导入绑定到哪个
  * 局部变量。每个依赖返回一行。
@@ -70,9 +52,11 @@ function* walk(root) {
 function importBindings(deps, registerFunction, generate) {
   const returned = registerFunction.body.body.find((statement) => statement.type === 'ReturnStatement');
   const object = returned?.argument;
-  const setters = object?.type === 'ObjectExpression'
-    ? (object.properties.find((property) => property.key?.name === 'setters' || property.key?.value === 'setters')?.value)
-    : undefined;
+  const setters =
+    object?.type === 'ObjectExpression'
+      ? object.properties.find((property) => property.key?.name === 'setters' || property.key?.value === 'setters')
+          ?.value
+      : undefined;
   const lines = [];
   for (let i = 0; i < deps.length; i++) {
     const setter = setters?.elements?.[i];
@@ -115,7 +99,10 @@ async function main() {
   if (args.outDir !== undefined && !args.list) mkdirSync(args.outDir, { recursive: true });
   const regex = args.list && args.regex !== undefined ? new RegExp(args.regex, 'i') : undefined;
   const wanted = new Map(args.names.map((name) => [name.startsWith(PREFIX) ? name.slice(PREFIX.length) : name, false]));
-  const input = readline.createInterface({ input: createReadStream(args.bundle, { encoding: 'utf8' }), crlfDelay: Infinity });
+  const input = readline.createInterface({
+    input: createReadStream(args.bundle, { encoding: 'utf8' }),
+    crlfDelay: Infinity,
+  });
   for await (const line of input) {
     const match = HEADER.exec(line);
     if (match === null) continue;

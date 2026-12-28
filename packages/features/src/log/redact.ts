@@ -1,7 +1,15 @@
 // 对日志器交给 sink 的所有内容中的会话凭据进行脱敏。
 
 /** 其值绝不会以明文交给 sink 的字段名：`head.sid`、`openId`、XSDK 的 `token`、WebSocket 的 `secret` 等。 */
-export const DEFAULT_SENSITIVE_KEYS: readonly string[] = ['sid', 'openId', 'token', 'secret', 'key', 'wxOpenID', 'password'];
+export const DEFAULT_SENSITIVE_KEYS: readonly string[] = [
+  'sid',
+  'openId',
+  'token',
+  'secret',
+  'key',
+  'wxOpenID',
+  'password',
+];
 
 export type Redactor = (value: unknown) => unknown;
 
@@ -27,10 +35,14 @@ export function createRedactor(keys: Iterable<string> = DEFAULT_SENSITIVE_KEYS):
     ancestors.add(value);
     const out: unknown = Array.isArray(value)
       ? value.map((item) => walk(item, ancestors))
-      : Object.fromEntries(Object.entries(value).map(([key, item]) => [
-        key,
-        sensitive.has(key.toLowerCase()) && item !== null && item !== undefined && item !== '' ? mask(item) : walk(item, ancestors),
-      ]));
+      : Object.fromEntries(
+          Object.entries(value).map(([key, item]) => [
+            key,
+            sensitive.has(key.toLowerCase()) && item !== null && item !== undefined && item !== ''
+              ? mask(item)
+              : walk(item, ancestors),
+          ]),
+        );
     ancestors.delete(value);
     return out;
   };

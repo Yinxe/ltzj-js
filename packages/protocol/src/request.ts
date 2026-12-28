@@ -47,7 +47,11 @@ export interface RequestBody {
 /** `PlatformType.Android`：`RequestDataBase.doCreate` 对所有平台都硬编码为此值。 */
 export const PLATFORM_ANDROID = 0;
 
-export function buildHead(cmd: Command, constants: Pick<Constants, 'requestHeadVersion'>, opts: HeadOptions): RequestHead {
+export function buildHead(
+  cmd: Command,
+  constants: Pick<Constants, 'requestHeadVersion'>,
+  opts: HeadOptions,
+): RequestHead {
   const head: RequestHead = {
     cmdDataSplitLength: 0,
     cmdId: cmd.id,
@@ -93,5 +97,7 @@ export function buildBody(
 /** 字面量默认值显示为 `name=value`，否则只显示 `name`；用于列表展示。 */
 export function listFields(cmd: Command, limit = 0): string {
   const parts = cmd.fields.map((f) => (f.kind === 'literal' ? `${f.name}=${JSON.stringify(f.default)}` : f.name));
-  return limit > 0 && parts.length > limit ? `${parts.slice(0, limit).join(', ')} …(+${parts.length - limit})` : parts.join(', ');
+  return limit > 0 && parts.length > limit
+    ? `${parts.slice(0, limit).join(', ')} …(+${parts.length - limit})`
+    : parts.join(', ');
 }

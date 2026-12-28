@@ -17,9 +17,10 @@ const plainText = (content: string): string => content.replace(/<\/?(?:color|siz
 
 function NoticeRow({ notice }: { notice: GameNotice }) {
   const body = plainText(notice.content ?? '');
-  const dates = notice.startDate !== undefined || notice.endDate !== undefined
-    ? `${notice.startDate ?? '—'} → ${notice.endDate ?? '—'}`
-    : undefined;
+  const dates =
+    notice.startDate !== undefined || notice.endDate !== undefined
+      ? `${notice.startDate ?? '—'} → ${notice.endDate ?? '—'}`
+      : undefined;
   return (
     <li className="flex items-start gap-2.5 rounded-lg border border-border/70 bg-background/55 px-3 py-2.5 transition-colors hover:border-sky-500/25 hover:bg-sky-500/[0.04]">
       <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-300">

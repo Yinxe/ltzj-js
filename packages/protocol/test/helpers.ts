@@ -16,18 +16,23 @@ export interface Sent {
   encrypt: 'e' | 'ge';
 }
 
-export type Responder = (sent: Sent, index: number) => Promise<{ status: number; bytes: Uint8Array }> | { status: number; bytes: Uint8Array };
+export type Responder = (
+  sent: Sent,
+  index: number,
+) => Promise<{ status: number; bytes: Uint8Array }> | { status: number; bytes: Uint8Array };
 
 /** `e`/`ge` 会在前面加一个标签字节，`d` 要求响应标签为 `R`。 */
 export function stubNs(): NsCodec & { sent: Sent[] } {
   const state = { sent: [] as Sent[] };
-  const wrap = (encrypt: 'e' | 'ge') => (plain: Uint8Array): Uint8Array => {
-    const bytes = new Uint8Array(plain.length + 1);
-    bytes[0] = encrypt.charCodeAt(0);
-    bytes.set(plain, 1);
-    state.sent.push({ url: '', bytes, plain, encrypt });
-    return bytes;
-  };
+  const wrap =
+    (encrypt: 'e' | 'ge') =>
+    (plain: Uint8Array): Uint8Array => {
+      const bytes = new Uint8Array(plain.length + 1);
+      bytes[0] = encrypt.charCodeAt(0);
+      bytes.set(plain, 1);
+      state.sent.push({ url: '', bytes, plain, encrypt });
+      return bytes;
+    };
   return {
     sent: state.sent,
     e: wrap('e'),
@@ -65,8 +70,20 @@ export function okResponse(
 ): Record<string, unknown> {
   return {
     head: {
-      headVersion: 1, cmdId, cmdVersion: 4, cmdLength: 0, cmdSequence: 1, timestamp: 1_700_000_000_000,
-      cmdDataSplitLength: 0, success: true, state: 0, msg: '操作成功', gain: '', properties: '', refresh: 0, crcVerify: 0,
+      headVersion: 1,
+      cmdId,
+      cmdVersion: 4,
+      cmdLength: 0,
+      cmdSequence: 1,
+      timestamp: 1_700_000_000_000,
+      cmdDataSplitLength: 0,
+      success: true,
+      state: 0,
+      msg: '操作成功',
+      gain: '',
+      properties: '',
+      refresh: 0,
+      crcVerify: 0,
       ...head,
     },
     ...body,

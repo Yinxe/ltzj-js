@@ -94,25 +94,16 @@ function idsOf(value: unknown, segment: number): Set<number> {
   return ids;
 }
 
-/** `RewardMgr.checkRewardProgress`：服务器为某类型的奖励报告的 `collect`。 */
-function collectOf(list: unknown, type: RewardType, id: number): number | undefined {
-  if (!Array.isArray(list)) return undefined;
-  for (const entry of list) {
-    if (!isRecord(entry)) continue;
-    if (num(entry.sd_id) !== id) continue;
-    const entryType = num(entry.type);
-    // 服务器对其类型从 0（`RewardServerType`）或从 1（`RewardType`）开始编号
-    if (entryType === type || entryType === type - 1) return num(entry.collect);
-  }
-  return undefined;
-}
-
 function tableOf(tables: GameTables, type: RewardType): RewardTable | undefined {
   switch (type) {
-    case REWARD_TYPE.Task: return tables.rewards.task;
-    case REWARD_TYPE.Achievement: return tables.rewards.achievement;
-    case REWARD_TYPE.Activity: return tables.rewards.activity;
-    default: return undefined;
+    case REWARD_TYPE.Task:
+      return tables.rewards.task;
+    case REWARD_TYPE.Achievement:
+      return tables.rewards.achievement;
+    case REWARD_TYPE.Activity:
+      return tables.rewards.activity;
+    default:
+      return undefined;
   }
 }
 
@@ -160,9 +151,12 @@ export function analyzeRewards(tables: GameTables, data: RewardCenterData): Rewa
     if (!isRecord(entry)) continue;
     const rawType = num(entry.type);
     if (rawType === undefined) continue;
-    const type = rawType >= 1 && rawType <= 3
-      ? rawType as RewardType
-      : rawType >= 0 && rawType <= 2 ? (rawType + 1) as RewardType : undefined;
+    const type =
+      rawType >= 1 && rawType <= 3
+        ? (rawType as RewardType)
+        : rawType >= 0 && rawType <= 2
+          ? ((rawType + 1) as RewardType)
+          : undefined;
     if (type === undefined) continue;
     const id = num(entry.sd_id);
     if (id === undefined) continue;
@@ -182,7 +176,8 @@ export function analyzeRewards(tables: GameTables, data: RewardCenterData): Rewa
       for (const [idText, row] of Object.entries(table)) {
         const id = Number(idText);
         if (finished[type].has(id)) continue;
-        if (!row.front.every((frontId) => table[String(frontId)] !== undefined && finished[type].has(frontId))) continue;
+        if (!row.front.every((frontId) => table[String(frontId)] !== undefined && finished[type].has(frontId)))
+          continue;
         active.add(id);
       }
     }
@@ -196,7 +191,13 @@ export function analyzeRewards(tables: GameTables, data: RewardCenterData): Rewa
  * 它依赖的所有奖励都已完成，且 `collect` 达到 `maxNum` 时，
  * 判定为可领取。
  */
-export function judgeReward(tables: GameTables, type: RewardType, id: number, data: RewardCenterData, now: number): ClaimJudgement {
+export function judgeReward(
+  tables: GameTables,
+  type: RewardType,
+  id: number,
+  data: RewardCenterData,
+  now: number,
+): ClaimJudgement {
   // 此构建版中火星奖励永远不会进入客户端的 doing 映射（`_rewardTypeMap` 没有 Mars）
   if (type === REWARD_TYPE.Mars) {
     return { verdict: 'unsupported', reason: '火星奖励不在奖励中心领取' };
@@ -209,7 +210,9 @@ export function judgeReward(tables: GameTables, type: RewardType, id: number, da
   const analysis = analyzeRewards(tables, data);
   if (analysis.finished[type].has(id)) return CLAIMED;
   // `getNewRewardsArray`：当 `frontIdList` 中的每个奖励都已完成时，奖励才显示
-  const front = row.front.find((frontId) => table[String(frontId)] === undefined || !analysis.finished[type].has(frontId));
+  const front = row.front.find(
+    (frontId) => table[String(frontId)] === undefined || !analysis.finished[type].has(frontId),
+  );
   if (front !== undefined) return { verdict: 'unknown', reason: `前置奖励 #${front} 尚未领取` };
   if (!analysis.doing[type].has(id)) return { verdict: 'unknown', reason: '服务器没有把它列为进行中' };
   if (row.max <= 0) return { verdict: 'unknown', reason: '配置表里没有这个奖励的进度上限' };
@@ -252,7 +255,12 @@ function bagItemCount(index: unknown, item: { type: number; id: number; star: nu
 const ACTIVITY_DATA_NEEDED = '是否可领取取决于活动是否开放，而活动状态要进入对应界面才会拉取，控制台没有这些数据';
 
 /** 礼包的关卡锁定，功能开放时为 `undefined`。 */
-function lockedReason(system: number, counts: StageCounts, tables: GameTables, label: string): ClaimJudgement | undefined {
+function lockedReason(
+  system: number,
+  counts: StageCounts,
+  tables: GameTables,
+  label: string,
+): ClaimJudgement | undefined {
   const lock = systemLock(tables, system, counts);
   return lock.locked ? { verdict: 'locked', reason: `${label}：${lock.tip}` } : undefined;
 }
@@ -264,7 +272,11 @@ function lockedReason(system: number, counts: StageCounts, tables: GameTables, l
  * 才是 `claimable`。
  */
 export function judgeActionAward(
-  tables: GameTables, award: ActionAwardState, counts: StageCounts, now: number, index?: unknown,
+  tables: GameTables,
+  award: ActionAwardState,
+  counts: StageCounts,
+  now: number,
+  index?: unknown,
 ): ClaimJudgement {
   const row = tables.actionAwards[String(award.actionId)];
   if (row === undefined) return { verdict: 'unknown', reason: '配置表里没有这个行动奖励，客户端不认识它' };
@@ -291,18 +303,34 @@ export function judgeActionAward(
       return CLAIMABLE;
     }
     case ACTION_AWARD_TYPE.MoonGift:
-      return lockedReason(SYSTEM_UNLOCK.MoonGift, counts, tables, '圆月礼包')
-        ?? { verdict: 'unknown', reason: `圆月礼包${ACTIVITY_DATA_NEEDED}` };
+      return (
+        lockedReason(SYSTEM_UNLOCK.MoonGift, counts, tables, '圆月礼包') ?? {
+          verdict: 'unknown',
+          reason: `圆月礼包${ACTIVITY_DATA_NEEDED}`,
+        }
+      );
     case ACTION_AWARD_TYPE.PeriodicGift:
-      return lockedReason(SYSTEM_UNLOCK.PeriodicGift, counts, tables, '时光赠礼')
-        ?? { verdict: 'unknown', reason: `时光赠礼${ACTIVITY_DATA_NEEDED}` };
+      return (
+        lockedReason(SYSTEM_UNLOCK.PeriodicGift, counts, tables, '时光赠礼') ?? {
+          verdict: 'unknown',
+          reason: `时光赠礼${ACTIVITY_DATA_NEEDED}`,
+        }
+      );
     case ACTION_AWARD_TYPE.ProcurementStationReturn:
     case ACTION_AWARD_TYPE.ProcurementStationActivity:
-      return lockedReason(SYSTEM_UNLOCK.ProcurementStation, counts, tables, '联邦采购站')
-        ?? { verdict: 'unknown', reason: `联邦采购站${ACTIVITY_DATA_NEEDED}` };
+      return (
+        lockedReason(SYSTEM_UNLOCK.ProcurementStation, counts, tables, '联邦采购站') ?? {
+          verdict: 'unknown',
+          reason: `联邦采购站${ACTIVITY_DATA_NEEDED}`,
+        }
+      );
     case ACTION_AWARD_TYPE.EnergyGift:
-      return lockedReason(SYSTEM_UNLOCK.EnergyGift, counts, tables, '活力礼包')
-        ?? { verdict: 'unknown', reason: `活力礼包${ACTIVITY_DATA_NEEDED}` };
+      return (
+        lockedReason(SYSTEM_UNLOCK.EnergyGift, counts, tables, '活力礼包') ?? {
+          verdict: 'unknown',
+          reason: `活力礼包${ACTIVITY_DATA_NEEDED}`,
+        }
+      );
     case ACTION_AWARD_TYPE.StarDomainDailyFuel:
     case ACTION_AWARD_TYPE.StarRaceDailyFuel:
     case ACTION_AWARD_TYPE.CoopCardBattleDailyFuel:
@@ -316,14 +344,21 @@ export function judgeActionAward(
 function platformAction(actionId: number): ClaimJudgement {
   const unsupported = (reason: string): ClaimJudgement => ({ verdict: 'unsupported', reason });
   switch (actionId) {
-    case 0: return unsupported('游戏俱乐部奖励走另一条请求（UpCmdGameClubGain），且要先完成俱乐部任务');
-    case 1: return unsupported('要从桌面图标启动游戏后才能领取');
-    case 2: return unsupported('要先添加到我的小程序才能领取');
+    case 0:
+      return unsupported('游戏俱乐部奖励走另一条请求（UpCmdGameClubGain），且要先完成俱乐部任务');
+    case 1:
+      return unsupported('要从桌面图标启动游戏后才能领取');
+    case 2:
+      return unsupported('要先添加到我的小程序才能领取');
     case 3:
-    case 4: return unsupported('提交问卷后才能领取');
-    case 5: return unsupported('仅抖音：关注后才能领取');
-    case 15: return unsupported('仅支付宝：回归访问奖励');
-    default: return { verdict: 'unknown', reason: `客户端不认识这种行动奖励（#${actionId}）` };
+    case 4:
+      return unsupported('提交问卷后才能领取');
+    case 5:
+      return unsupported('仅抖音：关注后才能领取');
+    case 15:
+      return unsupported('仅支付宝：回归访问奖励');
+    default:
+      return { verdict: 'unknown', reason: `客户端不认识这种行动奖励（#${actionId}）` };
   }
 }
 

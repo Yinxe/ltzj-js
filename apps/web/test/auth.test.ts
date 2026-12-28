@@ -81,7 +81,10 @@ test('request-code: only @qq.com, and not twice within a minute', async () => {
   assert.match(first.body.devCode ?? '', /^\d{6}$/);
   assert.equal(first.body.ttlSeconds, 600);
   assert.equal(first.body.resendAfter, 60);
-  assert.ok(lines.some((line) => line.includes('reader@qq.com 的注册验证码')), lines.join('\n'));
+  assert.ok(
+    lines.some((line) => line.includes('reader@qq.com 的注册验证码')),
+    lines.join('\n'),
+  );
   const second = await post<ApiError>('/api/auth/request-code', { email: 'reader@qq.com' });
   assert.equal(second.status, 429);
   assert.match(second.body.error, /秒后再试/);
@@ -93,7 +96,11 @@ test('register: a wrong code is rejected five times at most, then even the right
   const code = await post<RequestCodeResult>('/api/auth/request-code', { email });
   const right = (code.body as RequestCodeResult).devCode as string;
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const reply = await post<ApiError>('/api/auth/register', { email, code: wrongCode(right), password: 'password-123' });
+    const reply = await post<ApiError>('/api/auth/register', {
+      email,
+      code: wrongCode(right),
+      password: 'password-123',
+    });
     assert.equal(reply.status, 400, `attempt ${attempt}`);
     assert.equal(reply.body.error, '验证码不对，请核对后重试');
   }

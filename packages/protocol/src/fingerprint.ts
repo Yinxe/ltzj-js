@@ -139,19 +139,29 @@ export const ANDROID_CONSCRYPT_TLS: TlsFingerprint = {
   ],
   curves: 'X25519:P-256:P-384:P-521',
   sigalgs: [
-    'ECDSA+SHA256', 'ECDSA+SHA384', 'ECDSA+SHA512',
-    'RSA-PSS+SHA256', 'RSA-PSS+SHA384', 'RSA-PSS+SHA512',
-    'RSA+SHA256', 'RSA+SHA384', 'RSA+SHA512',
-    'ECDSA+SHA1', 'RSA+SHA1',
+    'ECDSA+SHA256',
+    'ECDSA+SHA384',
+    'ECDSA+SHA512',
+    'RSA-PSS+SHA256',
+    'RSA-PSS+SHA384',
+    'RSA-PSS+SHA512',
+    'RSA+SHA256',
+    'RSA+SHA384',
+    'RSA+SHA512',
+    'ECDSA+SHA1',
+    'RSA+SHA1',
   ].join(':'),
   alpn: ['http/1.1'],
   source: 'Android 13 Conscrypt defaults through java.net.HttpsURLConnection',
-  gap: 'Node/OpenSSL fixes the ClientHello extension order, so the JA3 hash is not Conscrypt\'s; '
-    + 'cipher list, groups, signature algorithms, TLS versions and ALPN are.',
+  gap:
+    "Node/OpenSSL fixes the ClientHello extension order, so the JA3 hash is not Conscrypt's; " +
+    'cipher list, groups, signature algorithms, TLS versions and ALPN are.',
 };
 
 /** 用于日志的可读单行描述。 */
 export function describeTlsFingerprint(profile: TlsFingerprint): string {
-  return `${profile.name}: ${profile.minVersion}..${profile.maxVersion}, ${profile.ciphers.length} ciphers, `
-    + `curves ${profile.curves}, alpn ${profile.alpn.join('/')}`;
+  return (
+    `${profile.name}: ${profile.minVersion}..${profile.maxVersion}, ${profile.ciphers.length} ciphers, ` +
+    `curves ${profile.curves}, alpn ${profile.alpn.join('/')}`
+  );
 }

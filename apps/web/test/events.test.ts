@@ -20,8 +20,14 @@ test('EventBus: publish reaches every subscriber once, with ids that only go up'
   bus.publish('echo', { message: 'again' });
   assert.deepEqual(seen, ['request#1', 'echo#2']);
   assert.equal(other.length, 3);
-  assert.deepEqual(bus.pastEvents().map((event) => event.id), [1, 2, 3]);
-  assert.ok(bus.pastEvents().every((event) => event.at > 0), 'each event carries its time');
+  assert.deepEqual(
+    bus.pastEvents().map((event) => event.id),
+    [1, 2, 3],
+  );
+  assert.ok(
+    bus.pastEvents().every((event) => event.at > 0),
+    'each event carries its time',
+  );
 });
 
 interface EchoData {
@@ -31,7 +37,11 @@ interface EchoData {
 test('EventBus: a new subscriber is given the past, from after the id it has already seen', () => {
   const bus = new EventBus({ history: 3 });
   for (const letter of ['a', 'b', 'c', 'd']) bus.publish('request', letter);
-  assert.deepEqual(bus.pastEvents().map((event) => event.data), ['b', 'c', 'd'], 'only the last three are kept');
+  assert.deepEqual(
+    bus.pastEvents().map((event) => event.data),
+    ['b', 'c', 'd'],
+    'only the last three are kept',
+  );
 
   const fresh: string[] = [];
   bus.subscribe((event) => fresh.push(event.data as string));
@@ -58,7 +68,14 @@ test('EventBus: onUserPresence fires when a user first connects and when their l
   offA();
   assert.deepEqual(seen, [[7, true]], 'one of two streams closing is not a disconnect');
   offB();
-  assert.deepEqual(seen, [[7, true], [7, false]], 'the last stream closing is a disconnect');
+  assert.deepEqual(
+    seen,
+    [
+      [7, true],
+      [7, false],
+    ],
+    'the last stream closing is a disconnect',
+  );
   anon();
   assert.equal(bus.listenerCount, 0);
   offPresence();
@@ -83,7 +100,12 @@ test('EventBus: ownerId tags a user event and a filter scopes a stream to that u
   const all: string[] = [];
   const mine: string[] = [];
   bus.subscribe((event) => all.push(`${event.kind}:${event.ownerId ?? '-'}`));
-  bus.subscribe((event) => mine.push(event.kind), 0, undefined, (event) => event.ownerId === 7);
+  bus.subscribe(
+    (event) => mine.push(event.kind),
+    0,
+    undefined,
+    (event) => event.ownerId === 7,
+  );
   const global = bus.publish('request', {});
   const other = bus.publish('qr', {}, { ownerId: 8 });
   const own = bus.publish('account', {}, { ownerId: 7 });
@@ -94,6 +116,11 @@ test('EventBus: ownerId tags a user event and a filter scopes a stream to that u
   assert.deepEqual(mine, ['account'], 'the filtered stream only sees its owner');
 
   const past: string[] = [];
-  bus.subscribe((event) => past.push(event.kind), 0, undefined, (event) => event.ownerId === 8);
+  bus.subscribe(
+    (event) => past.push(event.kind),
+    0,
+    undefined,
+    (event) => event.ownerId === 8,
+  );
   assert.deepEqual(past, ['qr'], 'the kept history is filtered too');
 });

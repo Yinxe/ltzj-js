@@ -55,8 +55,7 @@ function ValidCdkeyRow({
           <code className="font-mono text-sm font-semibold break-all">{entry.code}</code>
           {entry.isNew && (
             <Badge>
-              <Sparkles />
-              新
+              <Sparkles />新
             </Badge>
           )}
           {expiringSoon && (
@@ -242,7 +241,10 @@ export function CdkeyModule({ accountId, online }: { accountId: number; online: 
               </Alert>
             )}
             {actionError !== undefined && (
-              <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+              <p
+                className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive"
+                role="alert"
+              >
                 <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
                 <span className="break-words">{actionError}</span>
               </p>
@@ -269,9 +271,7 @@ export function CdkeyModule({ accountId, online }: { accountId: number; online: 
                     {pendingAll ? '批量兑换中…' : `一键使用全部有效码（${valid.length}）`}
                   </Button>
                 </div>
-                {!online && (
-                  <p className="text-xs text-muted-foreground">账号离线，上线后才能兑换兑换码。</p>
-                )}
+                {!online && <p className="text-xs text-muted-foreground">账号离线，上线后才能兑换兑换码。</p>}
                 <Tabs
                   value={activeTab}
                   onValueChange={(value) => setTab(value === 'used' ? 'used' : 'valid')}

@@ -30,7 +30,10 @@ test('redeemCdkeys sends every code once with jittered pauses and bounded concur
       },
     },
   );
-  assert.deepEqual(results.map((result) => result.code), ['A', 'B', 'C', 'D']);
+  assert.deepEqual(
+    results.map((result) => result.code),
+    ['A', 'B', 'C', 'D'],
+  );
   assert.ok(results.every((result) => result.ok));
   assert.deepEqual(delays, [20, 20, 20, 20], 'each request draws its own pause from [10, 30]');
   assert.equal(maxActive, 2, 'two requests were in flight at once, no more');
@@ -46,13 +49,19 @@ test('redeemCdkeys keeps input order, captures throws and handles an empty list'
     },
     { concurrency: 3, minDelayMs: 0, maxDelayMs: 0 },
   );
-  assert.deepEqual(results.map((result) => [result.code, result.ok]), [
-    ['slow', true],
-    ['fast', true],
-    ['boom', false],
-  ]);
+  assert.deepEqual(
+    results.map((result) => [result.code, result.ok]),
+    [
+      ['slow', true],
+      ['fast', true],
+      ['boom', false],
+    ],
+  );
   assert.match(results[2]?.message ?? '', /nope/);
-  assert.deepEqual(await redeemCdkeys([], async () => {
-    throw new Error('should not be sent');
-  }), []);
+  assert.deepEqual(
+    await redeemCdkeys([], async () => {
+      throw new Error('should not be sent');
+    }),
+    [],
+  );
 });

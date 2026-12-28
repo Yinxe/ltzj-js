@@ -24,7 +24,23 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
@@ -36,7 +52,21 @@ const APK_ASSETS = path.join(ROOT, 'apk-extract/assets');
 const DEFAULT_ROOT = path.join(ROOT, 'hot-update');
 const USTAR = Buffer.from('ustar\0', 'latin1');
 const WASM_MAGIC = Buffer.from([0, 0x61, 0x73, 0x6d]);
-const TYPE = { 0: 'file', 1: 'link', 2: 'symlink', 3: 'character-device', 4: 'block-device', 5: 'directory', 6: 'fifo', 7: 'contiguous-file', 72: 'pax-header', 55: 'pax-global-header', 27: 'gnu-long-link-path', 28: 'gnu-long-path', 30: 'gnu-long-path' };
+const TYPE = {
+  0: 'file',
+  1: 'link',
+  2: 'symlink',
+  3: 'character-device',
+  4: 'block-device',
+  5: 'directory',
+  6: 'fifo',
+  7: 'contiguous-file',
+  72: 'pax-header',
+  55: 'pax-global-header',
+  27: 'gnu-long-link-path',
+  28: 'gnu-long-path',
+  30: 'gnu-long-path',
+};
 const CODE = /\.(jsc|js|mjs|cjs)$/i;
 const CONFIG_AUTO = /1bac6736-a930-4dfe-b683-82e9235c5094\.[0-9a-f]{5}\.bin$/; // config/auto 的 uuid 从不变，变化的是它的 hash
 // @ltzj/ns 提供的 ns wasm；其资源 uuid 来自 APK 的 assets/resources/native/07/076d9b02-…
@@ -68,17 +98,23 @@ const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest(
 /** 包内的 wasm 在只有一个或位于 ns 资源的 uuid 下时就是 ns wasm：替换 @ltzj/ns 自带的副本。 */
 function syncNsWasm(outDir, entries) {
   const pick = entries.length === 1 ? entries[0] : entries.find((entry) => entry.includes(NS_WASM_UUID));
-  if (!pick) return log(`wasm     several wasm files and none under the ns asset uuid: copy the right one to ${path.relative(ROOT, NS_WASM)} by hand`);
+  if (!pick)
+    return log(
+      `wasm     several wasm files and none under the ns asset uuid: copy the right one to ${path.relative(ROOT, NS_WASM)} by hand`,
+    );
   const next = sha256(path.join(outDir, pick));
   const current = existsSync(NS_WASM) ? sha256(NS_WASM) : null;
-  if (next === current) return log(`wasm     ${path.relative(ROOT, NS_WASM)} already carries this file (sha256 ${current})`);
+  if (next === current)
+    return log(`wasm     ${path.relative(ROOT, NS_WASM)} already carries this file (sha256 ${current})`);
   copyFileSync(path.join(outDir, pick), NS_WASM);
   log(`wasm     ${path.relative(ROOT, NS_WASM)} replaced with ${pick}: the update ships a new ns wasm`);
   log(`         sha256 ${current ?? 'none'} -> ${next}; commit it, and check that loadNs() still passes selfCheck()`);
 }
 function cloverEnv() {
   const env = {};
-  for (const m of readFileSync(path.join(APK_ASSETS, 'cloverEnv.js'), 'utf8').matchAll(/(\w+)\s*:\s*("[^"]*"|true|false|-?[\d.]+)/g)) {
+  for (const m of readFileSync(path.join(APK_ASSETS, 'cloverEnv.js'), 'utf8').matchAll(
+    /(\w+)\s*:\s*("[^"]*"|true|false|-?[\d.]+)/g,
+  )) {
     env[m[1]] = JSON.parse(m[2]);
   }
   return env;
@@ -93,7 +129,10 @@ async function getJson(url) {
 function md5File(file) {
   return new Promise((resolve, reject) => {
     const hash = createHash('md5');
-    createReadStream(file).on('data', (chunk) => hash.update(chunk)).on('end', () => resolve(hash.digest('hex'))).on('error', reject);
+    createReadStream(file)
+      .on('data', (chunk) => hash.update(chunk))
+      .on('end', () => resolve(hash.digest('hex')))
+      .on('error', reject);
   });
 }
 
@@ -156,14 +195,19 @@ class TarStream {
       if (this.state === 'header') {
         const block = this.take(512);
         if (!block) return;
-        if (block.every((b) => b === 0)) { // 归档结束标记
+        if (block.every((b) => b === 0)) {
+          // 归档结束标记
           this.state = 'eof';
           return;
         }
         const header = parseHeader(block, this);
         this.remaining = header.size;
         this.padding = (512 - (header.size % 512)) % 512;
-        const isAux = header.type === 'gnu-long-path' || header.type === 'gnu-long-link-path' || header.type === 'pax-header' || header.type === 'pax-global-header';
+        const isAux =
+          header.type === 'gnu-long-path' ||
+          header.type === 'gnu-long-link-path' ||
+          header.type === 'pax-header' ||
+          header.type === 'pax-global-header';
         if (isAux) {
           this.aux = { type: header.type, chunks: [] };
           this.state = 'aux';
@@ -231,7 +275,8 @@ function decodeStr(block, offset, length) {
 
 function decodeOct(block, offset, length) {
   const field = block.subarray(offset, offset + length);
-  if (field[0] & 0x80) { // 超过 8 GB 的大小使用 GNU base-256 编码
+  if (field[0] & 0x80) {
+    // 超过 8 GB 的大小使用 GNU base-256 编码
     let value = 0n;
     for (const b of field) value = (value << 8n) | BigInt(b);
     return Number(BigInt.asIntN(64, value));
@@ -270,7 +315,16 @@ function safeJoin(root, name) {
 }
 
 async function extract(file, outDir, only) {
-  const stats = { entries: 0, files: 0, bytes: 0, written: 0, skipped: 0, byExt: new Map(), md5: new Map(), names: new Set() };
+  const stats = {
+    entries: 0,
+    files: 0,
+    bytes: 0,
+    written: 0,
+    skipped: 0,
+    byExt: new Map(),
+    md5: new Map(),
+    names: new Set(),
+  };
   let current = null;
   const tar = new TarStream({
     start: (header) => {
@@ -344,7 +398,10 @@ const byExt = (list) => {
     const ext = path.extname(name).toLowerCase() || '(none)';
     counts.set(ext, (counts.get(ext) ?? 0) + 1);
   }
-  return [...counts].sort((a, b) => b[1] - a[1]).map(([ext, n]) => `${ext} ${n}`).join(', ');
+  return [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .map(([ext, n]) => `${ext} ${n}`)
+    .join(', ');
 };
 
 function findMainBundle(dir) {
@@ -381,7 +438,13 @@ async function main() {
   if (flags.help) {
     const lines = readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n');
     const end = lines.findIndex((l, i) => i > 1 && /^\s*\*\//.test(l));
-    log(lines.slice(2, end).map((l) => l.replace(/^ \* ?/, '')).join('\n').trim());
+    log(
+      lines
+        .slice(2, end)
+        .map((l) => l.replace(/^ \* ?/, ''))
+        .join('\n')
+        .trim(),
+    );
     return;
   }
   const env = cloverEnv();
@@ -396,29 +459,36 @@ async function main() {
   const to = flags.to ?? publish.version.hash;
   log(`base     ${base}`);
   log(`local    ${from} (${iso(local.gitTimestamp)}) ${path.relative(ROOT, local.file)}`);
-  log(`remote   ${to} (${iso(publish.version.timestamp)}), forceHotUpdate ${publish.forceHotUpdate.hash}, forceUpgrade ${publish.forceUpgrade.hash} (${iso(publish.forceUpgrade.timestamp)})`);
+  log(
+    `remote   ${to} (${iso(publish.version.timestamp)}), forceHotUpdate ${publish.forceHotUpdate.hash}, forceUpgrade ${publish.forceUpgrade.hash} (${iso(publish.forceUpgrade.timestamp)})`,
+  );
   if (from === to) return log('up to date');
-  if (local.gitTimestamp > publish.version.timestamp) return log('local build is newer than the published one: no update');
+  if (local.gitTimestamp > publish.version.timestamp)
+    return log('local build is newer than the published one: no update');
   if (publish.forceUpgrade.hash.length > 0 && local.gitTimestamp < publish.forceUpgrade.timestamp && !flags.to) {
     return log(`this build predates forceUpgrade: the game would send the user to install ${publish.packageUrl}`);
   }
 
   const name = `${from}-${to}`;
-  const diffInfo = await getJson(`${base}/diff-ver/${name}.json`).catch((err) => die(`${err.message}\nno package for ${name}; the CDN keeps only the from->to pairs it was built for`));
+  const diffInfo = await getJson(`${base}/diff-ver/${name}.json`).catch((err) =>
+    die(`${err.message}\nno package for ${name}; the CDN keeps only the from->to pairs it was built for`),
+  );
   log(`diff     ${name}: ${(diffInfo.zipSize / 1048576).toFixed(1)} MB, md5 ${diffInfo.zipMd5}`);
   if (flags.check) return;
 
   const pkg = path.join(root, 'diff-pkg', `${name}.diff`);
   await ensurePackage(`${base}/diff-pkg/${name}.diff`, pkg, diffInfo);
   mkdirSync(path.join(root, 'diff-ver'), { recursive: true });
-  writeFileSync(path.join(root, 'diff-ver', `${name}.json`), JSON.stringify(diffInfo) + '\n');
-  writeFileSync(path.join(root, 'top-version.json'), JSON.stringify(publish, null, 1) + '\n');
+  writeFileSync(path.join(root, 'diff-ver', `${name}.json`), `${JSON.stringify(diffInfo)}\n`);
+  writeFileSync(path.join(root, 'top-version.json'), `${JSON.stringify(publish, null, 1)}\n`);
 
   const outDir = path.join(root, to);
   const only = flags.only ? new RegExp(flags.only) : null;
   log(`extract  ${path.relative(ROOT, pkg)} -> ${path.relative(ROOT, outDir)}${only ? ` (only /${flags.only}/)` : ''}`);
   const stats = await extract(pkg, outDir, only);
-  log(`         ${stats.blocks} LZ4 blocks, ${(stats.plainBytes / 1048576).toFixed(1)} MB plain in ${stats.seconds.toFixed(1)}s: ${stats.entries} entries, ${stats.files} files (${(stats.bytes / 1048576).toFixed(1)} MB), ${stats.written} written, ${stats.skipped} skipped`);
+  log(
+    `         ${stats.blocks} LZ4 blocks, ${(stats.plainBytes / 1048576).toFixed(1)} MB plain in ${stats.seconds.toFixed(1)}s: ${stats.entries} entries, ${stats.files} files (${(stats.bytes / 1048576).toFixed(1)} MB), ${stats.written} written, ${stats.skipped} skipped`,
+  );
   log(`         files by extension: ${byExt(stats.names)}`);
 
   const newManifest = JSON.parse(readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
@@ -435,14 +505,25 @@ async function main() {
     else verified++;
     if (!changedSet.has(entry)) reshipped++;
   }
-  log(`manifest ${newManifest.gitHash} (${iso(newManifest.gitTimestamp)}): ${Object.keys(newManifest.files).length} files`);
-  log(`         vs ${from}: ${report.changed.length} changed, ${report.added.length} added, ${report.removed.length} removed, ${report.unchanged} unchanged`);
+  log(
+    `manifest ${newManifest.gitHash} (${iso(newManifest.gitTimestamp)}): ${Object.keys(newManifest.files).length} files`,
+  );
+  log(
+    `         vs ${from}: ${report.changed.length} changed, ${report.added.length} added, ${report.removed.length} removed, ${report.unchanged} unchanged`,
+  );
   log(`         changed+added by extension: ${byExt([...report.changed, ...report.added])}`);
-  log(`         ${verified} extracted files match the manifest${mismatches.length ? `, ${mismatches.length} MISMATCH: ${mismatches.slice(0, 5).join(', ')}` : ''}; ${reshipped} entries were unchanged files shipped again`);
+  log(
+    `         ${verified} extracted files match the manifest${mismatches.length ? `, ${mismatches.length} MISMATCH: ${mismatches.slice(0, 5).join(', ')}` : ''}; ${reshipped} entries were unchanged files shipped again`,
+  );
   if (mismatches.length) process.exitCode = 1;
-  for (const [label, list] of [['changed', report.changed], ['added', report.added], ['removed', report.removed]]) {
+  for (const [label, list] of [
+    ['changed', report.changed],
+    ['added', report.added],
+    ['removed', report.removed],
+  ]) {
     const code = list.filter((f) => CODE.test(f));
-    if (code.length) log(`code ${label.padEnd(8)} ${code.length}: ${code.slice(0, 10).join(', ')}${code.length > 10 ? ' …' : ''}`);
+    if (code.length)
+      log(`code ${label.padEnd(8)} ${code.length}: ${code.slice(0, 10).join(', ')}${code.length > 10 ? ' …' : ''}`);
   }
   const wasms = [];
   for (const entry of stats.names) {
@@ -454,19 +535,38 @@ async function main() {
     if (CONFIG_AUTO.test(entry)) log(`config   ${entry} (config/auto) is in the package`);
   }
   if (wasms.length) syncNsWasm(outDir, wasms);
-  const launchers = [...stats.names].filter((f) => /^(realMain\.js(\.next)?|main\.js|application\.[^.]+\.js|cloverEnv\.js)$/.test(f));
+  const launchers = [...stats.names].filter((f) =>
+    /^(realMain\.js(\.next)?|main\.js|application\.[^.]+\.js|cloverEnv\.js)$/.test(f),
+  );
   if (launchers.length) log(`launcher ${launchers.join(', ')}`);
 
   // 从这里开始该版本算作已安装，因此下一次运行会从它衔接
-  const state = { hash: to, from, appliedAt: new Date().toISOString(), dir: path.relative(ROOT, outDir), partial: only ? flags.only : null };
+  const state = {
+    hash: to,
+    from,
+    appliedAt: new Date().toISOString(),
+    dir: path.relative(ROOT, outDir),
+    partial: only ? flags.only : null,
+  };
   const stateFile = path.join(root, 'current.json');
-  const saveState = () => writeFileSync(stateFile, JSON.stringify(state, null, 1) + '\n');
+  const saveState = () => writeFileSync(stateFile, `${JSON.stringify(state, null, 1)}\n`);
   saveState();
   if (flags['no-decrypt']) return log(`state    ${path.relative(ROOT, stateFile)}`);
   const decrypted = `${outDir}.decrypted`;
   state.decrypted = path.relative(ROOT, decrypted);
   log(`decrypt  jsc -> ${path.relative(ROOT, decrypted)}`);
-  const run = spawnSync('python3', ['-I', path.join(ROOT, 'scripts/decrypt/jsc_all.py'), outDir, '--out', decrypted, ...(flags.key ? ['--key', flags.key] : [])], { encoding: 'utf8' });
+  const run = spawnSync(
+    'python3',
+    [
+      '-I',
+      path.join(ROOT, 'scripts/decrypt/jsc_all.py'),
+      outDir,
+      '--out',
+      decrypted,
+      ...(flags.key ? ['--key', flags.key] : []),
+    ],
+    { encoding: 'utf8' },
+  );
   if (run.status !== 0) die(`jsc_all.py exited with ${run.status}\n${run.stdout}${run.stderr}`);
   for (const line of run.stdout.split('\n')) if (/^(wasm:|done:)|FAIL/.test(line)) log(`         ${line}`);
 
@@ -475,26 +575,54 @@ async function main() {
   if (bundle) {
     const now = versionOf(bundle);
     const old = before ? versionOf(before) : null;
-    Object.assign(state, { bundle: path.relative(ROOT, bundle), buildVersion: now.buildVersion, clientVersion: now.clientVersion });
+    Object.assign(state, {
+      bundle: path.relative(ROOT, bundle),
+      buildVersion: now.buildVersion,
+      clientVersion: now.clientVersion,
+    });
     log(`bundle   ${state.bundle}`);
-    log(`version  buildVersion ${old?.buildVersion} -> ${now.buildVersion}, clientVersion ${old?.clientVersion} -> ${now.clientVersion}`);
+    log(
+      `version  buildVersion ${old?.buildVersion} -> ${now.buildVersion}, clientVersion ${old?.clientVersion} -> ${now.clientVersion}`,
+    );
     if (old) {
       const added = [...now.commands].filter((c) => !old.commands.has(c));
       const removed = [...old.commands].filter((c) => !now.commands.has(c));
-      log(`commands +${added.length}${added.length ? `: ${added.join(', ')}` : ''}; -${removed.length}${removed.length ? `: ${removed.join(', ')}` : ''}`);
+      log(
+        `commands +${added.length}${added.length ? `: ${added.join(', ')}` : ''}; -${removed.length}${removed.length ? `: ${removed.join(', ')}` : ''}`,
+      );
     }
     if (!flags['no-catalog']) {
-      log('catalog  rebuilding packages/protocol/data/api.json, command-names.ts and docs/api-catalog.md from the new bundle');
+      log(
+        'catalog  rebuilding packages/protocol/data/api.json, command-names.ts and docs/api-catalog.md from the new bundle',
+      );
       const auto = [...stats.names].find((f) => CONFIG_AUTO.test(f));
-      const catalog = spawnSync('python3', ['-I', path.join(ROOT, 'scripts/net/catalog.py'), '--bundle', bundle, ...(auto ? ['--auto', path.join(outDir, auto)] : [])], { encoding: 'utf8' });
+      const catalog = spawnSync(
+        'python3',
+        [
+          '-I',
+          path.join(ROOT, 'scripts/net/catalog.py'),
+          '--bundle',
+          bundle,
+          ...(auto ? ['--auto', path.join(outDir, auto)] : []),
+        ],
+        { encoding: 'utf8' },
+      );
       if (catalog.status !== 0) die(`catalog.py exited with ${catalog.status}\n${catalog.stdout}${catalog.stderr}`);
       for (const line of catalog.stdout.split('\n').filter(Boolean)) log(`         ${line}`);
       // 领取校验所需的表（解锁关卡、奖励行、动作奖励）来自同一次更新
       log('config   rebuilding packages/features/src/generated/game-tables.ts from the new config tables');
       // current.json 只会在下面重写，因此显式指定新的 bundle 和资源
-      const tables = spawnSync(process.execPath, [
-        path.join(ROOT, 'scripts/config/extract.mjs'), '--bundle', bundle, '--resources', path.join(outDir, 'assets/resources'),
-      ], { encoding: 'utf8' });
+      const tables = spawnSync(
+        process.execPath,
+        [
+          path.join(ROOT, 'scripts/config/extract.mjs'),
+          '--bundle',
+          bundle,
+          '--resources',
+          path.join(outDir, 'assets/resources'),
+        ],
+        { encoding: 'utf8' },
+      );
       if (tables.status !== 0) die(`extract.mjs exited with ${tables.status}\n${tables.stdout}${tables.stderr}`);
       for (const line of tables.stdout.split('\n').filter(Boolean)) log(`         ${line}`);
     }

@@ -201,7 +201,7 @@ export class Lz4FrameDecoder {
           const b = this.take(2);
           if (!b) return;
           const flg = b[0];
-          if ((flg >> 6) !== 1) throw new Error(`lz4 frame: unsupported version ${(flg >> 6)}`);
+          if (flg >> 6 !== 1) throw new Error(`lz4 frame: unsupported version ${flg >> 6}`);
           this.blockChecksum = (flg & 0x10) !== 0;
           this.contentChecksum = (flg & 0x04) !== 0;
           this.dictIdBytes = (flg & 0x03) * 4;

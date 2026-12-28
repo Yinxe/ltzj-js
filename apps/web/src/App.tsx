@@ -18,12 +18,40 @@ export function App() {
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<Overview />} />
-        <Route path="game" element={<RequireLogin><Accounts /></RequireLogin>} />
-        <Route path="game/accounts/:id" element={<RequireLogin><AccountDetail /></RequireLogin>} />
-        <Route path="events" element={<RequireAdmin><Events /></RequireAdmin>} />
+        <Route
+          path="game"
+          element={
+            <RequireLogin>
+              <Accounts />
+            </RequireLogin>
+          }
+        />
+        <Route
+          path="game/accounts/:id"
+          element={
+            <RequireLogin>
+              <AccountDetail />
+            </RequireLogin>
+          }
+        />
+        <Route
+          path="events"
+          element={
+            <RequireAdmin>
+              <Events />
+            </RequireAdmin>
+          }
+        />
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
-        <Route path="admin/users" element={<RequireAdmin><Users /></RequireAdmin>} />
+        <Route
+          path="admin/users"
+          element={
+            <RequireAdmin>
+              <Users />
+            </RequireAdmin>
+          }
+        />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

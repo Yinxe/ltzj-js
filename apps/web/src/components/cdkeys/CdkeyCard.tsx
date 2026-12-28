@@ -76,8 +76,7 @@ function CdkeyRow({
           <code className="font-mono text-sm font-semibold break-all">{entry.code}</code>
           {entry.isNew && (
             <Badge>
-              <Sparkles />
-              新
+              <Sparkles />新
             </Badge>
           )}
           {expiringSoon && (
@@ -105,7 +104,11 @@ function CdkeyRow({
       <Button
         variant={copied ? 'secondary' : 'outline'}
         size="sm"
-        className={copied ? 'shrink-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'shrink-0'}
+        className={
+          copied
+            ? 'shrink-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+            : 'shrink-0'
+        }
         aria-label={`复制兑换码 ${entry.code}`}
         onClick={() => onCopy(entry.code)}
       >
@@ -158,7 +161,10 @@ export function CdkeyCard() {
     setStore((previous) => markCdkeyUsed(previous, code, Date.now()));
     setCopiedCode(code);
     clearTimeout(copyTimer.current);
-    copyTimer.current = setTimeout(() => setCopiedCode((current) => (current === code ? undefined : current)), COPIED_MS);
+    copyTimer.current = setTimeout(
+      () => setCopiedCode((current) => (current === code ? undefined : current)),
+      COPIED_MS,
+    );
   }
 
   return (

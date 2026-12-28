@@ -29,5 +29,5 @@ export class CdkeyError extends Error {
 
 /** 用于错误的一行描述，无论是否带有 `code`。 */
 export function describeError(err: unknown): string {
-  return err instanceof Error ? (err.message || err.name) : String(err);
+  return err instanceof Error ? err.message || err.name : String(err);
 }

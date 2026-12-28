@@ -80,7 +80,9 @@ export function Overview() {
                   <Skeleton className="h-4 w-48" />
                 </div>
               ) : health.isError ? (
-                <p className="text-destructive">{health.error instanceof Error ? health.error.message : '服务不可用'}</p>
+                <p className="text-destructive">
+                  {health.error instanceof Error ? health.error.message : '服务不可用'}
+                </p>
               ) : (
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
                   <dt className="text-muted-foreground">已运行</dt>
@@ -90,7 +92,9 @@ export function Overview() {
                   <dt className="text-muted-foreground">进程</dt>
                   <dd>
                     pid {health.data.pid}
-                    <span className="text-muted-foreground">，启动于 {new Date(health.data.startedAt).toLocaleTimeString()}</span>
+                    <span className="text-muted-foreground">
+                      ，启动于 {new Date(health.data.startedAt).toLocaleTimeString()}
+                    </span>
                   </dd>
                 </dl>
               )}

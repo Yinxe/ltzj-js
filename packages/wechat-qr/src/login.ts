@@ -128,10 +128,13 @@ export class WeChatQrLogin implements CredentialProvider {
     const controller = new AbortController();
     this.running = controller;
     let timedOut = false;
-    const timer = this.timeoutMs === undefined ? undefined : setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, this.timeoutMs);
+    const timer =
+      this.timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, this.timeoutMs);
     timer?.unref();
     try {
       const ticket = await this.ticket(controller.signal);
@@ -167,12 +170,15 @@ export class WeChatQrLogin implements CredentialProvider {
   /** `WXLoginPlugin.requireQRCode` → `onAuthGotQrcode` → `LoginActivity.onGetWxQRCode`。 */
   private async qrcode(ticket: string, signal: AbortSignal): Promise<{ uuid: string }> {
     const startedAt = this.now();
-    const answer = await this.wechat.fetchQrcode({
-      appId: this.appId,
-      nonce: randomNonce(this.random),
-      timestamp: String(Math.floor(this.now() / 1000)),
-      ticket,
-    }, signal);
+    const answer = await this.wechat.fetchQrcode(
+      {
+        appId: this.appId,
+        nonce: randomNonce(this.random),
+        timestamp: String(Math.floor(this.now() / 1000)),
+        ticket,
+      },
+      signal,
+    );
     const read = readQrImage(answer.image);
     const qr: QrCodeEvent = {
       uuid: answer.uuid,
@@ -214,7 +220,10 @@ export class WeChatQrLogin implements CredentialProvider {
       }
       last = poll.status;
       if (poll.status === WX_QR_STATUS.SCANNED) {
-        this.log.info('scanned, waiting for the confirmation on the phone', { event: 'scanned', data: { poll: pollCount } });
+        this.log.info('scanned, waiting for the confirmation on the phone', {
+          event: 'scanned',
+          data: { poll: pollCount },
+        });
         this.listeners.emit('scanned');
       } else if (poll.status === WX_QR_STATUS.CONFIRMED && poll.code !== undefined) {
         this.log.info('confirmed', { event: 'confirmed', data: { poll: pollCount } });
@@ -235,7 +244,8 @@ export class WeChatQrLogin implements CredentialProvider {
       return loginResult;
     } catch (err) {
       throw new QrLoginError('ug-login', `the UG server did not accept the WeChat code: ${describeError(err)}`, {
-        cause: err, status: err instanceof UgApiError ? err.code : undefined,
+        cause: err,
+        status: err instanceof UgApiError ? err.code : undefined,
       });
     }
   }

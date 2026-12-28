@@ -118,7 +118,9 @@ export class Auth {
 
   /** `UpCmdXsdkConfig`，走登录连接：获取 UG SDK 的 `{ url, id, key }`。不需要账号。 */
   xsdkConfig(): Promise<GameResponse<{ url: string; id: string; key: string }>> {
-    return this.step('UpCmdXsdkConfig', () => this.protocol.login.send('UpCmdXsdkConfig')) as Promise<GameResponse<{ url: string; id: string; key: string }>>;
+    return this.step('UpCmdXsdkConfig', () => this.protocol.login.send('UpCmdXsdkConfig')) as Promise<
+      GameResponse<{ url: string; id: string; key: string }>
+    >;
   }
 
   /** `UpCmdMaintainInfo`，走登录连接：维护公告，在登录流水线之前检查。 */
@@ -127,7 +129,10 @@ export class Auth {
   }
 
   /** `UpCmdAppLogin`，走登录连接：用 SDK 的 `loginResult` 换取游戏的 `openId`。 */
-  async appLogin(loginResult: XsdkLoginResult, options: AppLoginOptions = {}): Promise<{ openId: string; response: GameResponse }> {
+  async appLogin(
+    loginResult: XsdkLoginResult,
+    options: AppLoginOptions = {},
+  ): Promise<{ openId: string; response: GameResponse }> {
     const input = appLoginInput(loginResult, { channel: this.protocol.catalog.cloverEnv.channel, ...options });
     const response = await this.step('UpCmdAppLogin', () => this.protocol.login.send('UpCmdAppLogin', input));
     const openId = response.openId;
@@ -143,15 +148,22 @@ export class Auth {
   async login(params: LoginParams = {}): Promise<LoginResult> {
     const openId = params.openId ?? this.protocol.session.openId;
     if (!openId) throw new Error('login needs an openId: appLogin() first, or pass { openId }');
-    const response = await this.step('UpCmdLogin', () => this.protocol.front.open('UpCmdLogin', {
-      openId,
-      flowType: params.flowType,
-      paymentType: params.paymentType ?? this.protocol.catalog.cloverEnv.channel,
-      paymentChannel: params.paymentChannel ?? this.protocol.os,
-    })) as LoginResult;
+    const response = (await this.step('UpCmdLogin', () =>
+      this.protocol.front.open('UpCmdLogin', {
+        openId,
+        flowType: params.flowType,
+        paymentType: params.paymentType ?? this.protocol.catalog.cloverEnv.channel,
+        paymentChannel: params.paymentChannel ?? this.protocol.os,
+      }),
+    )) as LoginResult;
     if (response.limit === 1) throw new LoginLimitError(response);
     this.protocol.session.setLogin({
-      uid: response.uid, sid: response.sid, openId, serverId: response.serverId, flowType: response.flowType, registered: response.registered,
+      uid: response.uid,
+      sid: response.sid,
+      openId,
+      serverId: response.serverId,
+      flowType: response.flowType,
+      registered: response.registered,
     });
     return response;
   }
@@ -167,11 +179,17 @@ export class Auth {
     this.log.debug(`${name} →`);
     try {
       const value = await run();
-      this.log.info(`${name} ok`, { event: 'login.step', data: { step: name }, durationMs: this.protocol.clock.localNow() - startedAt });
+      this.log.info(`${name} ok`, {
+        event: 'login.step',
+        data: { step: name },
+        durationMs: this.protocol.clock.localNow() - startedAt,
+      });
       return value;
     } catch (err) {
       this.log.error(`${name} failed: ${describeFailure(err)}`, {
-        event: 'login.step', data: { step: name }, durationMs: this.protocol.clock.localNow() - startedAt,
+        event: 'login.step',
+        data: { step: name },
+        durationMs: this.protocol.clock.localNow() - startedAt,
       });
       throw err;
     }

@@ -331,7 +331,11 @@ export interface GameTables {
   /** `cfg_util_remote`. */
   util: { MarsFunctionAvaliable: number };
   /** 商城：每日免费商品、礼包页签的礼包，以及两者共同指向的商品。 */
-  store: { free: Record<string, StoreFreeRow>; period: Record<string, StorePeriodRow>; goods: Record<string, StoreGoodsRow> };
+  store: {
+    free: Record<string, StoreFreeRow>;
+    period: Record<string, StorePeriodRow>;
+    goods: Record<string, StoreGoodsRow>;
+  };
   /** `cfg_fund_data`：商店基金的阶段，按 `FundType` 分组（0 闯关，1 无尽，2 超维）。 */
   funds: Record<string, FundPhaseRow[]>;
   /** 单次抽取的 `cfg_shop_explore` 行，按 `boxtype`（70 和 71）。 */

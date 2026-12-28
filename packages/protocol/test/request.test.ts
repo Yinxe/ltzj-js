@@ -5,7 +5,14 @@ import { loadCatalogSync } from '../src/catalog.ts';
 
 const catalog = loadCatalogSync();
 const constants = catalog.constants;
-const base = { seq: 1, sid: '', uid: '', timestamp: 1_700_000_000_000, os: 'Android', buildVersion: constants.buildVersion };
+const base = {
+  seq: 1,
+  sid: '',
+  uid: '',
+  timestamp: 1_700_000_000_000,
+  os: 'Android',
+  buildVersion: constants.buildVersion,
+};
 const byName = (name: string) => {
   const cmd = catalog.commands.find((c) => c.name === name && c.channel === 'http');
   if (!cmd) throw new Error(`no command ${name}`);
@@ -15,13 +22,34 @@ const byName = (name: string) => {
 test('head follows the HeadData constructor order and RequestDataBase.doCreate', () => {
   const head = buildHead(byName('UpCmdXsdkConfig'), constants, base);
   assert.deepEqual(Object.keys(head), [
-    'cmdDataSplitLength', 'cmdId', 'cmdLength', 'cmdSequence', 'cmdVersion', 'headVersion', 'timestamp',
-    'crcVerify', 'platform', 'reconnect', 'sid', 'uid', 'os',
+    'cmdDataSplitLength',
+    'cmdId',
+    'cmdLength',
+    'cmdSequence',
+    'cmdVersion',
+    'headVersion',
+    'timestamp',
+    'crcVerify',
+    'platform',
+    'reconnect',
+    'sid',
+    'uid',
+    'os',
   ]);
   assert.deepEqual(head, {
-    cmdDataSplitLength: 0, cmdId: 261, cmdLength: 0, cmdSequence: 1, cmdVersion: constants.buildVersion,
-    headVersion: constants.requestHeadVersion, timestamp: 1_700_000_000_000, crcVerify: 0, platform: 0,
-    reconnect: false, sid: '', uid: '', os: 'Android',
+    cmdDataSplitLength: 0,
+    cmdId: 261,
+    cmdLength: 0,
+    cmdSequence: 1,
+    cmdVersion: constants.buildVersion,
+    headVersion: constants.requestHeadVersion,
+    timestamp: 1_700_000_000_000,
+    crcVerify: 0,
+    platform: 0,
+    reconnect: false,
+    sid: '',
+    uid: '',
+    os: 'Android',
   });
   assert.equal(constants.requestHeadVersion, 0);
   assert.equal(constants.buildVersion, 13301);
@@ -29,7 +57,11 @@ test('head follows the HeadData constructor order and RequestDataBase.doCreate',
 
 test('the body is head plus the request class fields: no body-level session fields', () => {
   const body: RequestBody = buildBody(byName('UpCmdIndex'), constants, {}, base);
-  assert.deepEqual(Object.keys(body), ['head'], 'RequestDataBase declares sid/uid/... as void 0 and never assigns them');
+  assert.deepEqual(
+    Object.keys(body),
+    ['head'],
+    'RequestDataBase declares sid/uid/... as void 0 and never assigns them',
+  );
   const text = JSON.stringify(body);
   assert.ok(!text.includes('"reconnect":false,"platform"'), text);
 });

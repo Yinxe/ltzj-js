@@ -32,7 +32,11 @@ function num(value: unknown, fallback = 0): number {
   return fallback;
 }
 function text(value: unknown): string {
-  return typeof value === 'string' ? value : typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
+  return typeof value === 'string'
+    ? value
+    : typeof value === 'number' || typeof value === 'boolean'
+      ? String(value)
+      : '';
 }
 function flag(value: unknown): boolean {
   return value === true || value === 1 || value === '1';
@@ -119,16 +123,18 @@ export function activityRewards(tables: GameTables, index: unknown): ActivityRew
     const raw = flags[i];
     const parsed = raw === undefined || raw.trim() === '' ? NaN : Number.parseInt(raw, 10);
     const state = Number.isFinite(parsed) ? parsed : -1;
-    const rewards = [
-      ...(stage.rewards.length > 0 ? [stage.rewards.map(itemText).join(' · ')] : []),
-      ...(stage.coin > 0 ? [`金币×${stage.coin}`] : []),
-      ...(stage.diamond > 0 ? [`钻石×${stage.diamond}`] : []),
-    ].join(' · ') || '—';
+    const rewards =
+      [
+        ...(stage.rewards.length > 0 ? [stage.rewards.map(itemText).join(' · ')] : []),
+        ...(stage.coin > 0 ? [`金币×${stage.coin}`] : []),
+        ...(stage.diamond > 0 ? [`钻石×${stage.diamond}`] : []),
+      ].join(' · ') || '—';
     let judgment: ClaimJudgement;
     if (po === undefined) judgment = unknown('服务器没有下发每日任务进度（dailyTaskPo）');
     else if (state === 1) judgment = CLAIMED;
     else if (state !== 0) judgment = unknown('服务器没有说明该活跃度阶段的状态');
-    else if (value < stage.threshold) judgment = { verdict: 'incomplete', reason: `活跃度 ${value}/${stage.threshold}` };
+    else if (value < stage.threshold)
+      judgment = { verdict: 'incomplete', reason: `活跃度 ${value}/${stage.threshold}` };
     else judgment = CLAIMABLE;
     return { index: i, threshold: stage.threshold, rewards, state, judgment };
   });
@@ -215,16 +221,30 @@ function fuelPasses(tables: GameTables, data: DailyData): BattlePassView[] {
     const advancedGain = matches ? num(panel.advancedGainLevel) : 0;
     const ordinaryBuy = matches && flag(panel.ordinaryBuy);
     const advancedBuy = matches && flag(panel.advancedBuy);
-    const lock = gateReason(tables, data.counts, activity.unlockId, activity.startTime, activity.endTime, data.now, activity.name);
-    const missing = lock === undefined && !matches
-      ? unknown('服务器没有下发这个战令的进度（DownCmdFuelFundInfo）')
-      : undefined;
+    const lock = gateReason(
+      tables,
+      data.counts,
+      activity.unlockId,
+      activity.startTime,
+      activity.endTime,
+      data.now,
+      activity.name,
+    );
+    const missing =
+      lock === undefined && !matches ? unknown('服务器没有下发这个战令的进度（DownCmdFuelFundInfo）') : undefined;
     const gate = lock ?? missing;
     let pendingOption = false;
     let anyClaimable = false;
     const levels: PassLevelView[] = rows.map((row) => {
       const unlocked = matches && cost >= row.progress;
-      const make = (tier: string, tierName: string, items: ItemRef[], option: number | undefined, claimed: boolean, available: boolean): PassCellView => {
+      const make = (
+        tier: string,
+        tierName: string,
+        items: ItemRef[],
+        option: number | undefined,
+        claimed: boolean,
+        available: boolean,
+      ): PassCellView => {
         let judgment: ClaimJudgement;
         if (gate !== undefined) judgment = gate;
         else if (claimed) judgment = CLAIMED;
@@ -240,21 +260,46 @@ function fuelPasses(tables: GameTables, data: DailyData): BattlePassView[] {
         return { tier, tierName, rewards: rewardsText(items, option), judgment };
       };
       const freeCell = make('free', '免费', row.free, row.freeOption, row.id <= freeGain, true);
-      const ordinaryCell = make('ordinary', '普通', row.ordinary, row.ordinaryOption, row.id <= ordinaryGain, ordinaryBuy);
-      const advancedCell = make('advanced', '高级', row.advanced, row.advancedOption, row.id <= advancedGain, advancedBuy);
+      const ordinaryCell = make(
+        'ordinary',
+        '普通',
+        row.ordinary,
+        row.ordinaryOption,
+        row.id <= ordinaryGain,
+        ordinaryBuy,
+      );
+      const advancedCell = make(
+        'advanced',
+        '高级',
+        row.advanced,
+        row.advancedOption,
+        row.id <= advancedGain,
+        advancedBuy,
+      );
       return { id: row.id, threshold: row.progress, unlocked, cells: [freeCell, ordinaryCell, advancedCell] };
     });
     const claims: PassClaimView[] = [];
     if (gate !== undefined) {
       claims.push({ key: `fuel:${activity.id}`, label: '一键领取战令奖励', judgment: gate });
     } else if (pendingOption) {
-      claims.push({ key: `fuel:${activity.id}`, label: '一键领取战令奖励', judgment: unknown('有自选奖励需要在客户端选择，控制台无法确认选择') });
+      claims.push({
+        key: `fuel:${activity.id}`,
+        label: '一键领取战令奖励',
+        judgment: unknown('有自选奖励需要在客户端选择，控制台无法确认选择'),
+      });
     } else if (anyClaimable) {
       claims.push({ key: `fuel:${activity.id}`, label: '一键领取战令奖励', judgment: CLAIMABLE });
     }
-    const status = gate !== undefined
-      ? gate.verdict === 'ended' ? '已结束' : gate.verdict === 'notStarted' ? '未开始' : gate.verdict === 'locked' ? '未解锁' : '无进度'
-      : `Lv.${level}/${rows.length} · 消耗 ${cost}`;
+    const status =
+      gate !== undefined
+        ? gate.verdict === 'ended'
+          ? '已结束'
+          : gate.verdict === 'notStarted'
+            ? '未开始'
+            : gate.verdict === 'locked'
+              ? '未解锁'
+              : '无进度'
+        : `Lv.${level}/${rows.length} · 消耗 ${cost}`;
     out.push({
       key: `fuel:${activity.id}`,
       kind: 'fuel',
@@ -290,21 +335,38 @@ function monthlyPass(tables: GameTables, data: DailyData): BattlePassView | unde
     const key = `monthly:${phaseId}:${row.id}`;
     const freeJudgment: ClaimJudgement = !unlocked
       ? { verdict: 'incomplete', reason: `进度 ${progress}/${row.progress}` }
-      : freeClaimed ? CLAIMED : freeClaim ? (optionProblem ? unknown('同一节点的自选奖励需要选择，客户端会先要求选择') : CLAIMABLE) : unknown('服务器没有说明该节点的免费奖励状态');
+      : freeClaimed
+        ? CLAIMED
+        : freeClaim
+          ? optionProblem
+            ? unknown('同一节点的自选奖励需要选择，客户端会先要求选择')
+            : CLAIMABLE
+          : unknown('服务器没有说明该节点的免费奖励状态');
     const paidJudgment: ClaimJudgement = !isBuy
       ? notPurchased('未购买付费档位')
-      : !unlocked ? { verdict: 'incomplete', reason: `进度 ${progress}/${row.progress}` }
-        : paidClaimed ? CLAIMED
-          : paidClaim ? (optionProblem ? unknown(`需要选择自选奖励 #${row.ordinaryOption}，控制台无法确认选择`) : CLAIMABLE)
+      : !unlocked
+        ? { verdict: 'incomplete', reason: `进度 ${progress}/${row.progress}` }
+        : paidClaimed
+          ? CLAIMED
+          : paidClaim
+            ? optionProblem
+              ? unknown(`需要选择自选奖励 #${row.ordinaryOption}，控制台无法确认选择`)
+              : CLAIMABLE
             : unknown('服务器没有说明该节点的付费奖励状态');
     const claimKey = unlocked && (freeClaim || paidClaim) && !optionProblem ? key : undefined;
     const freeCell: PassCellView = {
-      tier: 'free', tierName: '免费', rewards: rewardsText(row.free),
-      judgment: freeJudgment, ...(claimKey !== undefined && freeJudgment.verdict === 'claimable' ? { key: claimKey } : {}),
+      tier: 'free',
+      tierName: '免费',
+      rewards: rewardsText(row.free),
+      judgment: freeJudgment,
+      ...(claimKey !== undefined && freeJudgment.verdict === 'claimable' ? { key: claimKey } : {}),
     };
     const paidCell: PassCellView = {
-      tier: 'ordinary', tierName: '付费', rewards: rewardsText(row.ordinary, row.ordinaryOption),
-      judgment: paidJudgment, ...(claimKey !== undefined && paidJudgment.verdict === 'claimable' ? { key: claimKey } : {}),
+      tier: 'ordinary',
+      tierName: '付费',
+      rewards: rewardsText(row.ordinary, row.ordinaryOption),
+      judgment: paidJudgment,
+      ...(claimKey !== undefined && paidJudgment.verdict === 'claimable' ? { key: claimKey } : {}),
     };
     return { id: row.id, threshold: row.progress, unlocked, cells: [freeCell, paidCell] };
   });
@@ -327,11 +389,14 @@ function dailyFundPass(tables: GameTables, data: DailyData): BattlePassView | un
   const rows = tables.passes.daily.levels[String(phaseId)];
   if (rows === undefined) return undefined;
   const window = tables.passes.daily.phases[String(phaseId)];
-  const gate = window === undefined ? undefined : beforeStart(window.dtStart, data.now)
-    ? { verdict: 'notStarted' as const, reason: `${window.dtStart} 开启` }
-    : afterEnd(window.dtEnd, data.now)
-      ? { verdict: 'ended' as const, reason: `${window.dtEnd} 已结束` }
-      : undefined;
+  const gate =
+    window === undefined
+      ? undefined
+      : beforeStart(window.dtStart, data.now)
+        ? { verdict: 'notStarted' as const, reason: `${window.dtStart} 开启` }
+        : afterEnd(window.dtEnd, data.now)
+          ? { verdict: 'ended' as const, reason: `${window.dtEnd} 已结束` }
+          : undefined;
   const ordinaryBuy = flag(fund.ordinaryBuy);
   const advancedBuy = flag(fund.advancedBuy);
   const day = num(fund.day);
@@ -345,9 +410,15 @@ function dailyFundPass(tables: GameTables, data: DailyData): BattlePassView | un
   const levels: PassLevelView[] = rows.map((row, rowIndex) => {
     const node = nodes.get(row.id) ?? serverNodes[rowIndex];
     const unlocked = day >= row.id || node !== undefined;
-    const decide = (status: unknown, available: boolean, option: number | undefined, tierName: string): ClaimJudgement => {
+    const decide = (
+      status: unknown,
+      available: boolean,
+      option: number | undefined,
+      tierName: string,
+    ): ClaimJudgement => {
       if (gate !== undefined) return gate;
-      if (!unlocked || node === undefined) return { verdict: 'incomplete', reason: `第 ${row.id} 天解锁（当前第 ${day} 天）` };
+      if (!unlocked || node === undefined)
+        return { verdict: 'incomplete', reason: `第 ${row.id} 天解锁（当前第 ${day} 天）` };
       if (!available) return notPurchased(tierName === '免费' ? '未达成' : '未购买该档位');
       if (num(status, -1) === 1) return CLAIMED;
       if (num(status, -1) !== 0) return unknown('服务器没有说明该档位的领取状态');
@@ -359,9 +430,24 @@ function dailyFundPass(tables: GameTables, data: DailyData): BattlePassView | un
       return CLAIMABLE;
     };
     const cells: PassCellView[] = [
-      { tier: 'free', tierName: '免费', rewards: rewardsText(row.free, row.freeOption), judgment: decide(node?.freeStatus, true, row.freeOption, '免费') },
-      { tier: 'ordinary', tierName: '普通', rewards: rewardsText(row.ordinary, row.ordinaryOption), judgment: decide(node?.ordinaryStatus, ordinaryBuy, row.ordinaryOption, '普通') },
-      { tier: 'advanced', tierName: '高级', rewards: rewardsText(row.advanced, row.advancedOption), judgment: decide(node?.advancedStatus, advancedBuy, row.advancedOption, '高级') },
+      {
+        tier: 'free',
+        tierName: '免费',
+        rewards: rewardsText(row.free, row.freeOption),
+        judgment: decide(node?.freeStatus, true, row.freeOption, '免费'),
+      },
+      {
+        tier: 'ordinary',
+        tierName: '普通',
+        rewards: rewardsText(row.ordinary, row.ordinaryOption),
+        judgment: decide(node?.ordinaryStatus, ordinaryBuy, row.ordinaryOption, '普通'),
+      },
+      {
+        tier: 'advanced',
+        tierName: '高级',
+        rewards: rewardsText(row.advanced, row.advancedOption),
+        judgment: decide(node?.advancedStatus, advancedBuy, row.advancedOption, '高级'),
+      },
     ];
     return { id: row.id, threshold: row.id, unlocked, cells };
   });
@@ -369,7 +455,11 @@ function dailyFundPass(tables: GameTables, data: DailyData): BattlePassView | un
   if (gate !== undefined) {
     claims.push({ key: `daily:${phaseId}`, label: '一键领取每日基金', judgment: gate });
   } else if (pendingOption) {
-    claims.push({ key: `daily:${phaseId}`, label: '一键领取每日基金', judgment: unknown('有自选奖励需要在客户端选择，控制台无法确认选择') });
+    claims.push({
+      key: `daily:${phaseId}`,
+      label: '一键领取每日基金',
+      judgment: unknown('有自选奖励需要在客户端选择，控制台无法确认选择'),
+    });
   } else if (anyClaimable) {
     claims.push({ key: `daily:${phaseId}`, label: '一键领取每日基金', judgment: CLAIMABLE });
   }
@@ -396,9 +486,10 @@ function catchUpPasses(tables: GameTables, data: DailyData): BattlePassView[] {
     const progress = num(fund.progress);
     const isBuy = num(fund.status) === 1;
     const configFund = tables.passes.catchUp.funds.find((entry) => entry.type === type && entry.phaseId === phaseId);
-    const lock = configFund !== undefined && configFund.unlockId > 0
-      ? systemLock(tables, configFund.unlockId, data.counts)
-      : undefined;
+    const lock =
+      configFund !== undefined && configFund.unlockId > 0
+        ? systemLock(tables, configFund.unlockId, data.counts)
+        : undefined;
     const gate: ClaimJudgement | undefined = lock?.locked
       ? { verdict: 'locked', reason: `${CATCH_UP_TYPES[type] ?? `类型${type}`}追赶基金：${lock.tip}` }
       : undefined;
@@ -418,18 +509,34 @@ function catchUpPasses(tables: GameTables, data: DailyData): BattlePassView[] {
       if (optionProblem) pendingNodeOption = true;
       if (freeClaim) anyNodeClaimable = true;
       if (paidClaim && !optionProblem) anyNodeClaimable = true;
-      const freeJudgment: ClaimJudgement = gate !== undefined ? gate
-        : node === undefined ? unknown('服务器没有下发这个节点（DownCmdCatchUpFundInfo）')
-          : freeClaimed ? CLAIMED : freeClaim ? CLAIMABLE
-            : unlocked ? unknown('服务器没有说明该节点的免费奖励状态')
-              : { verdict: 'incomplete', reason: `进度 ${progress}/${row.cond}` };
-      const paidJudgment: ClaimJudgement = gate !== undefined ? gate
-        : node === undefined ? unknown('服务器没有下发这个节点（DownCmdCatchUpFundInfo）')
-          : !isBuy ? notPurchased('未购买该基金')
-            : paidClaimed ? CLAIMED
-              : paidClaim ? (optionProblem ? unknown(`需要选择自选奖励 #${row.option}，控制台无法确认选择`) : CLAIMABLE)
-                : unlocked ? unknown('服务器没有说明该节点的付费奖励状态')
+      const freeJudgment: ClaimJudgement =
+        gate !== undefined
+          ? gate
+          : node === undefined
+            ? unknown('服务器没有下发这个节点（DownCmdCatchUpFundInfo）')
+            : freeClaimed
+              ? CLAIMED
+              : freeClaim
+                ? CLAIMABLE
+                : unlocked
+                  ? unknown('服务器没有说明该节点的免费奖励状态')
                   : { verdict: 'incomplete', reason: `进度 ${progress}/${row.cond}` };
+      const paidJudgment: ClaimJudgement =
+        gate !== undefined
+          ? gate
+          : node === undefined
+            ? unknown('服务器没有下发这个节点（DownCmdCatchUpFundInfo）')
+            : !isBuy
+              ? notPurchased('未购买该基金')
+              : paidClaimed
+                ? CLAIMED
+                : paidClaim
+                  ? optionProblem
+                    ? unknown(`需要选择自选奖励 #${row.option}，控制台无法确认选择`)
+                    : CLAIMABLE
+                  : unlocked
+                    ? unknown('服务器没有说明该节点的付费奖励状态')
+                    : { verdict: 'incomplete', reason: `进度 ${progress}/${row.cond}` };
       const cells: PassCellView[] = [
         { tier: 'free', tierName: '免费', rewards: rewardsText(row.free), judgment: freeJudgment },
         { tier: 'ordinary', tierName: '付费', rewards: rewardsText(row.bonus, row.option), judgment: paidJudgment },
@@ -451,10 +558,11 @@ function catchUpPasses(tables: GameTables, data: DailyData): BattlePassView[] {
       let judgment: ClaimJudgement;
       if (gate !== undefined) judgment = gate;
       else if (status === 2) judgment = CLAIMED;
-      else if (status === 1) judgment = {
-        verdict: 'incomplete',
-        reason: config === undefined ? '进度未完成' : `进度 ${num(raw.progress)}/${config.max}`,
-      };
+      else if (status === 1)
+        judgment = {
+          verdict: 'incomplete',
+          reason: config === undefined ? '进度未完成' : `进度 ${num(raw.progress)}/${config.max}`,
+        };
       else if (status === 0) {
         if (optionProblem) judgment = unknown(`需要选择自选奖励 #${config?.option}，控制台无法确认选择`);
         else {
@@ -479,7 +587,11 @@ function catchUpPasses(tables: GameTables, data: DailyData): BattlePassView[] {
     if (gate !== undefined) {
       claims.push({ key: nodesKey, label: '一键领取节点奖励', judgment: gate });
     } else if (pendingNodeOption) {
-      claims.push({ key: nodesKey, label: '一键领取节点奖励', judgment: unknown('有自选奖励需要在客户端选择，控制台无法确认选择') });
+      claims.push({
+        key: nodesKey,
+        label: '一键领取节点奖励',
+        judgment: unknown('有自选奖励需要在客户端选择，控制台无法确认选择'),
+      });
     } else if (anyNodeClaimable) {
       claims.push({ key: nodesKey, label: '一键领取节点奖励', judgment: CLAIMABLE });
     }
@@ -488,7 +600,11 @@ function catchUpPasses(tables: GameTables, data: DailyData): BattlePassView[] {
     } else if (anyTaskClaimable) {
       claims.push({ key: taskKey, label: '一键领取任务奖励', judgment: CLAIMABLE });
     } else if (pendingTaskOption) {
-      claims.push({ key: taskKey, label: '一键领取任务奖励', judgment: unknown('有自选奖励需要在客户端选择，控制台无法确认选择') });
+      claims.push({
+        key: taskKey,
+        label: '一键领取任务奖励',
+        judgment: unknown('有自选奖励需要在客户端选择，控制台无法确认选择'),
+      });
     }
 
     out.push({
@@ -514,12 +630,24 @@ function multiTowerPass(tables: GameTables, data: DailyData): BattlePassView | u
   if (activity === undefined) return undefined;
   const rows = tables.passes.multiTower.levels[String(activity.levelsId)];
   if (rows === undefined) return undefined;
-  const gate = gateReason(tables, data.counts, SYSTEM_UNLOCK.MultiTower, activity.startTime, activity.endTime, data.now, '裂隙远征令');
+  const gate = gateReason(
+    tables,
+    data.counts,
+    SYSTEM_UNLOCK.MultiTower,
+    activity.startTime,
+    activity.endTime,
+    data.now,
+    '裂隙远征令',
+  );
   const level = num(panel.level);
   const exp = num(panel.exp);
   const isBuy = num(panel.paid) === 1;
-  const freeGain = new Set((Array.isArray(panel.freeGainLevels) ? panel.freeGainLevels : []).map((value) => num(value, -1)));
-  const paidGain = new Set((Array.isArray(panel.paidGainLevels) ? panel.paidGainLevels : []).map((value) => num(value, -1)));
+  const freeGain = new Set(
+    (Array.isArray(panel.freeGainLevels) ? panel.freeGainLevels : []).map((value) => num(value, -1)),
+  );
+  const paidGain = new Set(
+    (Array.isArray(panel.paidGainLevels) ? panel.paidGainLevels : []).map((value) => num(value, -1)),
+  );
   let anyClaimable = false;
   const levels: PassLevelView[] = rows.map((row) => {
     const unlocked = row.level <= level;
@@ -529,13 +657,24 @@ function multiTowerPass(tables: GameTables, data: DailyData): BattlePassView | u
     const paidClaimed = paidGain.has(row.level);
     const paidClaimable = unlocked && isBuy && !paidClaimed && gate === undefined;
     if (paidClaimable) anyClaimable = true;
-    const freeJudgment: ClaimJudgement = gate !== undefined ? gate
-      : !unlocked ? { verdict: 'incomplete', reason: `等级 ${level}/${row.level}` }
-        : freeClaimed ? CLAIMED : CLAIMABLE;
-    const paidJudgment: ClaimJudgement = gate !== undefined ? gate
-      : !isBuy ? notPurchased('未购买该档位')
-        : !unlocked ? { verdict: 'incomplete', reason: `等级 ${level}/${row.level}` }
-          : paidClaimed ? CLAIMED : CLAIMABLE;
+    const freeJudgment: ClaimJudgement =
+      gate !== undefined
+        ? gate
+        : !unlocked
+          ? { verdict: 'incomplete', reason: `等级 ${level}/${row.level}` }
+          : freeClaimed
+            ? CLAIMED
+            : CLAIMABLE;
+    const paidJudgment: ClaimJudgement =
+      gate !== undefined
+        ? gate
+        : !isBuy
+          ? notPurchased('未购买该档位')
+          : !unlocked
+            ? { verdict: 'incomplete', reason: `等级 ${level}/${row.level}` }
+            : paidClaimed
+              ? CLAIMED
+              : CLAIMABLE;
     return {
       id: row.level,
       threshold: row.exp,
@@ -623,9 +762,12 @@ export async function claimPass(
       const advancedBuy = flag(panel.advancedBuy);
       for (const row of rows) {
         if (row.id > level) continue;
-        if (row.id > freeGain && row.freeOption !== undefined) throw new Error('需要选择自选奖励的档位无法在控制台领取');
-        if (ordinaryBuy && row.id > ordinaryGain && row.ordinaryOption !== undefined) throw new Error('需要选择自选奖励的档位无法在控制台领取');
-        if (advancedBuy && row.id > advancedGain && row.advancedOption !== undefined) throw new Error('需要选择自选奖励的档位无法在控制台领取');
+        if (row.id > freeGain && row.freeOption !== undefined)
+          throw new Error('需要选择自选奖励的档位无法在控制台领取');
+        if (ordinaryBuy && row.id > ordinaryGain && row.ordinaryOption !== undefined)
+          throw new Error('需要选择自选奖励的档位无法在控制台领取');
+        if (advancedBuy && row.id > advancedGain && row.advancedOption !== undefined)
+          throw new Error('需要选择自选奖励的档位无法在控制台领取');
       }
       await step('UpCmdFuelFundGain', { nodes: [] });
       break;
@@ -656,7 +798,11 @@ export async function claimPass(
       const rows = tables.passes.daily.levels[String(phaseId)] ?? [];
       const nodes = rows.map((row) => {
         const optionRewards: Array<{ id: number; index: number; groupId: number }> = [];
-        for (const [items, option] of [[row.free, row.freeOption], [row.ordinary, row.ordinaryOption], [row.advanced, row.advancedOption]] as const) {
+        for (const [items, option] of [
+          [row.free, row.freeOption],
+          [row.ordinary, row.ordinaryOption],
+          [row.advanced, row.advancedOption],
+        ] as const) {
           if (items.length > 0) optionRewards.push({ id: -1, index: -1, groupId: -1 });
           else if (option !== undefined) throw new Error('需要选择自选奖励，控制台无法确认选择');
         }
@@ -669,8 +815,9 @@ export async function claimPass(
       const type = Number(parts[1]);
       const phaseId = Number(parts[2]);
       const what = parts[3];
-      const fund = listOf(data.panels.DownCmdCatchUpFundInfo?.funds)
-        .find((entry) => num(entry.type, -1) === type && num(entry.phaseId, -1) === phaseId);
+      const fund = listOf(data.panels.DownCmdCatchUpFundInfo?.funds).find(
+        (entry) => num(entry.type, -1) === type && num(entry.phaseId, -1) === phaseId,
+      );
       if (fund === undefined) throw new Error('这个追赶基金不存在');
       const progress = num(fund.progress);
       const isBuy = num(fund.status) === 1;
@@ -708,15 +855,21 @@ export async function claimPass(
     case 'multiTower': {
       const phaseId = Number(parts[1]);
       const panel = data.panels.DownCmdMultiTowerFundInfo;
-      if (panel === undefined || num(panel.phaseId ?? panel.id, -1) !== phaseId) throw new Error('裂隙远征令不在这个阶段');
+      if (panel === undefined || num(panel.phaseId ?? panel.id, -1) !== phaseId)
+        throw new Error('裂隙远征令不在这个阶段');
       const activity = tables.multiTowerFundActivity.find((entry) => entry.id === phaseId);
       const rows = activity === undefined ? undefined : tables.passes.multiTower.levels[String(activity.levelsId)];
       if (rows === undefined) throw new Error('没有这个远征令配置');
       const level = num(panel.level);
       const isBuy = num(panel.paid) === 1;
-      const freeGain = new Set((Array.isArray(panel.freeGainLevels) ? panel.freeGainLevels : []).map((value) => num(value, -1)));
-      const paidGain = new Set((Array.isArray(panel.paidGainLevels) ? panel.paidGainLevels : []).map((value) => num(value, -1)));
-      const nodes = rows.filter((row) => row.level <= level)
+      const freeGain = new Set(
+        (Array.isArray(panel.freeGainLevels) ? panel.freeGainLevels : []).map((value) => num(value, -1)),
+      );
+      const paidGain = new Set(
+        (Array.isArray(panel.paidGainLevels) ? panel.paidGainLevels : []).map((value) => num(value, -1)),
+      );
+      const nodes = rows
+        .filter((row) => row.level <= level)
         .map((row) => ({ level: row.level, free: !freeGain.has(row.level), paid: isBuy && !paidGain.has(row.level) }))
         .filter((node) => node.free || node.paid);
       if (nodes.length === 0) throw new Error('没有可领取的远征令奖励');
@@ -768,8 +921,9 @@ export function applyPassClaim(
       const type = Number(parts[1]);
       const phaseId = Number(parts[2]);
       const what = parts[3];
-      const fund = listOf(panels.DownCmdCatchUpFundInfo?.funds)
-        .find((entry) => num(entry.type, -1) === type && num(entry.phaseId, -1) === phaseId);
+      const fund = listOf(panels.DownCmdCatchUpFundInfo?.funds).find(
+        (entry) => num(entry.type, -1) === type && num(entry.phaseId, -1) === phaseId,
+      );
       if (fund === undefined) break;
       if (what === 'nodes') {
         // `CatchUpFundMgr.handleResponse(DownCmdCatchUpFundGain)`：`refreshNodesState(request.data.nodes)`
@@ -815,4 +969,3 @@ export function applyPassClaim(
       break;
   }
 }
-

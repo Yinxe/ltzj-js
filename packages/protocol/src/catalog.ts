@@ -95,8 +95,12 @@ export const RELEASE_ZONE = 3;
 export const COMMAND_COUNTS = { http: HTTP_COMMAND_COUNT, ws: WS_COMMAND_COUNT } as const;
 
 export function isCatalog(value: unknown): value is Catalog {
-  return value !== null && typeof value === 'object' && !(value instanceof URL)
-    && Array.isArray((value as Partial<Catalog>).commands);
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !(value instanceof URL) &&
+    Array.isArray((value as Partial<Catalog>).commands)
+  );
 }
 
 function assertCatalog(value: unknown, source: string): asserts value is Catalog {
@@ -121,13 +125,19 @@ export async function loadCatalog(path?: string | URL): Promise<Catalog> {
 
 /** 按名称、请求类名或 id 查找命令。键相同时，HTTP 命令优先于 WebSocket 命令。 */
 export function findCommand(catalog: Catalog, key: string | number, channel?: Channel): Command | undefined {
-  const httpFirst = channel === undefined
-    ? [...catalog.commands.filter((c) => c.channel === 'http'), ...catalog.commands.filter((c) => c.channel !== 'http')]
-    : catalog.commands.filter((c) => c.channel === channel);
+  const httpFirst =
+    channel === undefined
+      ? [
+          ...catalog.commands.filter((c) => c.channel === 'http'),
+          ...catalog.commands.filter((c) => c.channel !== 'http'),
+        ]
+      : catalog.commands.filter((c) => c.channel === channel);
   const text = String(key);
-  return httpFirst.find((c) => c.name === key || c.class === key)
-    ?? httpFirst.find((c) => String(c.id) === text)
-    ?? httpFirst.find((c) => c.name.toLowerCase() === text.toLowerCase());
+  return (
+    httpFirst.find((c) => c.name === key || c.class === key) ??
+    httpFirst.find((c) => String(c.id) === text) ??
+    httpFirst.find((c) => c.name.toLowerCase() === text.toLowerCase())
+  );
 }
 
 export function findZone(catalog: Catalog, zone: number): Zone | undefined {

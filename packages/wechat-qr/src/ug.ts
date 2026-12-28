@@ -127,7 +127,8 @@ export class UgClient {
     }
     if (answer.code !== 0) {
       throw new UgApiError('failed', `${path}: code ${answer.code}${answer.msg ? `: ${answer.msg}` : ''}`, {
-        path, code: answer.code,
+        path,
+        code: answer.code,
       });
     }
     const { data } = answer;
@@ -141,7 +142,11 @@ export class UgClient {
   }
 
   /** `UserApi.wxLogin`：以微信 OAuth `code` 换取 SDK 的 `loginResult`（`UUser`，登录类型 4）。 */
-  async wxLogin(input: { deviceId: string; code: string; channelId: number }): Promise<XsdkLoginResult & { age?: number }> {
+  async wxLogin(input: {
+    deviceId: string;
+    code: string;
+    channelId: number;
+  }): Promise<XsdkLoginResult & { age?: number }> {
     const data = await this.request('/user/wxLogin', {
       deviceID: input.deviceId,
       code: input.code,
@@ -155,7 +160,12 @@ export class UgClient {
    * 加上该账号的 `deviceID` 换取新的 `loginResult`（带新的 token）。
    * `loginType` 是该账号的 UG 登录类型（微信扫码为 4）。
    */
-  async autoLogin(input: { loginType: number; uid: string; token: string; deviceId: string }): Promise<XsdkLoginResult & { age?: number }> {
+  async autoLogin(input: {
+    loginType: number;
+    uid: string;
+    token: string;
+    deviceId: string;
+  }): Promise<XsdkLoginResult & { age?: number }> {
     const data = await this.request('/user/autoLogin', {
       uid: input.uid,
       token: input.token,

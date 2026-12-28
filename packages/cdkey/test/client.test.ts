@@ -11,7 +11,10 @@ test('projectUrl is the transformer endpoint with the id', () => {
   assert.equal(CDKEY_PROJECT_ID, 'e73c35');
   assert.equal(projectUrl(), PROJECT_URL);
   assert.equal(projectUrl('a b&c'), 'https://runjs.work/transformer/project?id=a%20b%26c');
-  assert.equal(projectUrl('abc', 'http://127.0.0.1:18080/transformer/project'), 'http://127.0.0.1:18080/transformer/project?id=abc');
+  assert.equal(
+    projectUrl('abc', 'http://127.0.0.1:18080/transformer/project'),
+    'http://127.0.0.1:18080/transformer/project?id=abc',
+  );
 });
 
 test('list reads the project and resolves its codes', async () => {
@@ -27,15 +30,18 @@ test('list reads the project and resolves its codes', async () => {
   assert.equal(call.headers.get('accept'), 'application/json');
   assert.equal(call.headers.get('if-none-match'), null);
 
-  assert.deepEqual({ ...list, codes: list.codes.length }, {
-    codes: 26,
-    updatedAt: '2026/12/26',
-    rewardKeys: ['钻石', '金币', '体力', '扫荡卡', '银钥匙', '金钥匙', '爆弹', '次级魔方'],
-    pageUrl: 'https://runjs.work/projects/e73c35',
-    idList: [],
-    url: PROJECT_URL,
-    fetchedAt: NOW,
-  });
+  assert.deepEqual(
+    { ...list, codes: list.codes.length },
+    {
+      codes: 26,
+      updatedAt: '2026/12/26',
+      rewardKeys: ['钻石', '金币', '体力', '扫荡卡', '银钥匙', '金钥匙', '爆弹', '次级魔方'],
+      pageUrl: 'https://runjs.work/projects/e73c35',
+      idList: [],
+      url: PROJECT_URL,
+      fetchedAt: NOW,
+    },
+  );
 });
 
 test('the project and the endpoint are options', async () => {
@@ -62,21 +68,31 @@ test('what can go wrong', async () => {
     [() => text('down', 502), 'http', 502, /HTTP 502/],
     [() => text('moved', 404), 'http', 404, /HTTP 404/],
     [() => new Response(null, { status: 304 }), 'http', 304, /HTTP 304/],
-    [() => {
-      throw new TypeError('fetch failed');
-    }, 'network', undefined, /fetch failed/],
+    [
+      () => {
+        throw new TypeError('fetch failed');
+      },
+      'network',
+      undefined,
+      /fetch failed/,
+    ],
   ];
   for (const [respond, kind, code, message] of cases) {
     const { fetch } = stubFetch(respond);
-    await assert.rejects(new CdkeyClient({ fetch }).list(), (err: unknown) =>
-      err instanceof CdkeyError && err.kind === kind && err.code === code && message.test(err.message));
+    await assert.rejects(
+      new CdkeyClient({ fetch }).list(),
+      (err: unknown) =>
+        err instanceof CdkeyError && err.kind === kind && err.code === code && message.test(err.message),
+    );
   }
 });
 
 test('a request that is not answered in time is a timeout', async () => {
   const { fetch } = stubFetch((call) => hang(call.signal));
-  await assert.rejects(new CdkeyClient({ fetch, timeoutMs: 20 }).list(), (err: unknown) =>
-    err instanceof CdkeyError && err.kind === 'timeout' && /within 20 ms/.test(err.message));
+  await assert.rejects(
+    new CdkeyClient({ fetch, timeoutMs: 20 }).list(),
+    (err: unknown) => err instanceof CdkeyError && err.kind === 'timeout' && /within 20 ms/.test(err.message),
+  );
 });
 
 test('a stopped signal is the caller’s error, as it is', async () => {
@@ -90,10 +106,18 @@ test('a stopped signal is the caller’s error, as it is', async () => {
 });
 
 test('an answer that breaks off while it is read is a network error', async () => {
-  const broken = { ok: true, status: 200, headers: new Headers(), text: () => Promise.reject(new TypeError('terminated')) } as unknown as Response;
+  const broken = {
+    ok: true,
+    status: 200,
+    headers: new Headers(),
+    text: () => Promise.reject(new TypeError('terminated')),
+  } as unknown as Response;
   const { fetch } = stubFetch(() => broken);
-  await assert.rejects(new CdkeyClient({ fetch }).list(), (err: unknown) =>
-    err instanceof CdkeyError && err.kind === 'network' && /broke off \(terminated\)/.test(err.message));
+  await assert.rejects(
+    new CdkeyClient({ fetch }).list(),
+    (err: unknown) =>
+      err instanceof CdkeyError && err.kind === 'network' && /broke off \(terminated\)/.test(err.message),
+  );
 });
 
 test('fetchCdkeys reads the default project in one step', async () => {

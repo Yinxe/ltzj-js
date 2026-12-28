@@ -138,7 +138,9 @@ export function partitionValid(codes: readonly Cdkey[], now: number): ValidParti
     return second - first;
   };
   const valid = codes.filter((entry) => !isExpired(entry, now));
-  const limited = valid.filter((entry) => !entry.expiry.permanent).sort((a, b) => byNewFirst(a, b) || byExpiryDesc(a, b));
+  const limited = valid
+    .filter((entry) => !entry.expiry.permanent)
+    .sort((a, b) => byNewFirst(a, b) || byExpiryDesc(a, b));
   const permanent = valid.filter((entry) => entry.expiry.permanent).sort(byNewFirst);
   return { limited, permanent };
 }

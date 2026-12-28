@@ -74,10 +74,10 @@ const dataDir = dirname(dbPath);
 if (dbPath !== ':memory:') mkdirSync(dataDir, { recursive: true });
 const logPath = process.env.LTZJ_WEB_LOG
   ? resolve(process.env.LTZJ_WEB_LOG)
-  : (dbPath === ':memory:' ? undefined : join(dataDir, 'game.log'));
-const sinks: SinkEntry[] = [
-  { sink: consoleSink({ stream: process.stderr }), level: 'info' },
-];
+  : dbPath === ':memory:'
+    ? undefined
+    : join(dataDir, 'game.log');
+const sinks: SinkEntry[] = [{ sink: consoleSink({ stream: process.stderr }), level: 'info' }];
 if (logPath !== undefined) sinks.push({ sink: fileSink(logPath), level: 'info' });
 const gameLogger = createLogger({ sinks });
 const bus = new EventBus();

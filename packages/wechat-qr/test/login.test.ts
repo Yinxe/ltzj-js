@@ -4,7 +4,13 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { QrLoginErrorCode } from '../src/errors.ts';
 import { QrLoginError, UgApiError } from '../src/errors.ts';
-import { DEFAULT_WECHAT_APP_ID, POLL_RETRY_DELAY_MS, WeChatQrLogin, type QrCodeEvent, type WeChatQrLoginOptions } from '../src/login.ts';
+import {
+  DEFAULT_WECHAT_APP_ID,
+  POLL_RETRY_DELAY_MS,
+  WeChatQrLogin,
+  type QrCodeEvent,
+  type WeChatQrLoginOptions,
+} from '../src/login.ts';
 import { qrSignature } from '../src/wechat.ts';
 import { hang, json, stubFetch, until } from './helpers.ts';
 
@@ -13,17 +19,35 @@ const FIXTURE = new Uint8Array(readFileSync(new URL('./fixtures/confirm.jpg', im
 const UUID = '081jabcdefghjll2z';
 const TEXT = `https://open.weixin.qq.com/connect/confirm?uuid=${UUID}`;
 const TICKET = 't'.repeat(86);
-const USER = { uid: 'u1', name: 'n1', loginName: 'l1', newAccount: 0, accountType: 4, token: 'tok', age: 23, wxOpenID: 'wxo' };
+const USER = {
+  uid: 'u1',
+  name: 'n1',
+  loginName: 'l1',
+  newAccount: 0,
+  accountType: 4,
+  token: 'tok',
+  age: 23,
+  wxOpenID: 'wxo',
+};
 const LOGIN_RESULT = {
-  uid: 'u1', name: 'n1', loginName: 'l1', token: 'tok', newAccount: '0', accountType: 4, wxOpenID: 'wxo', age: 23,
+  uid: 'u1',
+  name: 'n1',
+  loginName: 'l1',
+  token: 'tok',
+  newAccount: '0',
+  accountType: 4,
+  wxOpenID: 'wxo',
+  age: 23,
 };
 const UG = { baseUrl: 'https://ugsrv.example', appId: '2', appKey: 'k3y' };
 const POLL_PATH = '/connect/l/qrconnect';
 
 const md5Upper = (text: string): string => createHash('md5').update(text, 'utf8').digest('hex').toUpperCase();
 
-const endedWith = (code: QrLoginErrorCode, status?: number) => (err: unknown): boolean =>
-  err instanceof QrLoginError && err.code === code && (status === undefined || err.status === status);
+const endedWith =
+  (code: QrLoginErrorCode, status?: number) =>
+  (err: unknown): boolean =>
+    err instanceof QrLoginError && err.code === code && (status === undefined || err.status === status);
 
 interface Script {
   /** 按顺序排列的各次轮询 `wx_errcode`，最后一个会重复；`down` 表示连接断开，`hang` 表示永不响应。 */
@@ -47,9 +71,14 @@ function world(script: Script): {
     }
     if (host === 'ugsrv.example' && pathname === '/user/wxLogin') return json(script.user ?? { code: 0, data: USER });
     if (pathname === '/connect/sdk/qrconnect') {
-      return json(script.qr ?? {
-        errcode: 0, uuid: UUID, appname: '雷霆战机集结', qrcode: { qrcodebase64: Buffer.from(FIXTURE).toString('base64') },
-      });
+      return json(
+        script.qr ?? {
+          errcode: 0,
+          uuid: UUID,
+          appname: '雷霆战机集结',
+          qrcode: { qrcodebase64: Buffer.from(FIXTURE).toString('base64') },
+        },
+      );
     }
     if (pathname === POLL_PATH) {
       const next = polls.length > 1 ? polls.shift() : polls[0];
@@ -63,7 +92,12 @@ function world(script: Script): {
   const events: { qrcode: QrCodeEvent[]; scanned: number } = { qrcode: [], scanned: 0 };
   const make = (options: Partial<WeChatQrLoginOptions> = {}): WeChatQrLogin => {
     const qr = new WeChatQrLogin({
-      ug: UG, fetch, now: () => 1_700_000_000_000, random: () => 0, sleep: async () => undefined, ...options,
+      ug: UG,
+      fetch,
+      now: () => 1_700_000_000_000,
+      random: () => 0,
+      sleep: async () => undefined,
+      ...options,
     });
     qr.on('qrcode', (code) => events.qrcode.push(code));
     qr.on('scanned', () => {
@@ -81,23 +115,36 @@ test('the whole flow: ticket, QR code, polls, wxLogin', async () => {
 
   assert.deepEqual(await qr.obtainLoginResult(), LOGIN_RESULT);
 
-  assert.deepEqual(calls.map((call) => `${call.method} ${call.url.host}${call.url.pathname}`), [
-    'POST ugsrv.example/user/wxLoginTicket',
-    'GET open.weixin.qq.com/connect/sdk/qrconnect',
-    `GET long.open.weixin.qq.com${POLL_PATH}`,
-    `GET long.open.weixin.qq.com${POLL_PATH}`,
-    `GET long.open.weixin.qq.com${POLL_PATH}`,
-    'POST ugsrv.example/user/wxLogin',
-  ]);
+  assert.deepEqual(
+    calls.map((call) => `${call.method} ${call.url.host}${call.url.pathname}`),
+    [
+      'POST ugsrv.example/user/wxLoginTicket',
+      'GET open.weixin.qq.com/connect/sdk/qrconnect',
+      `GET long.open.weixin.qq.com${POLL_PATH}`,
+      `GET long.open.weixin.qq.com${POLL_PATH}`,
+      `GET long.open.weixin.qq.com${POLL_PATH}`,
+      'POST ugsrv.example/user/wxLogin',
+    ],
+  );
   // requireQRCode：ticket 为二维码请求签名
   assert.deepEqual(Object.fromEntries(calls[1]?.url.searchParams ?? []), {
-    appid: DEFAULT_WECHAT_APP_ID, noncestr: 'AAAAAAAA', timestamp: '1700000000', scope: 'snsapi_userinfo',
+    appid: DEFAULT_WECHAT_APP_ID,
+    noncestr: 'AAAAAAAA',
+    timestamp: '1700000000',
+    scope: 'snsapi_userinfo',
     signature: qrSignature(DEFAULT_WECHAT_APP_ID, 'AAAAAAAA', TICKET, '1700000000'),
   });
   // `last` 是上一次轮询的状态；第一次轮询没有
-  assert.deepEqual(calls.slice(2, 5).map((call) => call.url.searchParams.get('last')), [null, '408', '404']);
+  assert.deepEqual(
+    calls.slice(2, 5).map((call) => call.url.searchParams.get('last')),
+    [null, '408', '404'],
+  );
   assert.deepEqual(Object.fromEntries(calls[5]?.body ?? []), {
-    deviceID: 'device1', code: 'WXCODE', channelID: '0', appID: '2', timestamp: '1700000000',
+    deviceID: 'device1',
+    code: 'WXCODE',
+    channelID: '0',
+    appID: '2',
+    timestamp: '1700000000',
     sign: md5Upper('appID=2&channelID=0&code=WXCODE&deviceID=device1&timestamp=1700000000&secretKey=k3y'),
   });
 
@@ -118,29 +165,78 @@ test('the whole flow: ticket, QR code, polls, wxLogin', async () => {
 });
 
 test('how the flow ends early', async () => {
-  await assert.rejects(world({ polls: [408, 402] }).make().obtainLoginResult(), endedWith('expired', 402));
-  await assert.rejects(world({ polls: [403] }).make().obtainLoginResult(), endedWith('cancelled', 403));
-  await assert.rejects(world({ polls: [500] }).make().obtainLoginResult(), endedWith('poll-failed', 500));
-  await assert.rejects(world({ polls: [418] }).make().obtainLoginResult(), endedWith('poll-failed', 418));
-  await assert.rejects(world({ polls: [], qr: { errcode: 40013, errmsg: 'invalid appid' } }).make().obtainLoginResult(),
-    endedWith('qrcode-failed', 40013));
-  await assert.rejects(world({ polls: [], ticket: { code: 1, msg: 'not allowed' } }).make().obtainLoginResult(), endedWith('ticket'));
+  await assert.rejects(
+    world({ polls: [408, 402] })
+      .make()
+      .obtainLoginResult(),
+    endedWith('expired', 402),
+  );
+  await assert.rejects(
+    world({ polls: [403] })
+      .make()
+      .obtainLoginResult(),
+    endedWith('cancelled', 403),
+  );
+  await assert.rejects(
+    world({ polls: [500] })
+      .make()
+      .obtainLoginResult(),
+    endedWith('poll-failed', 500),
+  );
+  await assert.rejects(
+    world({ polls: [418] })
+      .make()
+      .obtainLoginResult(),
+    endedWith('poll-failed', 418),
+  );
+  await assert.rejects(
+    world({ polls: [], qr: { errcode: 40013, errmsg: 'invalid appid' } })
+      .make()
+      .obtainLoginResult(),
+    endedWith('qrcode-failed', 40013),
+  );
+  await assert.rejects(
+    world({ polls: [], ticket: { code: 1, msg: 'not allowed' } })
+      .make()
+      .obtainLoginResult(),
+    endedWith('ticket'),
+  );
   // `PhoneLoginFragment`：空 ticket 同样是获取错误
-  await assert.rejects(world({ polls: [], ticket: { code: 0 } }).make().obtainLoginResult(), endedWith('ticket'));
-  await assert.rejects(world({ polls: [405], user: { code: 1, msg: 'code used' } }).make().obtainLoginResult(), endedWith('ug-login', 1));
-  await assert.rejects(world({ polls: [405], user: { code: 0, data: { name: 'no uid' } } }).make().obtainLoginResult(), endedWith('ug-login'));
+  await assert.rejects(
+    world({ polls: [], ticket: { code: 0 } })
+      .make()
+      .obtainLoginResult(),
+    endedWith('ticket'),
+  );
+  await assert.rejects(
+    world({ polls: [405], user: { code: 1, msg: 'code used' } })
+      .make()
+      .obtainLoginResult(),
+    endedWith('ug-login', 1),
+  );
+  await assert.rejects(
+    world({ polls: [405], user: { code: 0, data: { name: 'no uid' } } })
+      .make()
+      .obtainLoginResult(),
+    endedWith('ug-login'),
+  );
 
   // ticket 被拒绝时，流程在第一次调用后就结束
   const refused = world({ polls: [405], ticket: { code: 1, msg: 'not allowed' } });
-  await assert.rejects(refused.make().obtainLoginResult(), (err: unknown) =>
-    err instanceof QrLoginError && err.cause instanceof UgApiError && err.cause.code === 1);
+  await assert.rejects(
+    refused.make().obtainLoginResult(),
+    (err: unknown) => err instanceof QrLoginError && err.cause instanceof UgApiError && err.cause.code === 1,
+  );
   assert.equal(refused.calls.length, 1);
   assert.deepEqual(refused.events, { qrcode: [], scanned: 0 });
 });
 
 test('an image that cannot be read still goes out, without the text forms', async () => {
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-  const { events, make } = world({ polls: [405], qr: { errcode: 0, uuid: UUID, appname: 'n', qrcode: { qrcodebase64: Buffer.from(png).toString('base64') } } });
+  const { events, make } = world({
+    polls: [405],
+    qr: { errcode: 0, uuid: UUID, appname: 'n', qrcode: { qrcodebase64: Buffer.from(png).toString('base64') } },
+  });
   assert.equal((await make().obtainLoginResult()).uid, 'u1');
   const code = events.qrcode[0];
   assert.ok(code);
@@ -169,8 +265,11 @@ test('cancel() stops a running login, as stopAuth does', async () => {
 test('timeoutMs gives up waiting for the scan', async () => {
   const { make } = world({ polls: ['hang'] });
   const late = make({ timeoutMs: 30 });
-  await assert.rejects(late.obtainLoginResult(), (err: unknown) =>
-    err instanceof QrLoginError && err.code === 'stopped' && err.message === 'no confirmation within 30 ms');
+  await assert.rejects(
+    late.obtainLoginResult(),
+    (err: unknown) =>
+      err instanceof QrLoginError && err.code === 'stopped' && err.message === 'no confirmation within 30 ms',
+  );
   const waiting = world({ polls: [408, 408, 405] }).make({ timeoutMs: 10_000 });
   assert.equal((await waiting.obtainLoginResult()).uid, 'u1');
 });
@@ -178,9 +277,11 @@ test('timeoutMs gives up waiting for the scan', async () => {
 test('a lost poll is tried again, up to pollRetries times', async () => {
   const delays: number[] = [];
   const { calls, make } = world({ polls: ['down', 'down', 405] });
-  const qr = make({ sleep: async (ms) => {
-    delays.push(ms);
-  } });
+  const qr = make({
+    sleep: async (ms) => {
+      delays.push(ms);
+    },
+  });
   assert.equal((await qr.obtainLoginResult()).uid, 'u1');
   assert.deepEqual(delays, [POLL_RETRY_DELAY_MS, POLL_RETRY_DELAY_MS]);
   assert.equal(calls.filter((call) => call.url.pathname === POLL_PATH).length, 3);
@@ -193,7 +294,9 @@ test('a lost poll is tried again, up to pollRetries times', async () => {
 });
 
 test('the device id comes from the option or is new; the channel id defaults to 0', async () => {
-  const sent = async (options: Partial<WeChatQrLoginOptions>): Promise<{ deviceId: string | null; channelId: string | null }> => {
+  const sent = async (
+    options: Partial<WeChatQrLoginOptions>,
+  ): Promise<{ deviceId: string | null; channelId: string | null }> => {
     const { calls, make } = world({ polls: [405] });
     await make(options).obtainLoginResult();
     const body = calls.at(-1)?.body;

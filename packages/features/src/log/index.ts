@@ -7,8 +7,17 @@ export type { ConsoleSinkOptions, FileSinkOptions, MemorySink } from './sinks.ts
 export { logTraffic } from './traffic.ts';
 export type { TrafficLogOptions } from './traffic.ts';
 export {
-  isLogLevel, LEVEL_NAMES, LEVEL_ORDER, parseLogLevel,
+  isLogLevel,
+  LEVEL_NAMES,
+  LEVEL_ORDER,
+  parseLogLevel,
 } from './types.ts';
 export type {
-  LevelName, LogFields, Logger, LogLevel, LogMethod, LogRecord, Sink,
+  LevelName,
+  LogFields,
+  Logger,
+  LogLevel,
+  LogMethod,
+  LogRecord,
+  Sink,
 } from './types.ts';

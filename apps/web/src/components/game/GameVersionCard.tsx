@@ -25,7 +25,9 @@ export function GameVersionCard() {
             <Skeleton className="h-4 w-36" />
           </div>
         ) : version.isError ? (
-          <p className="text-destructive">{version.error instanceof Error ? version.error.message : '版本信息取不到'}</p>
+          <p className="text-destructive">
+            {version.error instanceof Error ? version.error.message : '版本信息取不到'}
+          </p>
         ) : (
           <div className="space-y-4">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">

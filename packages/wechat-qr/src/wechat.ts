@@ -55,8 +55,10 @@ export function qrConnectUrl(input: {
   signature: string;
 }): string {
   const scope = input.scope ?? WECHAT_QR_SCOPE;
-  return `${WECHAT_QRCONNECT_URL}?appid=${input.appId}&noncestr=${input.nonce}&timestamp=${input.timestamp}`
-    + `&scope=${scope}&signature=${input.signature}`;
+  return (
+    `${WECHAT_QRCONNECT_URL}?appid=${input.appId}&noncestr=${input.nonce}&timestamp=${input.timestamp}` +
+    `&scope=${scope}&signature=${input.signature}`
+  );
 }
 
 /** `OpenSdkNoopingTask`：`last` 是上一次轮询的 `wx_errcode`；首次轮询不带它。 */
@@ -70,7 +72,9 @@ function parseJson(bytes: Uint8Array, stage: 'qrcode' | 'poll'): Record<string, 
   try {
     answer = JSON.parse(new TextDecoder().decode(bytes));
   } catch (err) {
-    throw new QrLoginError(`${stage}-failed`, `WeChat's ${stage} answer is not JSON (${bytes.length} bytes)`, { cause: err });
+    throw new QrLoginError(`${stage}-failed`, `WeChat's ${stage} answer is not JSON (${bytes.length} bytes)`, {
+      cause: err,
+    });
   }
   if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) {
     throw new QrLoginError(`${stage}-failed`, `WeChat's ${stage} answer is not an object`);
@@ -121,10 +125,13 @@ export class WeChatQrClient {
     if (typeof errcode !== 'number') throw new QrLoginError('qrcode-failed', "WeChat's QR answer has no errcode");
     if (errcode !== 0) {
       const errmsg = typeof answer.errmsg === 'string' ? ` ${answer.errmsg}` : '';
-      throw new QrLoginError('qrcode-failed', `WeChat did not hand out a QR code: errcode ${errcode}${errmsg}`, { status: errcode });
+      throw new QrLoginError('qrcode-failed', `WeChat did not hand out a QR code: errcode ${errcode}${errmsg}`, {
+        status: errcode,
+      });
     }
     const qrcode = answer.qrcode;
-    const base64 = qrcode !== null && typeof qrcode === 'object' ? (qrcode as Record<string, unknown>).qrcodebase64 : undefined;
+    const base64 =
+      qrcode !== null && typeof qrcode === 'object' ? (qrcode as Record<string, unknown>).qrcodebase64 : undefined;
     const image = typeof base64 === 'string' ? new Uint8Array(Buffer.from(base64, 'base64')) : new Uint8Array(0);
     if (image.length === 0) throw new QrLoginError('qrcode-failed', "WeChat's QR answer has no qrcodebase64 image");
     if (typeof answer.uuid !== 'string' || typeof answer.appname !== 'string') {
@@ -145,7 +152,8 @@ export class WeChatQrClient {
         return { status };
       case WX_QR_STATUS.CONFIRMED: {
         const code = typeof answer.wx_code === 'string' ? answer.wx_code : '';
-        if (code === '') throw new QrLoginError('poll-failed', 'WeChat confirmed the login with an empty wx_code', { status });
+        if (code === '')
+          throw new QrLoginError('poll-failed', 'WeChat confirmed the login with an empty wx_code', { status });
         return { status, code };
       }
       case WX_QR_STATUS.EXPIRED:
@@ -167,7 +175,9 @@ export class WeChatQrClient {
       });
     } catch (err) {
       if (signal?.aborted) throw stoppedError(err);
-      throw new QrLoginError(`${stage}-network`, `the ${stage} request to WeChat failed (${describeError(err)})`, { cause: err });
+      throw new QrLoginError(`${stage}-network`, `the ${stage} request to WeChat failed (${describeError(err)})`, {
+        cause: err,
+      });
     }
     if (response.status >= 300) {
       throw new QrLoginError(`${stage}-network`, `the ${stage} request to WeChat answered HTTP ${response.status}`);

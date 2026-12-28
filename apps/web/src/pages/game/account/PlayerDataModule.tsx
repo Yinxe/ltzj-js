@@ -47,7 +47,9 @@ function Highlight({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-xs text-muted-foreground">{label}</p>
-          <p className="mt-1 truncate text-lg font-semibold tabular-nums" title={value}>{value}</p>
+          <p className="mt-1 truncate text-lg font-semibold tabular-nums" title={value}>
+            {value}
+          </p>
           {hint !== undefined && <p className="mt-0.5 truncate text-xs text-muted-foreground">{hint}</p>}
         </div>
         <IconTile icon={icon} tone={tone} size="sm" />
@@ -139,8 +141,20 @@ export function PlayerDataModule({ player, snapshotAt }: { player: PlayerSummary
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Highlight label="战力" value={fmt(player.power)} icon={Zap} tone="amber" />
               <Highlight label="关卡进度" value={player.stage || '—'} icon={Flag} tone="sky" />
-              <Highlight label="VIP" value={`VIP ${player.vipLevel}`} hint={`累充 ${fmt(player.vipRecharge)}`} icon={Crown} tone="violet" />
-              <Highlight label="背包" value={`${player.packUsed}/${player.packCapacity}`} hint="已用 / 容量" icon={Backpack} tone="rose" />
+              <Highlight
+                label="VIP"
+                value={`VIP ${player.vipLevel}`}
+                hint={`累充 ${fmt(player.vipRecharge)}`}
+                icon={Crown}
+                tone="violet"
+              />
+              <Highlight
+                label="背包"
+                value={`${player.packUsed}/${player.packCapacity}`}
+                hint="已用 / 容量"
+                icon={Backpack}
+                tone="rose"
+              />
             </div>
 
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
@@ -171,8 +185,20 @@ export function PlayerDataModule({ player, snapshotAt }: { player: PlayerSummary
 
             <Group title="今日额度" icon={Clock} tone="violet">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Quota label="助力金币今日" gained={player.aidGold.gained} limit={player.aidGold.limit} icon={Coins} tone="amber" />
-                <Quota label="无尽币今日" gained={player.endlessCoin.gained} limit={player.endlessCoin.limit} icon={Gem} tone="emerald" />
+                <Quota
+                  label="助力金币今日"
+                  gained={player.aidGold.gained}
+                  limit={player.aidGold.limit}
+                  icon={Coins}
+                  tone="amber"
+                />
+                <Quota
+                  label="无尽币今日"
+                  gained={player.endlessCoin.gained}
+                  limit={player.endlessCoin.limit}
+                  icon={Gem}
+                  tone="emerald"
+                />
               </div>
             </Group>
           </div>

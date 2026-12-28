@@ -6,7 +6,11 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { IconTile } from '@/components/ui/icon-tile';
 
-export function PlaceholderModule({ icon: Icon, title, description }: {
+export function PlaceholderModule({
+  icon: Icon,
+  title,
+  description,
+}: {
   icon: LucideIcon;
   title: string;
   description: string;

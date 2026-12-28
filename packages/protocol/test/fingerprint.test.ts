@@ -5,15 +5,21 @@ import { test } from 'node:test';
 import { loadCatalogSync } from '../src/catalog.ts';
 import { ProtocolClient } from '../src/client.ts';
 import {
-  ANDROID_CONSCRYPT_TLS, ANDROID_COCOS_HTTP, ANDROID_DEVICES, androidHttp, dalvikUserAgent, describeTlsFingerprint,
+  ANDROID_CONSCRYPT_TLS,
+  ANDROID_COCOS_HTTP,
+  ANDROID_DEVICES,
+  androidHttp,
+  dalvikUserAgent,
+  describeTlsFingerprint,
 } from '../src/fingerprint.ts';
 import { http1Transport, tlsAgentOptions, wireHeaders } from '../src/transport-http1.ts';
 import { okResponse, responseBytes, stubNs } from './helpers.ts';
 
 test('the Android HTTP profile is the Cocos headers in order', () => {
-  assert.deepEqual(ANDROID_COCOS_HTTP.headers.map((h) => h.name), [
-    'Accept-Encoding', 'content-type', 'Host', 'Connection', 'User-Agent', 'Content-Length',
-  ]);
+  assert.deepEqual(
+    ANDROID_COCOS_HTTP.headers.map((h) => h.name),
+    ['Accept-Encoding', 'content-type', 'Host', 'Connection', 'User-Agent', 'Content-Length'],
+  );
   const ua = dalvikUserAgent(ANDROID_DEVICES['xiaomi-13']);
   assert.equal(ua, 'Dalvik/2.1.0 (Linux; U; Android 13; 2201123C Build/TP1A.220624.014)');
   assert.equal(dalvikUserAgent(), ua, 'the default device is the Xiaomi');
@@ -26,12 +32,18 @@ test('wireHeaders keeps the order and fills in host and length', () => {
     bodyLength: 474,
   });
   assert.deepEqual(flat, [
-    'Accept-Encoding', 'identity',
-    'content-type', 'application/octet-stream',
-    'Host', 'wxmini.jj5agame.com',
-    'Connection', 'Keep-Alive',
-    'User-Agent', 'Dalvik/2.1.0 (Linux; U; Android 13; X Build/Y)',
-    'Content-Length', '474',
+    'Accept-Encoding',
+    'identity',
+    'content-type',
+    'application/octet-stream',
+    'Host',
+    'wxmini.jj5agame.com',
+    'Connection',
+    'Keep-Alive',
+    'User-Agent',
+    'Dalvik/2.1.0 (Linux; U; Android 13; X Build/Y)',
+    'Content-Length',
+    '474',
   ]);
 });
 
@@ -114,7 +126,9 @@ test('ProtocolClient sends through the fingerprint transport by default', async 
   try {
     const port = (server.address() as AddressInfo).port;
     const client = new ProtocolClient({
-      ns: stubNs(), catalog: loadCatalogSync(), url: `http://127.0.0.1:${port}/p.f`,
+      ns: stubNs(),
+      catalog: loadCatalogSync(),
+      url: `http://127.0.0.1:${port}/p.f`,
     });
     const response = await client.login.send('UpCmdXsdkConfig');
     assert.equal(response.head.success, true, 'no fetch in the options: the default transport went out');

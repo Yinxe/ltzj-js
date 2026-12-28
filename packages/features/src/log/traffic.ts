@@ -1,10 +1,7 @@
 // 日志器中的协议流量，格式与游戏自己的 `[上行]` / `[下行]` 行一致
 // （`NetRequest.toStringWithoutColor` 和 `NetResponse.toStringWithoutColor`）。
 
-import {
-  describeFailure, isOk, ProtocolError,
-  type GameResponse, type ProtocolClient, type ResponseEvent,
-} from '@ltzj/protocol';
+import { describeFailure, isOk, ProtocolError, type ProtocolClient, type ResponseEvent } from '@ltzj/protocol';
 import type { Logger } from './types.ts';
 
 export interface TrafficLogOptions {
@@ -24,7 +21,8 @@ function downName(client: ProtocolClient, event: ResponseEvent): string {
 }
 
 function bodyOf(text: string, maxBodyChars: number): Record<string, unknown> {
-  if (maxBodyChars > 0 && text.length > maxBodyChars) return { bodyHead: text.slice(0, maxBodyChars), bodyChars: text.length };
+  if (maxBodyChars > 0 && text.length > maxBodyChars)
+    return { bodyHead: text.slice(0, maxBodyChars), bodyChars: text.length };
   try {
     return { body: JSON.parse(text) as Record<string, unknown> };
   } catch {
@@ -45,8 +43,14 @@ export function logTraffic(client: ProtocolClient, logger: Logger, options: Traf
     log.debug(`${title} ${request.plain.length} B plain → ${request.cipher.length} B ${request.encrypt}()`, {
       event: 'request',
       data: {
-        cmd: request.cmd.name, cmdId: request.cmd.id, channel: request.channel, seq: request.seq, url: request.url,
-        plainBytes: request.plain.length, cipherBytes: request.cipher.length, ...bodyOf(request.json, maxBodyChars),
+        cmd: request.cmd.name,
+        cmdId: request.cmd.id,
+        channel: request.channel,
+        seq: request.seq,
+        url: request.url,
+        plainBytes: request.plain.length,
+        cipherBytes: request.cipher.length,
+        ...bodyOf(request.json, maxBodyChars),
       },
     });
     log.trace(`${title} cipher head ${toHex(request.cipher, 16)}`, {
@@ -61,8 +65,12 @@ export function logTraffic(client: ProtocolClient, logger: Logger, options: Traf
       event: 'response',
       durationMs: event.durationMs,
       data: {
-        cmd: event.request.cmd.name, down: name, cmdId: response.head.cmdId, status: event.status,
-        responseBytes: event.bytes.length, ...bodyOf(event.text, maxBodyChars),
+        cmd: event.request.cmd.name,
+        down: name,
+        cmdId: response.head.cmdId,
+        status: event.status,
+        responseBytes: event.bytes.length,
+        ...bodyOf(event.text, maxBodyChars),
       },
     };
     if (isOk(response)) {
@@ -73,14 +81,20 @@ export function logTraffic(client: ProtocolClient, logger: Logger, options: Traf
     }
   });
   const offError = client.on('error', (event) => {
-    log.error(`[下行] ${event.request.cmd.name}(${event.request.cmd.id}) no response: ${describeFailure(event.error)}`, {
-      event: 'error',
-      durationMs: event.durationMs,
-      data: {
-        cmd: event.request.cmd.name, channel: event.request.channel, seq: event.request.seq, status: event.status,
-        responseBytes: event.bytes?.length,
+    log.error(
+      `[下行] ${event.request.cmd.name}(${event.request.cmd.id}) no response: ${describeFailure(event.error)}`,
+      {
+        event: 'error',
+        durationMs: event.durationMs,
+        data: {
+          cmd: event.request.cmd.name,
+          channel: event.request.channel,
+          seq: event.request.seq,
+          status: event.status,
+          responseBytes: event.bytes?.length,
+        },
       },
-    });
+    );
   });
   return () => {
     offRequest();

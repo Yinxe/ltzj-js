@@ -48,7 +48,9 @@ export function Users() {
           <Alert variant="destructive" className="border-destructive/30 bg-destructive/[0.06]">
             <ShieldAlert />
             <AlertTitle>没有权限</AlertTitle>
-            <AlertDescription>当前账号是普通用户，需要管理员角色。第一个注册的账号（或配置的管理员邮箱）才是管理员。</AlertDescription>
+            <AlertDescription>
+              当前账号是普通用户，需要管理员角色。第一个注册的账号（或配置的管理员邮箱）才是管理员。
+            </AlertDescription>
           </Alert>
         ) : users.isError ? (
           <Alert variant="destructive">

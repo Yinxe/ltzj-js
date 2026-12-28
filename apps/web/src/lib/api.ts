@@ -85,7 +85,8 @@ export const api = {
       }
     },
     requestCode: (email: string): Promise<RequestCodeResult> => postJson('/api/auth/request-code', { email }),
-    register: async (input: RegisterInput): Promise<User> => (await postJson<AuthResult>('/api/auth/register', input)).user,
+    register: async (input: RegisterInput): Promise<User> =>
+      (await postJson<AuthResult>('/api/auth/register', input)).user,
     login: async (input: LoginInput): Promise<User> => (await postJson<AuthResult>('/api/auth/login', input)).user,
     logout: (): Promise<{ ok: true }> => postJson('/api/auth/logout', undefined),
   },
@@ -115,8 +116,7 @@ export const api = {
       postJson<AccountDetail>(`/api/game/accounts/${id}/refresh`, undefined),
     claim: (id: number, input: ClaimInput): Promise<AccountDetail> =>
       postJson<AccountDetail>(`/api/game/accounts/${id}/claim`, input),
-    accountCdkeys: (id: number): Promise<AccountCdkeys> =>
-      request<AccountCdkeys>(`/api/game/accounts/${id}/cdkeys`),
+    accountCdkeys: (id: number): Promise<AccountCdkeys> => request<AccountCdkeys>(`/api/game/accounts/${id}/cdkeys`),
     redeemCdkeys: (id: number, input: RedeemCdkeysInput): Promise<AccountCdkeyRedeemResult> =>
       postJson<AccountCdkeyRedeemResult>(`/api/game/accounts/${id}/cdkeys/redeem`, input),
     accountGuild: (id: number): Promise<AccountGuild> => request<AccountGuild>(`/api/game/accounts/${id}/guild`),

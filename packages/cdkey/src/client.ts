@@ -71,7 +71,9 @@ export class CdkeyClient {
     } catch (err) {
       if (signal?.aborted) throw err;
       const timedOut = (err as { name?: unknown } | null)?.name === 'TimeoutError';
-      const what = timedOut ? `no answer from RunJS within ${this.timeoutMs} ms` : `the request to RunJS failed (${describeError(err)})`;
+      const what = timedOut
+        ? `no answer from RunJS within ${this.timeoutMs} ms`
+        : `the request to RunJS failed (${describeError(err)})`;
       throw new CdkeyError(timedOut ? 'timeout' : 'network', what, { cause: err });
     }
     if (!response.ok) throw new CdkeyError('http', `RunJS answered HTTP ${response.status}`, { code: response.status });

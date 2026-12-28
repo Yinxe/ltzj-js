@@ -3,7 +3,14 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { QrLoginError, type QrLoginErrorCode } from '../src/errors.ts';
 import {
-  WECHAT_QRCONNECT_URL, WECHAT_QR_POLL_URL, WeChatQrClient, WX_QR_STATUS, pollUrl, qrConnectUrl, qrSignature, randomNonce,
+  WECHAT_QRCONNECT_URL,
+  WECHAT_QR_POLL_URL,
+  WeChatQrClient,
+  WX_QR_STATUS,
+  pollUrl,
+  qrConnectUrl,
+  qrSignature,
+  randomNonce,
   type QrPoll,
 } from '../src/wechat.ts';
 import { hang, json, stubFetch } from './helpers.ts';
@@ -22,8 +29,14 @@ test('qrSignature is the sha1 of the string requireQRCode signs', () => {
 });
 
 test('randomNonce is eight characters of the alphabet', () => {
-  assert.equal(randomNonce(() => 0), 'AAAAAAAA');
-  assert.equal(randomNonce(() => 61), '99999999');
+  assert.equal(
+    randomNonce(() => 0),
+    'AAAAAAAA',
+  );
+  assert.equal(
+    randomNonce(() => 61),
+    '99999999',
+  );
   assert.match(randomNonce(), /^[A-Za-z0-9]{8}$/);
   assert.notEqual(randomNonce(), randomNonce());
 });
@@ -41,7 +54,11 @@ test('the two URLs are the ones the OpenSDK tasks build', () => {
 });
 
 const qrAnswer = (fields: Record<string, unknown> = {}): Record<string, unknown> => ({
-  errcode: 0, uuid: 'uuid1', appname: '雷霆战机集结', qrcode: { qrcodebase64: Buffer.from('JPEGDATA').toString('base64') }, ...fields,
+  errcode: 0,
+  uuid: 'uuid1',
+  appname: '雷霆战机集结',
+  qrcode: { qrcodebase64: Buffer.from('JPEGDATA').toString('base64') },
+  ...fields,
 });
 
 test('fetchQrcode sends the signed query and unpacks the answer', async () => {
@@ -53,7 +70,10 @@ test('fetchQrcode sends the signed query and unpacks the answer', async () => {
   assert.equal(call.method, 'GET');
   assert.equal(call.url.origin + call.url.pathname, WECHAT_QRCONNECT_URL);
   assert.deepEqual(Object.fromEntries(call.url.searchParams), {
-    appid: 'wx_test_app_id', noncestr: 'Ab12Cd34', timestamp: '1700000000', scope: 'snsapi_userinfo',
+    appid: 'wx_test_app_id',
+    noncestr: 'Ab12Cd34',
+    timestamp: '1700000000',
+    scope: 'snsapi_userinfo',
     signature: qrSignature(ticketInput.appId, ticketInput.nonce, ticketInput.ticket, ticketInput.timestamp),
   });
   assert.deepEqual(answer, { uuid: 'uuid1', appName: '雷霆战机集结', image: new Uint8Array(Buffer.from('JPEGDATA')) });
@@ -69,8 +89,10 @@ test('fetchQrcode maps the failures of GetQRCodeResult', async () => {
     [stubFetch(() => json({ errcode: 0, qrcode: { qrcodebase64: 'AQID' } })), 'qrcode-failed', undefined],
   ];
   for (const [{ fetch }, code, status] of cases) {
-    await assert.rejects(new WeChatQrClient({ fetch }).fetchQrcode(ticketInput), (err: unknown) =>
-      err instanceof QrLoginError && err.code === code && err.status === status);
+    await assert.rejects(
+      new WeChatQrClient({ fetch }).fetchQrcode(ticketInput),
+      (err: unknown) => err instanceof QrLoginError && err.code === code && err.status === status,
+    );
   }
 });
 
@@ -78,7 +100,10 @@ test('poll follows the UUIDStatusCode table', async () => {
   const cases: [Record<string, unknown>, Partial<QrPoll> | QrLoginErrorCode][] = [
     [{ wx_errcode: 408, wx_code: '' }, { status: 408 }],
     [{ wx_errcode: 404 }, { status: 404 }],
-    [{ wx_errcode: 405, wx_code: 'wxcode' }, { status: 405, code: 'wxcode' }],
+    [
+      { wx_errcode: 405, wx_code: 'wxcode' },
+      { status: 405, code: 'wxcode' },
+    ],
     [{ wx_errcode: 405, wx_code: '' }, 'poll-failed'],
     [{ wx_errcode: 402 }, 'expired'],
     [{ wx_errcode: 403 }, 'cancelled'],
@@ -102,8 +127,10 @@ test('a poll that did not get through is a network error, or stopped when it was
   const down = stubFetch(() => {
     throw new TypeError('socket hang up');
   });
-  await assert.rejects(new WeChatQrClient({ fetch: down.fetch }).poll('uuid1'), (err: unknown) =>
-    err instanceof QrLoginError && err.code === 'poll-network');
+  await assert.rejects(
+    new WeChatQrClient({ fetch: down.fetch }).poll('uuid1'),
+    (err: unknown) => err instanceof QrLoginError && err.code === 'poll-network',
+  );
 
   const controller = new AbortController();
   const { fetch } = stubFetch((call) => hang(call.signal));

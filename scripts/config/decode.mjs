@@ -23,15 +23,14 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
-const CONFIG_MODULE = 'System.register("chunks:///_virtual/Config.ts",';
-const HEADER = /^System\.register\("chunks:\/\/_virtual\/([^"]+)",\[/;
-
 /** `ConfigBase.handleArray` 的基本类型 id：int32 槽位的读取方式。 */
 const PRIMITIVES = new Set([3, 4, 5, 6, 7, 8]);
 
 export function readModuleLine(bundlePath, moduleName) {
   const prefix = `System.register("chunks:///_virtual/${moduleName}",`;
-  const line = readFileSync(bundlePath, 'utf8').split('\n').find((l) => l.startsWith(prefix));
+  const line = readFileSync(bundlePath, 'utf8')
+    .split('\n')
+    .find((l) => l.startsWith(prefix));
   if (line === undefined) throw new Error(`${moduleName} is not in ${bundlePath}`);
   return line;
 }
@@ -41,7 +40,9 @@ export function readEnums(bundlePath, moduleName) {
   const line = readModuleLine(bundlePath, moduleName);
   const enums = {};
   for (const m of line.matchAll(/\w+\("(\w+)",function\(\w\)\{return ([^}]*)\}\(\{\}\)\)/g)) {
-    enums[m[1]] = Object.fromEntries([...m[2].matchAll(/\w+\.\w+=([^=\]]+)\]="(\w+)"/g)].map((e) => [e[2], Number(e[1])]));
+    enums[m[1]] = Object.fromEntries(
+      [...m[2].matchAll(/\w+\.\w+=([^=\]]+)\]="(\w+)"/g)].map((e) => [e[2], Number(e[1])]),
+    );
   }
   return enums;
 }
@@ -60,11 +61,16 @@ export function readConfigDecls(bundlePath) {
   for (const m of line.matchAll(classRe)) {
     const body = m[2];
     const fields = [];
-    const push = (name, offset, kind, type) => fields.push({ name, offset: Number(offset), kind, ...(type ? { type } : {}) });
-    for (const g of body.matchAll(/get (\w+)\(\)\{return this\.view\.get(Int32|Uint32|Float32|Int16|Uint16|Int8|Uint8)\((\d+)\)\}/g)) {
+    const push = (name, offset, kind, type) =>
+      fields.push({ name, offset: Number(offset), kind, ...(type ? { type } : {}) });
+    for (const g of body.matchAll(
+      /get (\w+)\(\)\{return this\.view\.get(Int32|Uint32|Float32|Int16|Uint16|Int8|Uint8)\((\d+)\)\}/g,
+    )) {
       push(g[1], g[3], g[2]);
     }
-    for (const g of body.matchAll(/get (\w+)\(\)\{const \w+=this\.view\.get(Int32|Uint16)\((\d+)\);return this\.strings\[\w+\]\}/g)) {
+    for (const g of body.matchAll(
+      /get (\w+)\(\)\{const \w+=this\.view\.get(Int32|Uint16)\((\d+)\);return this\.strings\[\w+\]\}/g,
+    )) {
       push(g[1], g[3], 'string');
     }
     for (const g of body.matchAll(/get (\w+)\(\)\{return 1==this\.view\.getInt32\((\d+)\)\}/g)) {
@@ -74,7 +80,9 @@ export function readConfigDecls(bundlePath) {
       push(g[1], g[2], 'array');
     }
     // `<Class>.createData(<RowClass>, …)`：该槽位指向该类的一行
-    for (const g of body.matchAll(/this\.(\w+)=[A-Za-z$_][\w$]*\.createData\(([A-Za-z$_][\w$]*),this\.view\.buffer,this\.view\.getInt32\((\d+)\),this\.strings\)/g)) {
+    for (const g of body.matchAll(
+      /this\.(\w+)=[A-Za-z$_][\w$]*\.createData\(([A-Za-z$_][\w$]*),this\.view\.buffer,this\.view\.getInt32\((\d+)\),this\.strings\)/g,
+    )) {
       push(g[1], g[3], 'object', decls.varNames.get(g[2]) ?? g[2]);
     }
     if (!decls.layouts.has(m[3])) decls.layouts.set(m[3], { name: m[3], fields });
@@ -82,13 +90,20 @@ export function readConfigDecls(bundlePath) {
   const mapEntries = (key) => {
     const start = line.indexOf(`t("${key}",new Map([`);
     if (start < 0) return [];
-    return [...line.slice(start, line.indexOf(']))', start)).matchAll(/\["([^"]+)","([^"]+)"\]/g)].map((m) => [m[1], m[2]]);
+    return [...line.slice(start, line.indexOf(']))', start)).matchAll(/\["([^"]+)","([^"]+)"\]/g)].map((m) => [
+      m[1],
+      m[2],
+    ]);
   };
   const typeStart = line.indexOf('t("configTypeMap",new Map([');
   for (const m of line.slice(typeStart, line.indexOf(']))', typeStart)).matchAll(/\[(\d+),([A-Za-z$_][\w$]*)\]/g)) {
     decls.typeMap.set(Number(m[1]), decls.varNames.get(m[2]) ?? m[2]);
   }
-  for (const [name, property] of [...mapEntries('configPaths'), ...mapEntries('remoteConfigPaths'), ...mapEntries('stageConfigPaths')]) {
+  for (const [name, property] of [
+    ...mapEntries('configPaths'),
+    ...mapEntries('remoteConfigPaths'),
+    ...mapEntries('stageConfigPaths'),
+  ]) {
     decls.paths.set(name, property);
   }
   return decls;
@@ -96,13 +111,20 @@ export function readConfigDecls(bundlePath) {
 
 function readPrimitive(kind, view, offset, strings) {
   switch (kind) {
-    case 3: return view.getInt8(offset);
-    case 4: return view.getInt8(offset) === 1;
-    case 5: return view.getInt16(offset);
-    case 6: return view.getInt32(offset);
-    case 7: return view.getFloat32(offset);
-    case 8: return strings[view.getUint16(offset)];
-    default: throw new Error(`unhandled config type ${kind} at ${offset}`);
+    case 3:
+      return view.getInt8(offset);
+    case 4:
+      return view.getInt8(offset) === 1;
+    case 5:
+      return view.getInt16(offset);
+    case 6:
+      return view.getInt32(offset);
+    case 7:
+      return view.getFloat32(offset);
+    case 8:
+      return strings[view.getUint16(offset)];
+    default:
+      throw new Error(`unhandled config type ${kind} at ${offset}`);
   }
 }
 
@@ -169,8 +191,10 @@ export class TableReader {
     const out = [];
     for (let k = 0; k < count; k++) {
       if (kind === 1) out.push(this.array(this.view.getInt32(base + 4 * k)));
-      else if (this.decls.typeMap.has(kind)) out.push(this.row(this.decls.typeMap.get(kind), this.view.getInt32(base + 4 * k)));
-      else if (PRIMITIVES.has(kind)) out.push(readPrimitive(kind, this.view, base + primitiveSize(kind) * k, this.strings));
+      else if (this.decls.typeMap.has(kind))
+        out.push(this.row(this.decls.typeMap.get(kind), this.view.getInt32(base + 4 * k)));
+      else if (PRIMITIVES.has(kind))
+        out.push(readPrimitive(kind, this.view, base + primitiveSize(kind) * k, this.strings));
       else throw new Error(`unhandled array type ${kind} at ${pointer}`);
     }
     return out;
@@ -207,7 +231,8 @@ export function* iterateCombined(buffer) {
     const dataLength = view.getInt32(n + 4);
     const start = n + 8 + nameLength;
     const end = start + dataLength;
-    if (nameLength < 0 || dataLength < 0 || end > buffer.byteLength) throw new Error(`bad combined config entry at ${n}`);
+    if (nameLength < 0 || dataLength < 0 || end > buffer.byteLength)
+      throw new Error(`bad combined config entry at ${n}`);
     yield [Buffer.from(buffer.slice(n + 8, n + 8 + nameLength)).toString('utf8'), buffer.slice(start, end)];
     n = end;
   }
@@ -225,7 +250,7 @@ export function decodeUuid(compressed) {
   for (let i = 2; i < 22; i += 2) {
     const lhs = BASE64.indexOf(compressed[i]);
     const rhs = BASE64.indexOf(compressed[i + 1]);
-    out.push(HEX[lhs >> 2], HEX[((lhs & 3) << 2) | rhs >> 4], HEX[rhs & 0xF]);
+    out.push(HEX[lhs >> 2], HEX[((lhs & 3) << 2) | (rhs >> 4)], HEX[rhs & 0xf]);
   }
   return out.join('');
 }
@@ -251,7 +276,9 @@ export function findAsset(bundles, assetPath, ext = 'bin') {
     const dashed = entry.uuid.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
     const dir = path.join(bundle.dir, bundle.config.nativeBase ?? 'native', entry.uuid.slice(0, 2));
     if (!existsSync(dir)) continue;
-    const file = readdirSync(dir).find((f) => (f.startsWith(entry.uuid) || f.startsWith(dashed)) && f.endsWith(`.${ext}`));
+    const file = readdirSync(dir).find(
+      (f) => (f.startsWith(entry.uuid) || f.startsWith(dashed)) && f.endsWith(`.${ext}`),
+    );
     if (file !== undefined) return { file: path.join(dir, file), uuid: entry.uuid, hash: file.split('.').at(-2) };
   }
   return undefined;

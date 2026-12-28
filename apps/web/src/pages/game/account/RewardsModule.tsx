@@ -4,7 +4,17 @@
 
 import { useState, type ReactNode } from 'react';
 import {
-  BadgeCheck, CalendarDays, ChevronDown, Crown, Flame, Gift, ListChecks, Mail, PartyPopper, Sparkles, Trophy,
+  BadgeCheck,
+  CalendarDays,
+  ChevronDown,
+  Crown,
+  Flame,
+  Gift,
+  ListChecks,
+  Mail,
+  PartyPopper,
+  Sparkles,
+  Trophy,
   type LucideIcon,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -13,7 +23,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { IconTile, type IconTone } from '@/components/ui/icon-tile';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type {
-  AccountRewards, ActivityRewardData, BattlePassView, ClaimInput, ClaimVerdict, PassCellView, PassLevelView,
+  AccountRewards,
+  ActivityRewardData,
+  BattlePassView,
+  ClaimInput,
+  ClaimVerdict,
+  PassCellView,
+  PassLevelView,
 } from '@shared/schemas';
 import { cn } from 'cn';
 import { ClaimRow, Countdown, VERDICT_LABEL, VERDICT_VARIANT } from './ClaimRow';
@@ -70,15 +86,23 @@ function ActivityCard({
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
           <span className="text-muted-foreground">今日活跃度</span>
-          <span className="font-medium tabular-nums">{fmt(activity.value)} / {fmt(activity.max)}</span>
+          <span className="font-medium tabular-nums">
+            {fmt(activity.value)} / {fmt(activity.max)}
+          </span>
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-500" style={{ width: `${percent}%` }} />
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-500"
+            style={{ width: `${percent}%` }}
+          />
         </div>
         {activity.tasks.length > 0 && (
           <ul className="grid grid-cols-1 gap-1 pt-1 sm:grid-cols-2">
             {activity.tasks.map((task) => (
-              <li key={task.type} className="flex min-w-0 items-baseline justify-between gap-2 rounded border bg-background/60 px-2 py-1 text-xs">
+              <li
+                key={task.type}
+                className="flex min-w-0 items-baseline justify-between gap-2 rounded border bg-background/60 px-2 py-1 text-xs"
+              >
                 <span className="min-w-0 break-words">{task.name}</span>
                 <span className="shrink-0 tabular-nums text-muted-foreground">
                   {task.progress}/{task.max} · +{task.value}
@@ -147,7 +171,11 @@ function PassCell({
         {!claimable && cell.judgment.reason !== undefined && (
           <div className="break-words text-muted-foreground">{cell.judgment.reason}</div>
         )}
-        {error !== undefined && <div className="break-words text-destructive" role="alert">{error}</div>}
+        {error !== undefined && (
+          <div className="break-words text-destructive" role="alert">
+            {error}
+          </div>
+        )}
       </div>
       {claimable && cell.key !== undefined && (
         <Button
@@ -176,9 +204,10 @@ function PassCard({
   claimError: { key: string; message: string } | undefined;
   onClaim: (input: ClaimInput) => void;
 }) {
-  const hasClaimable = pass.claims.some((entry) => entry.judgment.verdict === 'claimable')
-    || pass.levels.some((level) => level.cells.some((cell) => cell.judgment.verdict === 'claimable'))
-    || pass.tasks.some((task) => task.judgment.verdict === 'claimable');
+  const hasClaimable =
+    pass.claims.some((entry) => entry.judgment.verdict === 'claimable') ||
+    pass.levels.some((level) => level.cells.some((cell) => cell.judgment.verdict === 'claimable')) ||
+    pass.tasks.some((task) => task.judgment.verdict === 'claimable');
   const [open, setOpen] = useState(hasClaimable);
   return (
     <section className="min-w-0 rounded-xl border bg-background/60 shadow-xs">
@@ -243,13 +272,16 @@ function PassCard({
           )}
           {pass.tasks.length > 0 && (
             <div className="space-y-1.5">
-              <h5 className="text-xs font-medium">任务奖励 <span className="font-normal text-muted-foreground">{pass.tasks.length} 条</span></h5>
+              <h5 className="text-xs font-medium">
+                任务奖励 <span className="font-normal text-muted-foreground">{pass.tasks.length} 条</span>
+              </h5>
               <ul className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
                 {pass.tasks.map((task) => {
                   const key = task.key === undefined ? undefined : `pass:${task.key}`;
-                  const progress = task.progress === undefined
-                    ? ''
-                    : `进度 ${fmt(task.progress)}${task.max === undefined ? '' : `/${fmt(task.max)}`}`;
+                  const progress =
+                    task.progress === undefined
+                      ? ''
+                      : `进度 ${fmt(task.progress)}${task.max === undefined ? '' : `/${fmt(task.max)}`}`;
                   const detail = [task.desc, progress, task.rewards].filter((part) => part !== '').join(' · ');
                   return (
                     <ClaimRow
@@ -352,9 +384,10 @@ function RewardGroups({
       count: entries.length,
       rows: entries.map((item) => {
         const key = `reward:${item.type}:${item.id}`;
-        const progress = item.progress === undefined
-          ? ''
-          : `进度 ${fmt(item.progress)}${item.max === undefined ? '' : `/${fmt(item.max)}`}`;
+        const progress =
+          item.progress === undefined
+            ? ''
+            : `进度 ${fmt(item.progress)}${item.max === undefined ? '' : `/${fmt(item.max)}`}`;
         const detail = [`#${item.id}`, item.desc ?? '', progress].filter((part) => part !== '').join(' · ');
         return (
           <ClaimRow
@@ -443,9 +476,10 @@ function RewardGroups({
       count: rewards.daily.length,
       rows: rewards.daily.map((item) => {
         const key = `daily:${item.key}`;
-        const progress = item.progress === undefined
-          ? ''
-          : `${fmt(item.progress)}${item.max === undefined ? '' : `/${fmt(item.max)}`}`;
+        const progress =
+          item.progress === undefined
+            ? ''
+            : `${fmt(item.progress)}${item.max === undefined ? '' : `/${fmt(item.max)}`}`;
         const detail = [item.groupName, item.detail, progress].filter((part) => part !== '').join(' · ');
         return (
           <ClaimRow
@@ -454,7 +488,11 @@ function RewardGroups({
             detail={detail}
             verdict={item.judgment.verdict}
             reason={item.judgment.reason}
-            note={item.availableAt === undefined ? undefined : <Countdown availableAt={item.availableAt} serverNow={serverNow} />}
+            note={
+              item.availableAt === undefined ? undefined : (
+                <Countdown availableAt={item.availableAt} serverNow={serverNow} />
+              )
+            }
             ad={item.ad}
             pending={pendingKey === key}
             disabled={!online}
@@ -523,9 +561,11 @@ function passClaimableKeys(passes: readonly BattlePassView[]): Set<string> {
 /** 账号当前可领取的奖励条目数量；用于模块导航徽章。 */
 export function claimableRewardCount(rewards: AccountRewards | null): number {
   if (rewards === null) return 0;
-  return countOf(pick(rewards, isClaimable))
-    + rewards.activity.stages.filter(isClaimable).length
-    + passClaimableKeys(rewards.passes).size;
+  return (
+    countOf(pick(rewards, isClaimable)) +
+    rewards.activity.stages.filter(isClaimable).length +
+    passClaimableKeys(rewards.passes).size
+  );
 }
 
 export function RewardsModule({

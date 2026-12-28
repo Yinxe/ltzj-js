@@ -43,11 +43,12 @@ export function AppShell() {
       void navigate('/');
     },
   });
-  const links = me.data === null || me.data === undefined
-    ? LINKS.filter((link) => link.to === '/')
-    : me.data.role === 'admin'
-      ? [...LINKS, ...ADMIN_LINKS]
-      : LINKS;
+  const links =
+    me.data === null || me.data === undefined
+      ? LINKS.filter((link) => link.to === '/')
+      : me.data.role === 'admin'
+        ? [...LINKS, ...ADMIN_LINKS]
+        : LINKS;
   const initial = (me.data?.name?.trim()[0] ?? me.data?.email?.[0] ?? '?').toUpperCase();
   return (
     <div className="min-h-dvh">
@@ -107,7 +108,10 @@ export function AppShell() {
                 >
                   {initial}
                 </span>
-                <span className="hidden max-w-24 truncate text-sm font-medium text-foreground/85 sm:inline sm:max-w-40" title={me.data.email}>
+                <span
+                  className="hidden max-w-24 truncate text-sm font-medium text-foreground/85 sm:inline sm:max-w-40"
+                  title={me.data.email}
+                >
                   {me.data.name}
                 </span>
                 {me.data.role === 'admin' && (
@@ -132,7 +136,10 @@ export function AppShell() {
                 <Link to="/login" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
                   <LogIn /> 登录
                 </Link>
-                <Link to="/register" className={cn(buttonVariants({ variant: 'default', size: 'sm' }), 'hidden sm:inline-flex')}>
+                <Link
+                  to="/register"
+                  className={cn(buttonVariants({ variant: 'default', size: 'sm' }), 'hidden sm:inline-flex')}
+                >
                   <UserPlus /> 注册
                 </Link>
               </span>

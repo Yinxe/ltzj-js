@@ -5,7 +5,16 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Writable } from 'node:stream';
 import {
-  consoleSink, createLogger, createRedactor, fileSink, formatText, mask, memorySink, noopLogger, noRedact, redact,
+  consoleSink,
+  createLogger,
+  createRedactor,
+  fileSink,
+  formatText,
+  mask,
+  memorySink,
+  noopLogger,
+  noRedact,
+  redact,
   type LogRecord,
 } from '../src/index.ts';
 
@@ -86,22 +95,50 @@ test('records below the level never reach a sink; a sink may name its own level'
   log.debug('d');
   log.info('i');
   log.error('e');
-  assert.deepEqual(consoleLike.records().map((r) => r.message), ['i', 'e']);
-  assert.deepEqual(file.records().map((r) => [r.level, r.time]), [['debug', 42], ['info', 42], ['error', 42]]);
+  assert.deepEqual(
+    consoleLike.records().map((r) => r.message),
+    ['i', 'e'],
+  );
+  assert.deepEqual(
+    file.records().map((r) => [r.level, r.time]),
+    [
+      ['debug', 42],
+      ['info', 42],
+      ['error', 42],
+    ],
+  );
   log.setLevel('error');
   log.warn('w');
-  assert.deepEqual(consoleLike.records().map((r) => r.message), ['i', 'e'], 'the sink on the default level now stops at error');
-  assert.deepEqual(file.records().map((r) => r.message), ['d', 'i', 'e', 'w'], 'a sink with its own level is not affected');
+  assert.deepEqual(
+    consoleLike.records().map((r) => r.message),
+    ['i', 'e'],
+    'the sink on the default level now stops at error',
+  );
+  assert.deepEqual(
+    file.records().map((r) => r.message),
+    ['d', 'i', 'e', 'w'],
+    'a sink with its own level is not affected',
+  );
 });
 
 test('records carry scope, event, duration and redacted data', () => {
   const memory = memorySink();
   const log = createLogger({ sinks: [memory] });
-  log.child('auth').child('login').warn('hello', { event: 'login.step', data: { sid: 'sess-1234' }, durationMs: 12 });
-  assert.deepEqual(memory.records(), [{
-    time: memory.records()[0]!.time, level: 'warn', scope: 'auth.login', event: 'login.step', message: 'hello',
-    data: { sid: 'se…34' }, durationMs: 12,
-  }]);
+  log
+    .child('auth')
+    .child('login')
+    .warn('hello', { event: 'login.step', data: { sid: 'sess-1234' }, durationMs: 12 });
+  assert.deepEqual(memory.records(), [
+    {
+      time: memory.records()[0]!.time,
+      level: 'warn',
+      scope: 'auth.login',
+      event: 'login.step',
+      message: 'hello',
+      data: { sid: 'se…34' },
+      durationMs: 12,
+    },
+  ]);
   log.info('plain');
   assert.equal(memory.records()[1]!.event, 'log');
   assert.equal('data' in memory.records()[1]!, false);
@@ -109,10 +146,15 @@ test('records carry scope, event, duration and redacted data', () => {
 
 test('a throwing sink is reported once and does not stop the others', async () => {
   const warnings: string[] = [];
-  const onWarning = (warning: Error): void => { warnings.push(warning.message); };
+  const onWarning = (warning: Error): void => {
+    warnings.push(warning.message);
+  };
   process.on('warning', onWarning);
   let calls = 0;
-  const broken = (): void => { calls += 1; throw new Error('disk full'); };
+  const broken = (): void => {
+    calls += 1;
+    throw new Error('disk full');
+  };
   const healthy = memorySink();
   try {
     const log = createLogger({ sinks: [broken, healthy] });
@@ -136,9 +178,14 @@ test('the noop logger swallows everything', () => {
 
 test('formatText', () => {
   assert.equal(formatText(sample()), '03:04:05.678 INFO  net       [下行] DownCmdLogin(1003) ok');
-  assert.equal(formatText(sample({ level: 'error', durationMs: 18.4, data: { a: 1 } })),
-    '03:04:05.678 ERROR net       [下行] DownCmdLogin(1003) ok 18 ms {"a":1}');
-  assert.equal(formatText(sample({ level: 'warn' }), true), '\x1b[2m03:04:05.678\x1b[0m \x1b[33mWARN \x1b[0m \x1b[2mnet      \x1b[0m [下行] DownCmdLogin(1003) ok');
+  assert.equal(
+    formatText(sample({ level: 'error', durationMs: 18.4, data: { a: 1 } })),
+    '03:04:05.678 ERROR net       [下行] DownCmdLogin(1003) ok 18 ms {"a":1}',
+  );
+  assert.equal(
+    formatText(sample({ level: 'warn' }), true),
+    '\x1b[2m03:04:05.678\x1b[0m \x1b[33mWARN \x1b[0m \x1b[2mnet      \x1b[0m [下行] DownCmdLogin(1003) ok',
+  );
   const long = formatText(sample({ data: { blob: 'x'.repeat(5000) } }), false, 100);
   assert.ok(long.length < 140 && long.includes('…(+'), long);
 });
@@ -147,7 +194,7 @@ test('consoleSink writes text or JSON lines to its stream', () => {
   const text = collectingStream();
   consoleSink({ stream: text.stream, colors: false })(sample());
   assert.equal(text.lines().length, 1);
-  assert.match(text.lines()[0]!, /INFO  net/);
+  assert.match(text.lines()[0]!, /INFO {2}net/);
   const json = collectingStream();
   consoleSink({ stream: json.stream, format: 'json' })(sample({ data: { sid: 's' } }));
   assert.deepEqual(JSON.parse(json.lines()[0]!), { ...sample({ data: { sid: 's' } }) });
@@ -158,10 +205,16 @@ test('fileSink appends JSON lines, creates the directory and rolls at the size l
   const sink = fileSink(file, { maxSizeBytes: 400 });
   const log = createLogger({ sinks: [sink], now: () => 7 });
   for (let i = 0; i < 12; i += 1) log.info(`line ${i}`);
-  const lines = readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as LogRecord);
+  const lines = readFileSync(file, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as LogRecord);
   assert.ok(lines.length >= 1 && lines.length < 12, `${lines.length} lines left in the current file`);
   assert.equal(lines.at(-1)!.message, 'line 11');
-  const rolled = readFileSync(`${file}.1`, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as LogRecord);
+  const rolled = readFileSync(`${file}.1`, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as LogRecord);
   assert.equal(rolled[0]!.message, 'line 0');
   assert.equal(lines[0]!.message, `line ${rolled.length}`);
   assert.ok(statSync(file).size < 600, 'the size limit is checked before a write, so one line may sit on top of it');
@@ -172,7 +225,9 @@ test('a file sink that cannot write is reported once and stays quiet', async (co
   const file = path.join(dir, 'ltzj.log');
   mkdirSync(file); // 在文件应在的位置建了个目录：每次追加都会失败
   const warnings: string[] = [];
-  const onWarning = (warning: Error): void => { warnings.push(warning.message); };
+  const onWarning = (warning: Error): void => {
+    warnings.push(warning.message);
+  };
   process.on('warning', onWarning);
   try {
     const log = createLogger({ sinks: [fileSink(file)] });
@@ -190,7 +245,10 @@ test('memorySink keeps the last records', () => {
   const memory = memorySink(3);
   const log = createLogger({ sinks: [memory] });
   for (let i = 0; i < 5; i += 1) log.info(`m${i}`);
-  assert.deepEqual(memory.records().map((r) => r.message), ['m2', 'm3', 'm4']);
+  assert.deepEqual(
+    memory.records().map((r) => r.message),
+    ['m2', 'm3', 'm4'],
+  );
   assert.equal(memory.size, 3);
   memory.clear();
   assert.equal(memory.size, 0);

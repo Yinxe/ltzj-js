@@ -63,5 +63,5 @@ export class UgApiError extends Error {
 
 /** 为错误生成一行描述，无论它是否有 `code`。 */
 export function describeError(err: unknown): string {
-  return err instanceof Error ? (err.message || err.name) : String(err);
+  return err instanceof Error ? err.message || err.name : String(err);
 }

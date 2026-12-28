@@ -18,9 +18,25 @@ import { GameError, type GameService } from '../server/game/service.ts';
 import { createApp } from '../server/index.ts';
 import { Store } from '../server/store.ts';
 import type {
-  AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, AccountEventData, AccountGuild, ApiError, AuthResult,
-  GameAccount, GameAccountsResult, GameLogEntry, GameLogsResult, GameNotices, GameVersion, GuildActionOutcome,
-  QrResult, QrState, RequestCodeResult, ServerEvent, User,
+  AccountCdkeyRedeemResult,
+  AccountCdkeys,
+  AccountDetail,
+  AccountEventData,
+  AccountGuild,
+  ApiError,
+  AuthResult,
+  GameAccount,
+  GameAccountsResult,
+  GameLogEntry,
+  GameLogsResult,
+  GameNotices,
+  GameVersion,
+  GuildActionOutcome,
+  QrResult,
+  QrState,
+  RequestCodeResult,
+  ServerEvent,
+  User,
 } from '../shared/schemas.ts';
 
 const catalog = loadCatalogSync();
@@ -29,16 +45,30 @@ const SERVER_NOW = Date.UTC(2026, 5, 1);
 
 /** 客户端登录后由 `ClientPipeline` 发送的序列（GetClientVars ×4、FriendList、……）。 */
 const PIPELINE_CALLS = [
-  'UpCmdGetClientVars', 'UpCmdGetClientVars', 'UpCmdFriendList', 'UpCmdSoloTowerInfo', 'UpCmdPVPMatchCheck',
-  'UpCmdLateLogin', 'UpCmdIndex', 'UpCmdGetClientVars', 'UpCmdGetClientData', 'UpCmdGetClientVars',
+  'UpCmdGetClientVars',
+  'UpCmdGetClientVars',
+  'UpCmdFriendList',
+  'UpCmdSoloTowerInfo',
+  'UpCmdPVPMatchCheck',
+  'UpCmdLateLogin',
+  'UpCmdIndex',
+  'UpCmdGetClientVars',
+  'UpCmdGetClientData',
+  'UpCmdGetClientVars',
 ];
 /**
  * 每日项及其领取校验所读取应答的面板，它们作为控制台在 pipeline 之后
  * 发送的单个主页 `UpCmdMultiRequest` 的子请求。
  */
 const PANEL_CALLS = [
-  'UpCmdIdleBonusInfo', 'UpCmdFundInfo', 'UpCmdPrivilegeCardInfo', 'UpCmdTreasureHunt', 'UpCmdStorePeriodInfo',
-  'UpCmdDecadeUniteInfo', 'UpCmdTurnTableShow', 'UpCmdSEquipShopInfo',
+  'UpCmdIdleBonusInfo',
+  'UpCmdFundInfo',
+  'UpCmdPrivilegeCardInfo',
+  'UpCmdTreasureHunt',
+  'UpCmdStorePeriodInfo',
+  'UpCmdDecadeUniteInfo',
+  'UpCmdTurnTableShow',
+  'UpCmdSEquipShopInfo',
 ];
 const MAIN_PAGE_CALL = 'UpCmdMultiRequest';
 const LOGIN_CALLS = ['UpCmdAppLogin', 'UpCmdLogin', ...PIPELINE_CALLS, MAIN_PAGE_CALL];
@@ -58,16 +88,37 @@ const fakeNs: Ns = {
 
 const NOTICES = [
   {
-    title: '维护公告', content: '今晚维护', channel: 1, device: -1,
-    startDate: '2020-01-01 00:00:00', endDate: '2099-01-01 00:00:00', type: 1, tab: 0, version: 1,
+    title: '维护公告',
+    content: '今晚维护',
+    channel: 1,
+    device: -1,
+    startDate: '2020-01-01 00:00:00',
+    endDate: '2099-01-01 00:00:00',
+    type: 1,
+    tab: 0,
+    version: 1,
   },
   {
-    title: '旧公告', content: '已经结束', channel: 1, device: -1,
-    startDate: '2019-01-01 00:00:00', endDate: '2020-01-01 00:00:00', type: 1, tab: 0, version: 1,
+    title: '旧公告',
+    content: '已经结束',
+    channel: 1,
+    device: -1,
+    startDate: '2019-01-01 00:00:00',
+    endDate: '2020-01-01 00:00:00',
+    type: 1,
+    tab: 0,
+    version: 1,
   },
   {
-    title: '微信渠道', content: '渠道不同', channel: 0, device: -1,
-    startDate: '2020-01-01 00:00:00', endDate: '2099-01-01 00:00:00', type: 1, tab: 0, version: 1,
+    title: '微信渠道',
+    content: '渠道不同',
+    channel: 0,
+    device: -1,
+    startDate: '2020-01-01 00:00:00',
+    endDate: '2099-01-01 00:00:00',
+    type: 1,
+    tab: 0,
+    version: 1,
   },
 ];
 
@@ -132,7 +183,10 @@ function guildFixture(): FakeGuildState {
     memberNum: 5,
     declaration: '欢迎加入',
     notice: '战队公告',
-    contributeData: [{ type: 1, count: 0 }, { type: 2, count: 0 }],
+    contributeData: [
+      { type: 1, count: 0 },
+      { type: 2, count: 0 },
+    ],
     bossId: 1,
     activityId: 'guild-boss-1',
     bossBattleOverTime: SERVER_NOW + 86_400_000,
@@ -194,36 +248,77 @@ function panelsFixture(): Record<string, Record<string, unknown>> {
     UpCmdPrivilegeCardInfo: { privilegeCards: [{ id: 1, activating: false, days: 0, dailyCnt: 0, deadline: 0 }] },
     UpCmdStorePeriodInfo: { storePeriods: [{ id: 1, buyCnt: 0, refreshTime: SERVER_NOW + 3_600_000 }] },
     UpCmdIdleBonusInfo: {
-      bonus: [{ type: 13, id: 1, count: 20 }], quickBonus: [], lastGainTime: SERVER_NOW - 700_000,
-      quickGainCnt: 0, quickFreeCnt: 0, quickAdCnt: 0,
+      bonus: [{ type: 13, id: 1, count: 20 }],
+      quickBonus: [],
+      lastGainTime: SERVER_NOW - 700_000,
+      quickGainCnt: 0,
+      quickFreeCnt: 0,
+      quickAdCnt: 0,
     },
-    UpCmdFundInfo: { funds: [{ type: 0, phaseId: 1, status: 2, cond: 30, nodes: [{ id: 1, freeStatus: 0, status: 2 }] }] },
+    UpCmdFundInfo: {
+      funds: [{ type: 0, phaseId: 1, status: 2, cond: 30, nodes: [{ id: 1, freeStatus: 0, status: 2 }] }],
+    },
     UpCmdTreasureHunt: {
       explores: [
         { boxType: 70, adsCdTime: SERVER_NOW + 3_600_000, dayLeftNum: 3, mustLeftNum: 0, sMustLeftNum: 5, keyNum: 0 },
         { boxType: 71, adsCdTime: SERVER_NOW - 1000, dayLeftNum: 2, mustLeftNum: 0, sMustLeftNum: 3, keyNum: 1 },
       ],
     },
-    UpCmdDecadeUniteInfo: { nickList: [], firstSend: true, invite: { invitedNum: 2, inviteRewardState: 0 }, regDeadline: 0 },
+    UpCmdDecadeUniteInfo: {
+      nickList: [],
+      firstSend: true,
+      invite: { invitedNum: 2, inviteRewardState: 0 },
+      regDeadline: 0,
+    },
     UpCmdTurnTableShow: {
-      freeTime: 1, time: [], m2Cost: '10', preTurnTableResult: [], list: [], buyTime: 5, refreshTime: 1,
-      refreshCostTime: 1, refreshCost: 10, refreshMillis: 1_700_000_000_000, alreadyBuyTime: 0,
+      freeTime: 1,
+      time: [],
+      m2Cost: '10',
+      preTurnTableResult: [],
+      list: [],
+      buyTime: 5,
+      refreshTime: 1,
+      refreshCostTime: 1,
+      refreshCost: 10,
+      refreshMillis: 1_700_000_000_000,
+      alreadyBuyTime: 0,
     },
     UpCmdSEquipShopInfo: { coin: 12, manualOpened: false, shopItems: [{ id: 1, buyCount: 0 }] },
-    UpCmdFundMonthlyInfo: { fundMonthly: {
-      id: 27, num: 127, status: 0,
-      nodes: [{ id: 1, freeStatus: 1, status: 0 }, { id: 2, freeStatus: 0, status: 0 }],
-    } },
+    UpCmdFundMonthlyInfo: {
+      fundMonthly: {
+        id: 27,
+        num: 127,
+        status: 0,
+        nodes: [
+          { id: 1, freeStatus: 1, status: 0 },
+          { id: 2, freeStatus: 0, status: 0 },
+        ],
+      },
+    },
   };
 }
 
 function indexFixture(): Record<string, unknown> {
   return {
     playerPo: {
-      m1: 123456, m2: 6789, energy: 120, pvp_coin: 50, privilegeAllLife: 1,
-      pack_used: 10, pack_capability: 200, head_url: 'https://head.test/self.png',
-      isNicknameInvalid: false, isHeadUrlInvalid: false, filterFriendApply: false, combatPowerFriendApply: false,
-      nums_limit: '', stageState: '12-3', changeNameTime: 0, vipLevel: 5, vipRecharge: 60, step: 7,
+      m1: 123456,
+      m2: 6789,
+      energy: 120,
+      pvp_coin: 50,
+      privilegeAllLife: 1,
+      pack_used: 10,
+      pack_capability: 200,
+      head_url: 'https://head.test/self.png',
+      isNicknameInvalid: false,
+      isHeadUrlInvalid: false,
+      filterFriendApply: false,
+      combatPowerFriendApply: false,
+      nums_limit: '',
+      stageState: '12-3',
+      changeNameTime: 0,
+      vipLevel: 5,
+      vipRecharge: 60,
+      step: 7,
     },
     zhanli: 98765,
     coupon: 30,
@@ -259,7 +354,11 @@ function indexFixture(): Record<string, unknown> {
     thisWeekData: [{ uid: 'u-sdk-a', score: 7777 }],
     allPilots: [{ id: 1 }],
     // 商店 页签的免费商品：1 和 4 未动过，3 今日已用完
-    storeFrees: [{ buyCnt: 0, id: 1 }, { buyCnt: 2, id: 3 }, { buyCnt: 0, id: 4 }],
+    storeFrees: [
+      { buyCnt: 0, id: 1 },
+      { buyCnt: 2, id: 3 },
+      { buyCnt: 0, id: 4 },
+    ],
     // 活跃度：三个任务共 50 点，尚无阶段已领取（阶段 20 和 40 可领取）
     dailyTaskPo: { nums: '0-5,1-0,2-4,3-0,4-0,', flags: '0,0,0,0,0,' },
   };
@@ -267,7 +366,15 @@ function indexFixture(): Record<string, unknown> {
 
 function systemMessages(): Array<Record<string, unknown>> {
   return [
-    { id: 5, sysname: '系统邮件', msg: '10001', type: 1, state: 1, reward: 'item:1,10', endDt: SERVER_NOW + 86_400_000 },
+    {
+      id: 5,
+      sysname: '系统邮件',
+      msg: '10001',
+      type: 1,
+      state: 1,
+      reward: 'item:1,10',
+      endDt: SERVER_NOW + 86_400_000,
+    },
     { id: 4, sysname: '已领取', msg: '', type: 1, state: 0, reward: 'item:2,1' },
     { id: 6, sysname: '无奖励', msg: '', type: 1, state: 1, reward: '' },
   ];
@@ -302,8 +409,16 @@ function makeNet(): FakeNet {
   const calls: string[] = [];
   const requests: Array<{ name: string; body: Record<string, unknown> }> = [];
   const state: FakeState = {
-    index: indexFixture(), sysMsgs: systemMessages(), panels: panelsFixture(), failPanels: new Set(), failCommands: new Set(),
-    uid: '', heartbeats: 0, heartbeatExpired: false, cdkeyUsed: new Set(), cdkeyRejects: new Map(),
+    index: indexFixture(),
+    sysMsgs: systemMessages(),
+    panels: panelsFixture(),
+    failPanels: new Set(),
+    failCommands: new Set(),
+    uid: '',
+    heartbeats: 0,
+    heartbeatExpired: false,
+    cdkeyUsed: new Set(),
+    cdkeyRejects: new Map(),
     guild: guildFixture(),
   };
   const net: FakeNet = {
@@ -329,8 +444,14 @@ function makeNet(): FakeNet {
         const refreshed = `tok-${String(form.get('token') ?? '')}-${net.autoLoginCalls}`;
         net.autoLoginCalls += 1;
         const data = {
-          uid: form.get('uid'), name: `玩家${String(form.get('uid') ?? '')}`, loginName: `login-${String(form.get('uid') ?? '')}`,
-          accountType: 4, token: refreshed, newAccount: 0, wxOpenID: 'wx-refreshed', age: 23,
+          uid: form.get('uid'),
+          name: `玩家${String(form.get('uid') ?? '')}`,
+          loginName: `login-${String(form.get('uid') ?? '')}`,
+          accountType: 4,
+          token: refreshed,
+          newAccount: 0,
+          wxOpenID: 'wx-refreshed',
+          age: 23,
         };
         net.autoLoginRequests.push(Object.fromEntries(form));
         return new Response(JSON.stringify({ code: 0, msg: '', data }), { status: 200 });
@@ -355,24 +476,40 @@ function makeNet(): FakeNet {
       calls.push(name);
       requests.push({ name, body: body as unknown as Record<string, unknown> });
       /** 某个面板的状态；fixture 定义了每日项读取的每个面板。 */
-      const stored = <T> (panelName: string): T => state.panels[panelName] as T;
+      const stored = <T>(panelName: string): T => state.panels[panelName] as T;
       const periodOf = (id: unknown) =>
-        (stored<{ storePeriods: Array<{ id: number; buyCnt: number }> }>('UpCmdStorePeriodInfo').storePeriods)
-          .find((entry) => entry.id === Number(id));
+        stored<{ storePeriods: Array<{ id: number; buyCnt: number }> }>('UpCmdStorePeriodInfo').storePeriods.find(
+          (entry) => entry.id === Number(id),
+        );
       const head = (
-        cmdId: number, seq: number, failed: boolean,
-        state = failed ? 172 : 0, msg = failed ? '功能尚未解锁' : '',
+        cmdId: number,
+        seq: number,
+        failed: boolean,
+        state = failed ? 172 : 0,
+        msg = failed ? '功能尚未解锁' : '',
       ) => ({
-        headVersion: 0, cmdId, cmdVersion: 13301, cmdLength: 0, cmdSequence: seq, timestamp: SERVER_NOW,
-        cmdDataSplitLength: 0, success: !failed, state,
-        msg, gain: '', properties: '', refresh: 0, crcVerify: 0,
+        headVersion: 0,
+        cmdId,
+        cmdVersion: 13301,
+        cmdLength: 0,
+        cmdSequence: seq,
+        timestamp: SERVER_NOW,
+        cmdDataSplitLength: 0,
+        success: !failed,
+        state,
+        msg,
+        gain: '',
+        properties: '',
+        refresh: 0,
+        crcVerify: 0,
       });
       const encode = (rawHead: Record<string, unknown>, reply: Record<string, unknown>) =>
         new Response(new TextEncoder().encode(JSON.stringify({ head: rawHead, ...reply })), { status: 200 });
 
       /** 单个请求造成的状态变化和应答体；被拒绝的请求不产生任何改动。 */
       const apply = (
-        commandName: string, requestBody: Record<string, unknown>,
+        commandName: string,
+        requestBody: Record<string, unknown>,
       ): { failed: boolean; reply: Record<string, unknown>; state?: number; msg?: string } => {
         const reply: Record<string, unknown> = {};
         const panel = state.panels[commandName];
@@ -389,7 +526,13 @@ function makeNet(): FakeNet {
         } else if (commandName === 'UpCmdLogin') {
           state.uid = `u-${net.sdkUids.get(String(requestBody.openId ?? '')) ?? 'unknown'}`;
           state.heartbeats = 0;
-          Object.assign(reply, { uid: state.uid, sid: `sid-${String(requestBody.openId ?? '')}`, serverId: 1, flowType: 2, registered: true });
+          Object.assign(reply, {
+            uid: state.uid,
+            sid: `sid-${String(requestBody.openId ?? '')}`,
+            serverId: 1,
+            flowType: 2,
+            registered: true,
+          });
         } else if (commandName === 'UpCmdLateLogin') Object.assign(reply, { secret: 's' });
         else if (commandName === 'UpCmdGetClientVars') Object.assign(reply, { value: '' });
         else if (commandName === 'UpCmdFriendList') {
@@ -406,7 +549,8 @@ function makeNet(): FakeNet {
           Object.assign(reply, state.index);
         } else if (commandName === 'UpCmdHeartbeat') {
           if (state.heartbeatExpired) return { failed: true, reply: {}, state: 16, msg: '会话已失效，请重新登录' };
-          if (state.heartbeats === 0) Object.assign(reply, { sysMsgs: state.sysMsgs.map((message) => ({ ...message })) });
+          if (state.heartbeats === 0)
+            Object.assign(reply, { sysMsgs: state.sysMsgs.map((message) => ({ ...message })) });
           state.heartbeats += 1;
         } else if (commandName === 'UpCmdGainReward') {
           const type = Number(requestBody.type);
@@ -423,7 +567,12 @@ function makeNet(): FakeNet {
           }
           const finished = statePo.finished.split('#');
           while (finished.length < 4) finished.push('');
-          const done = new Set((finished[type - 1] ?? '').split(',').filter((part) => part !== '').map(Number));
+          const done = new Set(
+            (finished[type - 1] ?? '')
+              .split(',')
+              .filter((part) => part !== '')
+              .map(Number),
+          );
           for (const id of ids) done.add(id);
           finished[type - 1] = [...done].join(',');
           statePo.finished = finished.join('#');
@@ -450,8 +599,14 @@ function makeNet(): FakeNet {
           const g = state.guild;
           Object.assign(reply, {
             info: {
-              guildId: g.guildId, joinCd: 0, transferCd: 0, coin: g.coin, title: 0, version: 1,
-              invitations: [], shopItems: [],
+              guildId: g.guildId,
+              joinCd: 0,
+              transferCd: 0,
+              coin: g.coin,
+              title: 0,
+              version: 1,
+              invitations: [],
+              shopItems: [],
               contributeData: g.contributeData.map((entry) => ({ ...entry })),
               bossInfo: guildPlayerInfo(g),
             },
@@ -461,19 +616,37 @@ function makeNet(): FakeNet {
           Object.assign(reply, {
             info: {
               guildInfo: {
-                guildId: g.guildId, name: g.name, shortName: g.shortName, exp: g.exp, level: g.level,
-                leaderInfo: null, badge: '[]', autoJoin: false, requireCombatPower: 0, combatPower: 100000,
-                memberNum: g.memberNum, declaration: g.declaration, notice: g.notice, showShortName: false, tag: 0,
+                guildId: g.guildId,
+                name: g.name,
+                shortName: g.shortName,
+                exp: g.exp,
+                level: g.level,
+                leaderInfo: null,
+                badge: '[]',
+                autoJoin: false,
+                requireCombatPower: 0,
+                combatPower: 100000,
+                memberNum: g.memberNum,
+                declaration: g.declaration,
+                notice: g.notice,
+                showShortName: false,
+                tag: 0,
               },
-              appliers: [], members: [], bossInfo: guildPlayerInfo(g), modifyCdList: [],
+              appliers: [],
+              members: [],
+              bossInfo: guildPlayerInfo(g),
+              modifyCdList: [],
             },
           });
         } else if (commandName === 'UpCmdGuildBossInfo') {
           const g = state.guild;
           Object.assign(reply, {
             bossInfo: {
-              bossId: g.bossId, activityId: g.activityId, bossBattleOverTime: g.bossBattleOverTime,
-              bossRefreshTime: g.bossRefreshTime, canChallengeTime: g.canChallengeTime,
+              bossId: g.bossId,
+              activityId: g.activityId,
+              bossBattleOverTime: g.bossBattleOverTime,
+              bossRefreshTime: g.bossRefreshTime,
+              canChallengeTime: g.canChallengeTime,
               chosenEquipIds: [...g.chosenEquipIds],
             },
             bossPlayerInfo: guildPlayerInfo(g),
@@ -510,10 +683,10 @@ function makeNet(): FakeNet {
             g.dailyRewardGainedIds.push(...ids);
           } else {
             const maxStage = GAME_TABLES.guild.stageRewards.reduce((max, row) => Math.max(max, row.stage), 0);
-            const stageMax = g.bossCurStage > maxStage
-              || (g.bossCurStage === maxStage && g.bossCurHpPercent >= 100);
+            const stageMax = g.bossCurStage > maxStage || (g.bossCurStage === maxStage && g.bossCurHpPercent >= 100);
             for (const row of GAME_TABLES.guild.stageRewards) {
-              if (!g.stageRewardGainedIds.includes(row.stage) && (g.bossCurStage > row.stage || stageMax)) ids.push(row.stage);
+              if (!g.stageRewardGainedIds.includes(row.stage) && (g.bossCurStage > row.stage || stageMax))
+                ids.push(row.stage);
             }
             g.stageRewardGainedIds.push(...ids);
           }
@@ -538,8 +711,13 @@ function makeNet(): FakeNet {
                 if (ref[0] === 13 && ref[1] === 11) g.coin += ref[2] * num;
               }
               Object.assign(reply, {
-                state: 0, count: entry.count, level: g.level, exp: g.exp, coin: g.coin,
-                weeklyContribute: entry.count, totalContribute: entry.count,
+                state: 0,
+                count: entry.count,
+                level: g.level,
+                exp: g.exp,
+                coin: g.coin,
+                weeklyContribute: entry.count,
+                totalContribute: entry.count,
               });
             } else {
               Object.assign(reply, { state: 10 });
@@ -580,7 +758,9 @@ function makeNet(): FakeNet {
           if (index >= 0 && index < flags.length) flags[index] = '1';
           po.flags = flags.join(',');
         } else if (commandName === 'UpCmdFundMonthlyGain') {
-          const monthly = stored<{ fundMonthly: { nodes: Array<{ id: number; freeStatus: number; status: number }> } }>('UpCmdFundMonthlyInfo').fundMonthly;
+          const monthly = stored<{ fundMonthly: { nodes: Array<{ id: number; freeStatus: number; status: number }> } }>(
+            'UpCmdFundMonthlyInfo',
+          ).fundMonthly;
           for (const sent of (requestBody.nodes as Array<{ id: number; freeBonus: boolean; bonus: boolean }>) ?? []) {
             const node = monthly.nodes.find((entry) => entry.id === sent.id);
             if (node === undefined) continue;
@@ -600,13 +780,18 @@ function makeNet(): FakeNet {
           }
         } else if (commandName === 'UpCmdBuyStoreFree') {
           // `StoreMgr.refreshStoreFrees(t.id, t.num)`：应答带有商品及当天已领取的总数
-          const free = (state.index.storeFrees as Array<{ id: number; buyCnt: number }>).find((entry) => entry.id === Number(requestBody.id));
+          const free = (state.index.storeFrees as Array<{ id: number; buyCnt: number }>).find(
+            (entry) => entry.id === Number(requestBody.id),
+          );
           if (free) free.buyCnt += Number(requestBody.num);
           Object.assign(reply, { id: requestBody.id, num: free?.buyCnt ?? Number(requestBody.num) });
         } else if (commandName === 'UpCmdBuy') {
           // 寻宝广告抽奖：`setOneTreasureHuntData(a)` —— 应答就是该宝箱，其免费抽取重新进入冷却
-          const box = stored<{ explores: Array<{ boxType: number; adsCdTime: number; dayLeftNum: number }> }>('UpCmdTreasureHunt').explores
-            .find((entry) => entry.boxType === ((requestBody.sdTargetData as { sd_id: number }).sd_id === 21 ? 70 : 71));
+          const box = stored<{ explores: Array<{ boxType: number; adsCdTime: number; dayLeftNum: number }> }>(
+            'UpCmdTreasureHunt',
+          ).explores.find(
+            (entry) => entry.boxType === ((requestBody.sdTargetData as { sd_id: number }).sd_id === 21 ? 70 : 71),
+          );
           if (box !== undefined) {
             box.adsCdTime = SERVER_NOW + 3_600_000;
             box.dayLeftNum -= 1;
@@ -627,17 +812,25 @@ function makeNet(): FakeNet {
         if (state.failCommands.has(name)) {
           return encode(head(2000 + (command?.id ?? 0), body.head.cmdSequence, true), {});
         }
-        const childBodies = Array.isArray(body.requests) ? body.requests as Array<Record<string, unknown>> : [];
+        const childBodies = Array.isArray(body.requests) ? (body.requests as Array<Record<string, unknown>>) : [];
         const responses = childBodies.map((childBody) => {
           const childHead = childBody.head as { cmdId: number; cmdSequence: number };
-          const childCommand = catalog.commands.find((entry) => entry.id === childHead.cmdId && entry.channel === 'http');
+          const childCommand = catalog.commands.find(
+            (entry) => entry.id === childHead.cmdId && entry.channel === 'http',
+          );
           const childName = childCommand?.name ?? `unknown-${childHead.cmdId}`;
           requests.push({ name: childName, body: childBody });
           const result = apply(childName, childBody);
           return {
             cmdId: childHead.cmdId,
             data: {
-              head: head(2000 + (childCommand?.id ?? 0), childHead.cmdSequence, result.failed, result.state, result.msg),
+              head: head(
+                2000 + (childCommand?.id ?? 0),
+                childHead.cmdSequence,
+                result.failed,
+                result.state,
+                result.msg,
+              ),
               ...result.reply,
             },
           };
@@ -671,8 +864,13 @@ interface GainNode {
 
 function loginResult(token: string): XsdkLoginResult {
   return {
-    uid: `sdk-${token}`, name: `玩家${token}`, loginName: `login-${token}`, accountType: 4,
-    token, newAccount: '0', wxOpenID: `wx-${token}`,
+    uid: `sdk-${token}`,
+    name: `玩家${token}`,
+    loginName: `login-${token}`,
+    accountType: 4,
+    token,
+    newAccount: '0',
+    wxOpenID: `wx-${token}`,
   };
 }
 
@@ -723,8 +921,11 @@ class FakeQr implements QrProvider {
 
   emitQrcode(): void {
     const code: QrCodeEvent = {
-      uuid: 'uuid-1', appName: '雷霆战机集结', image: new Uint8Array([1, 2, 3]),
-      dataUrl: 'data:image/jpeg;base64,AQID', url: 'https://open.weixin.qq.com/connect/confirm?uuid=uuid-1',
+      uuid: 'uuid-1',
+      appName: '雷霆战机集结',
+      image: new Uint8Array([1, 2, 3]),
+      dataUrl: 'data:image/jpeg;base64,AQID',
+      url: 'https://open.weixin.qq.com/connect/confirm?uuid=uuid-1',
     };
     for (const fn of [...this.#listeners.qrcode]) fn(code);
   }
@@ -770,7 +971,12 @@ async function registerOn(app: App, email: string, name?: string): Promise<{ coo
   const response = await app.request('/api/auth/register', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, code: code.devCode, password: 'password-123', ...(name === undefined ? {} : { name }) }),
+    body: JSON.stringify({
+      email,
+      code: code.devCode,
+      password: 'password-123',
+      ...(name === undefined ? {} : { name }),
+    }),
   });
   assert.equal(response.status, 200);
   const cookie = response.headers.get('set-cookie')?.split(';')[0] ?? '';
@@ -778,9 +984,9 @@ async function registerOn(app: App, email: string, name?: string): Promise<{ coo
   return { cookie, user: body.user };
 }
 
-function setup(options: {
-  idleOfflineMs?: number; presenceGraceMs?: number; heartbeatOptions?: HeartbeatOptions;
-} = {}) {
+function setup(
+  options: { idleOfflineMs?: number; presenceGraceMs?: number; heartbeatOptions?: HeartbeatOptions } = {},
+) {
   const store = new Store({ path: ':memory:' });
   const bus = new EventBus();
   const net = makeNet();
@@ -819,8 +1025,7 @@ function setup(options: {
     const body = (await response.json().catch(() => undefined)) as T;
     return { status: response.status, body };
   };
-  const qrState = (id: string, user: User): QrState | undefined =>
-    game.qr(id, { id: user.id });
+  const qrState = (id: string, user: User): QrState | undefined => game.qr(id, { id: user.id });
 
   const qrLogin = async (cookie: string, token: string): Promise<number> => {
     const started = await call<QrResult>('POST', '/api/game/qr', cookie);
@@ -840,7 +1045,17 @@ function setup(options: {
   };
 
   return {
-    app, store, bus, net, qrs, events, game, cdkeys, call, qrState, qrLogin,
+    app,
+    store,
+    bus,
+    net,
+    qrs,
+    events,
+    game,
+    cdkeys,
+    call,
+    qrState,
+    qrLogin,
     stopTestEvents,
     register: (email: string, name?: string) => registerOn(app, email, name),
   };
@@ -865,7 +1080,11 @@ test('game version and notices need no login; notices are filtered and cached', 
 
   const notices = await h.call<GameNotices>('GET', '/api/game/notices');
   assert.equal(notices.status, 200);
-  assert.deepEqual(notices.body.notices.map((notice) => notice.title), ['维护公告'], 'only the current App-channel notice');
+  assert.deepEqual(
+    notices.body.notices.map((notice) => notice.title),
+    ['维护公告'],
+    'only the current App-channel notice',
+  );
   assert.equal(notices.body.total, 3);
   assert.equal(notices.body.source, 'cdn');
   assert.equal(h.net.noticesRequests, 1);
@@ -929,12 +1148,18 @@ test('QR login binds the account, saves the session in SQLite and brings it onli
   provider.finish('a');
   const success = await waitFor(() =>
     h.events.find(
-      (event) => event.kind === 'qr' && (event.data as QrState).id === loginId && (event.data as QrState).status === 'success',
+      (event) =>
+        event.kind === 'qr' && (event.data as QrState).id === loginId && (event.data as QrState).status === 'success',
     ),
   );
   assert.equal((success.data as QrState).accountId, 1);
   assert.ok(
-    h.events.some((event) => event.kind === 'account' && (event.data as AccountEventData).action === 'online' && (event.data as AccountEventData).accountId === 1),
+    h.events.some(
+      (event) =>
+        event.kind === 'account' &&
+        (event.data as AccountEventData).action === 'online' &&
+        (event.data as AccountEventData).accountId === 1,
+    ),
   );
 
   const listed = await h.call<GameAccountsResult>('GET', '/api/game/accounts', owner.cookie);
@@ -974,7 +1199,11 @@ test('QR login binds the account, saves the session in SQLite and brings it onli
   );
   const firstIndex = h.net.requests.find((request) => request.name === 'UpCmdIndex');
   assert.ok(firstIndex);
-  assert.equal((firstIndex.body.head as Record<string, unknown>).data2, '', 'the first UpCmdIndex of a process carries head.data2');
+  assert.equal(
+    (firstIndex.body.head as Record<string, unknown>).data2,
+    '',
+    'the first UpCmdIndex of a process carries head.data2',
+  );
 
   const fetched = await h.call<QrResult>('GET', `/api/game/qr/${loginId}`, owner.cookie);
   assert.equal(fetched.status, 200);
@@ -998,7 +1227,9 @@ test('QR login binds the account, saves the session in SQLite and brings it onli
   const addedDone = await waitFor(() =>
     h.events.find(
       (event) =>
-        event.kind === 'qr' && (event.data as QrState).id === added.body.qr.id && (event.data as QrState).status === 'success',
+        event.kind === 'qr' &&
+        (event.data as QrState).id === added.body.qr.id &&
+        (event.data as QrState).status === 'success',
     ),
   );
   assert.equal((addedDone.data as QrState).accountId, 2, 'scanning the same SDK user again adds a second row');
@@ -1014,12 +1245,14 @@ test('QR login binds the account, saves the session in SQLite and brings it onli
   assert.equal(relogin.body.qr.accountId, 1);
   const fourth = h.qrs[3];
   assert.ok(fourth);
-  assert.equal(fourth.options.deviceId, provider.options.deviceId, 're-login uses the account\'s own device id');
+  assert.equal(fourth.options.deviceId, provider.options.deviceId, "re-login uses the account's own device id");
   fourth.finish('a');
   const reloginDone = await waitFor(() =>
     h.events.find(
       (event) =>
-        event.kind === 'qr' && (event.data as QrState).id === relogin.body.qr.id && (event.data as QrState).status === 'success',
+        event.kind === 'qr' &&
+        (event.data as QrState).id === relogin.body.qr.id &&
+        (event.data as QrState).status === 'success',
     ),
   );
   assert.equal((reloginDone.data as QrState).accountId, 1);
@@ -1040,11 +1273,24 @@ test('each game account is visible and controllable only by its owner, admins in
   assert.equal(await h.qrLogin(bob.cookie, 'b'), 2);
 
   const adminList = await h.call<GameAccountsResult>('GET', '/api/game/accounts', admin.cookie);
-  assert.deepEqual(adminList.body.accounts.map((account) => [account.id, account.ownerEmail]), [[1, 'admin@qq.com']]);
+  assert.deepEqual(
+    adminList.body.accounts.map((account) => [account.id, account.ownerEmail]),
+    [[1, 'admin@qq.com']],
+  );
   const bobList = await h.call<GameAccountsResult>('GET', '/api/game/accounts', bob.cookie);
-  assert.deepEqual(bobList.body.accounts.map((account) => account.id), [2]);
-  assert.deepEqual(adminList.body.accounts.map((account) => account.nickname), ['玩家a'], 'only their own account, with its nickname');
-  assert.deepEqual(bobList.body.accounts.map((account) => account.nickname), ['玩家b']);
+  assert.deepEqual(
+    bobList.body.accounts.map((account) => account.id),
+    [2],
+  );
+  assert.deepEqual(
+    adminList.body.accounts.map((account) => account.nickname),
+    ['玩家a'],
+    'only their own account, with its nickname',
+  );
+  assert.deepEqual(
+    bobList.body.accounts.map((account) => account.nickname),
+    ['玩家b'],
+  );
   const adminDevice = adminList.body.accounts[0]?.deviceId ?? '';
   const bobDevice = bobList.body.accounts[0]?.deviceId ?? '';
   assert.match(adminDevice, /^[0-9a-f]{32}$/);
@@ -1135,7 +1381,7 @@ test('offline stops the heartbeat, online logs in again, remove deletes the acco
   const on = await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${accountId}/online`, owner.cookie);
   assert.equal(on.status, 200);
   assert.equal(on.body.account.online, true);
-  assert.equal(on.body.account.gameUid, 'u-sdk-a', 'the game uid is the player\'s: it does not change with the login');
+  assert.equal(on.body.account.gameUid, 'u-sdk-a', "the game uid is the player's: it does not change with the login");
   assert.equal(on.body.account.deviceId, deviceBefore, 'going online keeps the account on its own device id');
   assert.equal(
     h.net.calls.filter((name) => name === 'UpCmdAppLogin').length,
@@ -1148,7 +1394,10 @@ test('offline stops the heartbeat, online logs in again, remove deletes the acco
     'going online opens a new front connection with UpCmdLogin',
   );
   assert.deepEqual(
-    h.net.calls.slice(callsBefore).filter((name) => name !== 'UpCmdHeartbeat').slice(0, ONLINE_CALLS.length),
+    h.net.calls
+      .slice(callsBefore)
+      .filter((name) => name !== 'UpCmdHeartbeat')
+      .slice(0, ONLINE_CALLS.length),
     ONLINE_CALLS,
     'the whole launch chain runs again, in the client order',
   );
@@ -1184,7 +1433,12 @@ test('offline stops the heartbeat, online logs in again, remove deletes the acco
   assert.equal(head.cmdSequence, 0);
   assert.equal(handshake.body.openId, 'open-tok-a-0-2', 'a renewed openId');
   assert.ok(
-    h.events.some((event) => event.kind === 'account' && (event.data as AccountEventData).action === 'online' && (event.data as AccountEventData).accountId === accountId),
+    h.events.some(
+      (event) =>
+        event.kind === 'account' &&
+        (event.data as AccountEventData).action === 'online' &&
+        (event.data as AccountEventData).accountId === accountId,
+    ),
   );
 
   // 下线是幂等的
@@ -1198,7 +1452,12 @@ test('offline stops the heartbeat, online logs in again, remove deletes the acco
   assert.equal(h.store.gameAccount(accountId), undefined);
   assert.deepEqual((await h.call<GameAccountsResult>('GET', '/api/game/accounts', owner.cookie)).body.accounts, []);
   assert.ok(
-    h.events.some((event) => event.kind === 'account' && (event.data as AccountEventData).action === 'removed' && (event.data as AccountEventData).accountId === accountId),
+    h.events.some(
+      (event) =>
+        event.kind === 'account' &&
+        (event.data as AccountEventData).action === 'removed' &&
+        (event.data as AccountEventData).accountId === accountId,
+    ),
   );
 
   assert.equal((await h.call<ApiError>('POST', '/api/game/accounts/999/online', owner.cookie)).status, 404);
@@ -1283,8 +1542,16 @@ test('route errors from any GameService become their status and message', async 
       throw new GameError(502, '公告获取失败：x');
     },
     version: () => ({
-      clientVersion: 'x', buildVersion: 1, protocolVersion: 0, bundleHash: '', httpCommands: 0, wsCommands: 0, zone: 3,
-      zoneUrl: '', zoneUrl2: '', cdnUrl: '',
+      clientVersion: 'x',
+      buildVersion: 1,
+      protocolVersion: 0,
+      bundleHash: '',
+      httpCommands: 0,
+      wsCommands: 0,
+      zone: 3,
+      zoneUrl: '',
+      zoneUrl2: '',
+      cdnUrl: '',
     }),
     close: () => undefined,
   };
@@ -1303,12 +1570,24 @@ test('route errors from any GameService become their status and message', async 
   assert.equal((await call<ApiError>('GET', '/api/game/accounts/1', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('GET', '/api/game/accounts/1/logs', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('GET', '/api/game/accounts/1/cdkeys', user.cookie)).status, 404);
-  assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/cdkeys/redeem', user.cookie)).status, 400, 'no body is a 400');
+  assert.equal(
+    (await call<ApiError>('POST', '/api/game/accounts/1/cdkeys/redeem', user.cookie)).status,
+    400,
+    'no body is a 400',
+  );
   assert.equal((await call<ApiError>('GET', '/api/game/accounts/1/guild', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/guild/refresh', user.cookie)).status, 409);
-  assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/guild/action', user.cookie)).status, 400, 'no body is a 400');
+  assert.equal(
+    (await call<ApiError>('POST', '/api/game/accounts/1/guild/action', user.cookie)).status,
+    400,
+    'no body is a 400',
+  );
   assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/refresh', user.cookie)).status, 409);
-  assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/claim', user.cookie)).status, 400, 'no body is a 400');
+  assert.equal(
+    (await call<ApiError>('POST', '/api/game/accounts/1/claim', user.cookie)).status,
+    400,
+    'no body is a 400',
+  );
   assert.equal((await call<ApiError>('GET', '/api/game/qr/x', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('DELETE', '/api/game/qr/x', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('GET', '/api/game/notices')).status, 502);
@@ -1322,9 +1601,21 @@ test('each game account keeps its own device id and SDK token in SQLite across a
     const first = new Store({ path: file });
     const user = first.createUser({ email: 'u@qq.com', name: 'u', passwordHash: 'h', role: 'admin', now: 1 });
     const base = {
-      userId: user.id, url: 'https://zone.test/p.f', uid: 'u1', sid: 's1', serverId: 1, flowType: 2,
-      registered: 1, loggedInAt: 10, xsdkToken: 'tok', name: 'n', loginName: 'l', wxOpenId: null,
-      accountType: '4', newAccount: 0, now: 10,
+      userId: user.id,
+      url: 'https://zone.test/p.f',
+      uid: 'u1',
+      sid: 's1',
+      serverId: 1,
+      flowType: 2,
+      registered: 1,
+      loggedInAt: 10,
+      xsdkToken: 'tok',
+      name: 'n',
+      loginName: 'l',
+      wxOpenId: null,
+      accountType: '4',
+      newAccount: 0,
+      now: 10,
     };
     const a = first.createGameAccount({ ...base, openId: 'open-a', deviceId: 'a'.repeat(32), xsdkUid: 'sdk-a' });
     const b = first.createGameAccount({ ...base, openId: 'open-b', deviceId: 'b'.repeat(32), xsdkUid: 'sdk-b' });
@@ -1384,8 +1675,11 @@ test('rows that are one account under renewed open_ids fold into one when the st
     // 模拟一次性迁移之前写入的数据库：user_version 为 0 且没有唯一索引
     db.exec('pragma user_version = 0');
     db.exec('drop index game_accounts_sdk_uid');
-    db.exec("insert into users (email, name, password_hash, role, created_at) values ('u@qq.com', 'u', 'h', 'admin', 1)");
-    const insert = db.prepare(`insert into game_accounts (user_id, open_id, uid, xsdk_uid, xsdk_token, device_id, created_at, updated_at)
+    db.exec(
+      "insert into users (email, name, password_hash, role, created_at) values ('u@qq.com', 'u', 'h', 'admin', 1)",
+    );
+    const insert =
+      db.prepare(`insert into game_accounts (user_id, open_id, uid, xsdk_uid, xsdk_token, device_id, created_at, updated_at)
       values (1, ?, ?, ?, ?, ?, ?, ?)`);
     const A = '1264101444643574739';
     insert.run('open-old', '16594605010', A, 'tok-old', 'a'.repeat(32), 1000, 2000);
@@ -1393,16 +1687,22 @@ test('rows that are one account under renewed open_ids fold into one when the st
     // 一个无关账号，以及账号还有 SDK uid 之前的一行
     insert.run('open-other', '309686245089', '1373753793661536052', 'tok-other', 'c'.repeat(32), 100, 100);
     insert.run('open-legacy', '777', '', '', '', 50, 60);
-    db.prepare("insert into player_snapshots (account_id, index_json, friend_json, messages_json, updated_at) values (2, '{\"zhanli\":34580}', '{}', '[]', 4000)").run();
+    db.prepare(
+      "insert into player_snapshots (account_id, index_json, friend_json, messages_json, updated_at) values (2, '{\"zhanli\":34580}', '{}', '[]', 4000)",
+    ).run();
     db.close();
 
     const store = new Store({ path: file });
     const rows = store.gameAccounts();
-    assert.deepEqual(rows.map((row) => [row.id, row.openId, row.uid, row.xsdkUid, row.xsdkToken]), [
-      [1, 'open-new', '16594605010', '1264101444643574739', 'tok-new'],
-      [3, 'open-other', '309686245089', '1373753793661536052', 'tok-other'],
-      [4, 'open-legacy', '777', '', ''],
-    ], 'the oldest row keeps its id, with the newest login on it');
+    assert.deepEqual(
+      rows.map((row) => [row.id, row.openId, row.uid, row.xsdkUid, row.xsdkToken]),
+      [
+        [1, 'open-new', '16594605010', '1264101444643574739', 'tok-new'],
+        [3, 'open-other', '309686245089', '1373753793661536052', 'tok-other'],
+        [4, 'open-legacy', '777', '', ''],
+      ],
+      'the oldest row keeps its id, with the newest login on it',
+    );
     assert.equal(rows[0]?.deviceId, 'b'.repeat(32), 'the device id of the newest login');
     assert.equal(rows[0]?.createdAt, 1000, 'the binding time stays');
     assert.equal(rows[0]?.updatedAt, 4000);
@@ -1411,13 +1711,32 @@ test('rows that are one account under renewed open_ids fold into one when the st
     // 同一账号通过其 SDK uid 再次被找到，遗留行则通过其游戏 uid 找到
     assert.equal(store.gameAccountByIdentity('1264101444643574739', 'something-else')?.id, 1);
     assert.equal(store.gameAccountByIdentity('', '777')?.id, 4);
-    assert.equal(store.gameAccountByIdentity('', '16594605010')?.id, undefined, 'a row with an SDK uid is not matched by its game uid alone');
+    assert.equal(
+      store.gameAccountByIdentity('', '16594605010')?.id,
+      undefined,
+      'a row with an SDK uid is not matched by its game uid alone',
+    );
     assert.equal(store.gameAccountByIdentity('nobody', ''), undefined);
     // 唯一索引已移除：同一个 SDK 用户现在可以带着自己的设备 ID 再次被添加
     const extra = store.createGameAccount({
-      userId: 1, openId: 'open-again', url: '', uid: '16594605010', sid: '', serverId: null, flowType: null,
-      registered: null, loggedInAt: null, deviceId: 'd'.repeat(32), xsdkUid: '1264101444643574739', xsdkToken: 'x',
-      name: 'n', loginName: 'l', wxOpenId: null, accountType: '4', newAccount: 0, now: 1,
+      userId: 1,
+      openId: 'open-again',
+      url: '',
+      uid: '16594605010',
+      sid: '',
+      serverId: null,
+      flowType: null,
+      registered: null,
+      loggedInAt: null,
+      deviceId: 'd'.repeat(32),
+      xsdkUid: '1264101444643574739',
+      xsdkToken: 'x',
+      name: 'n',
+      loginName: 'l',
+      wxOpenId: null,
+      accountType: '4',
+      newAccount: 0,
+      now: 1,
     });
     assert.equal(extra.deviceId, 'd'.repeat(32));
     store.close();
@@ -1478,16 +1797,33 @@ test('account detail after login: player summary, reward center, action awards a
   );
   assert.equal(byKey.has('1:1106'), false, 'front-locked task stays hidden until #1105 is finished');
   assert.deepEqual(byKey.get('2:8')?.judgment, { verdict: 'incomplete', reason: '进度 805/1000' });
-  assert.ok(rewards.rewards.some((item) => item.category === 'daily' && item.id === 80), 'completed daily tasks are listed as claimable');
-  assert.deepEqual(rewards.actionAwards.map((item) => [item.actionId, item.name, item.judgment.verdict]), [
-    [2, '添加到小程序', 'unsupported'],
-    [12, '三体飞行员预览奖励', 'claimable'],
-  ], 'at the server clock of 2026-06-01 the pilot preview award is still running');
-  assert.deepEqual(rewards.mails.map((mail) => [mail.id, mail.judgment.verdict]), [[5, 'claimable']], 'only unclaimed system mail with a reward is shown');
+  assert.ok(
+    rewards.rewards.some((item) => item.category === 'daily' && item.id === 80),
+    'completed daily tasks are listed as claimable',
+  );
+  assert.deepEqual(
+    rewards.actionAwards.map((item) => [item.actionId, item.name, item.judgment.verdict]),
+    [
+      [2, '添加到小程序', 'unsupported'],
+      [12, '三体飞行员预览奖励', 'claimable'],
+    ],
+    'at the server clock of 2026-06-01 the pilot preview award is still running',
+  );
+  assert.deepEqual(
+    rewards.mails.map((mail) => [mail.id, mail.judgment.verdict]),
+    [[5, 'claimable']],
+    'only unclaimed system mail with a reward is shown',
+  );
 
-  assert.ok(h.events.some((event) => event.kind === 'account' && (event.data as AccountEventData).action === 'updated'),
-    'heartbeat mail publishes an account updated event');
-  assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}`)).status, 401, 'anonymous detail is 401');
+  assert.ok(
+    h.events.some((event) => event.kind === 'account' && (event.data as AccountEventData).action === 'updated'),
+    'heartbeat mail publishes an account updated event',
+  );
+  assert.equal(
+    (await h.call<ApiError>('GET', `/api/game/accounts/${accountId}`)).status,
+    401,
+    'anonymous detail is 401',
+  );
   assert.equal((await h.call<ApiError>('GET', '/api/game/accounts/999', owner.cookie)).status, 404);
 });
 
@@ -1503,12 +1839,16 @@ test('refresh and claim: the client requests, validation, and updated detail', a
   assert.equal(refreshed.status, 200);
   const indexAfter = h.net.requests.filter((request) => request.name === 'UpCmdIndex');
   assert.equal(indexAfter.length, indexCallsBefore + 1);
-  assert.equal((indexAfter.at(-1)?.body.head as Record<string, unknown>).data2, undefined);
+  const lastIndex = indexAfter.at(-1);
+  assert.ok(lastIndex);
+  assert.equal((lastIndex.body.head as Record<string, unknown>).data2, undefined);
 
   // 领取奖励中心的一项：UpCmdGainReward { type, ids, rewardIndex }
   const gainCalls = () => h.net.requests.filter((request) => request.name === 'UpCmdGainReward');
   const claimedReward = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
-    kind: 'reward', type: 1, id: 52,
+    kind: 'reward',
+    type: 1,
+    id: 52,
   });
   assert.equal(claimedReward.status, 200);
   const rewardCall = gainCalls().at(-1);
@@ -1526,17 +1866,22 @@ test('refresh and claim: the client requests, validation, and updated detail', a
   // 真实客户端不会领取的项会在此被拒绝，且不会发送任何请求
   const gainBefore = gainCalls().length;
   const incomplete = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
-    kind: 'reward', type: 2, id: 8,
+    kind: 'reward',
+    type: 2,
+    id: 8,
   });
   assert.equal(incomplete.status, 409);
   assert.match(incomplete.body.error, /进度 805\/1000/);
   const frontMissing = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
-    kind: 'reward', type: 1, id: 1106,
+    kind: 'reward',
+    type: 1,
+    id: 1106,
   });
   assert.equal(frontMissing.status, 409);
   assert.match(frontMissing.body.error, /不在可领列表/);
   const platformOnly = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
-    kind: 'actionAward', actionId: 2,
+    kind: 'actionAward',
+    actionId: 2,
   });
   assert.equal(platformOnly.status, 409);
   assert.match(platformOnly.body.error, /添加到我的小程序/);
@@ -1545,7 +1890,8 @@ test('refresh and claim: the client requests, validation, and updated detail', a
 
   // 领取行动奖励：UpCmdGainActionAward { actionId, isNotShowReward }
   const claimedAward = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
-    kind: 'actionAward', actionId: 12,
+    kind: 'actionAward',
+    actionId: 12,
   });
   assert.equal(claimedAward.status, 200);
   const awardCall = h.net.requests.filter((request) => request.name === 'UpCmdGainActionAward').at(-1);
@@ -1554,11 +1900,15 @@ test('refresh and claim: the client requests, validation, and updated detail', a
     { actionId: awardCall.body.actionId, isNotShowReward: awardCall.body.isNotShowReward },
     { actionId: 12, isNotShowReward: false },
   );
-  assert.deepEqual(claimedAward.body.rewards?.actionAwards.map((item) => item.actionId), [2]);
+  assert.deepEqual(
+    claimedAward.body.rewards?.actionAwards.map((item) => item.actionId),
+    [2],
+  );
 
   // 领取系统邮件：UpCmdSysmsgItem { ids: [String(id)], type: 3 }
   const claimedMail = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
-    kind: 'mail', id: 5,
+    kind: 'mail',
+    id: 5,
   });
   assert.equal(claimedMail.status, 200);
   const mailCall = h.net.requests.filter((request) => request.name === 'UpCmdSysmsgItem').at(-1);
@@ -1569,20 +1919,36 @@ test('refresh and claim: the client requests, validation, and updated detail', a
 
   // 拒绝不在当前快照中的领取请求，以及格式错误的请求体
   const stale = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
-    kind: 'reward', type: 1, id: 99999,
+    kind: 'reward',
+    type: 1,
+    id: 99999,
   });
   assert.equal(stale.status, 409);
   assert.equal(stale.body.error, '该奖励不在可领列表里');
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, { kind: 'weird' })).status, 400);
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/refresh`, owner.cookie, undefined)).status, 200);
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, { kind: 'weird' })).status,
+    400,
+  );
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/refresh`, owner.cookie, undefined)).status,
+    200,
+  );
 
   // 其他用户无法查看、刷新或领取该账号；匿名请求返回 401
   const bob = await h.register('bob@qq.com');
   assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}`, bob.cookie)).status, 403);
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/refresh`, bob.cookie)).status, 403);
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, bob.cookie, { kind: 'mail', id: 5 })).status, 403);
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, bob.cookie, { kind: 'mail', id: 5 }))
+      .status,
+    403,
+  );
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/refresh`)).status, 401);
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, undefined, { kind: 'mail', id: 5 })).status, 401);
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, undefined, { kind: 'mail', id: 5 }))
+      .status,
+    401,
+  );
 });
 
 test('account CDKEY: single and batch redemption, per-account used records, no game batch request', async () => {
@@ -1597,8 +1963,11 @@ test('account CDKEY: single and batch redemption, per-account used records, no g
 
   const before = await h.call<AccountCdkeys>('GET', `/api/game/accounts/${accountId}/cdkeys`, owner.cookie);
   assert.equal(before.status, 200);
-  assert.deepEqual(before.body.valid.map((entry) => entry.code), ['NEWCODE', 'FAILCODE', 'SOONCODE', 'PERMCODE'],
-    'new first, then latest expiry first, permanent last; expired codes are left out');
+  assert.deepEqual(
+    before.body.valid.map((entry) => entry.code),
+    ['NEWCODE', 'FAILCODE', 'SOONCODE', 'PERMCODE'],
+    'new first, then latest expiry first, permanent last; expired codes are left out',
+  );
   assert.deepEqual(before.body.used, []);
   assert.equal(before.body.updatedAtText, '2026/06/01');
   assert.equal(before.body.error, undefined);
@@ -1611,9 +1980,14 @@ test('account CDKEY: single and batch redemption, per-account used records, no g
 
   // 单个兑换：一个精确兑换码的独立 UpCmdCdKey，绝不使用 UpCmdMultiRequest
   const multiBefore = multiCalls().length;
-  const single = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
-    code: 'NEWCODE',
-  });
+  const single = await h.call<AccountCdkeyRedeemResult>(
+    'POST',
+    `/api/game/accounts/${accountId}/cdkeys/redeem`,
+    owner.cookie,
+    {
+      code: 'NEWCODE',
+    },
+  );
   assert.equal(single.status, 200);
   assert.equal(single.body.results.length, 1);
   assert.equal(single.body.results[0]?.ok, true);
@@ -1621,28 +1995,45 @@ test('account CDKEY: single and batch redemption, per-account used records, no g
   assert.equal(cdkeyCalls().length, 1);
   assert.equal(cdkeyCalls()[0]?.body.cdkeyCode, 'NEWCODE');
   assert.equal(multiCalls().length, multiBefore, 'redeeming never uses the game batch request');
-  assert.deepEqual(single.body.cdkeys.valid.map((entry) => entry.code), ['FAILCODE', 'SOONCODE', 'PERMCODE']);
-  assert.deepEqual(single.body.cdkeys.used.map((entry) => entry.code), ['NEWCODE']);
+  assert.deepEqual(
+    single.body.cdkeys.valid.map((entry) => entry.code),
+    ['FAILCODE', 'SOONCODE', 'PERMCODE'],
+  );
+  assert.deepEqual(
+    single.body.cdkeys.used.map((entry) => entry.code),
+    ['NEWCODE'],
+  );
   assert.equal(single.body.cdkeys.used[0]?.usedAt, single.body.results[0]?.usedAt);
 
   // 已使用、已过期和未知的兑换码会在发送前被拒绝
   const sentBeforeRefusals = cdkeyCalls().length;
-  const repeat = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: 'NEWCODE' });
+  const repeat = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
+    code: 'NEWCODE',
+  });
   assert.equal(repeat.status, 409);
   assert.match(repeat.body.error, /已使用/);
-  const expired = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: 'EXPIRED' });
+  const expired = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
+    code: 'EXPIRED',
+  });
   assert.equal(expired.status, 409);
   assert.match(expired.body.error, /已过期/);
-  const unknown = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: 'NOPE' });
+  const unknown = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
+    code: 'NOPE',
+  });
   assert.equal(unknown.status, 409);
   assert.match(unknown.body.error, /不在服务端兑换码列表/);
   assert.equal(cdkeyCalls().length, sentBeforeRefusals, 'refused codes send nothing');
 
   // 临时的服务器拒绝按兑换码逐个上报，且不记录为已使用
   h.net.state.cdkeyRejects.set('FAILCODE', { state: 172, msg: '服务器繁忙' });
-  const failed = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
-    code: 'FAILCODE',
-  });
+  const failed = await h.call<AccountCdkeyRedeemResult>(
+    'POST',
+    `/api/game/accounts/${accountId}/cdkeys/redeem`,
+    owner.cookie,
+    {
+      code: 'FAILCODE',
+    },
+  );
   assert.equal(failed.status, 200);
   assert.equal(failed.body.results[0]?.ok, false);
   assert.equal(failed.body.results[0]?.state, 172);
@@ -1650,24 +2041,41 @@ test('account CDKEY: single and batch redemption, per-account used records, no g
   assert.notEqual(failed.body.results[0]?.recorded, true, 'a transient refusal is not recorded');
   assert.equal(failed.body.results[0]?.usedAt, undefined);
   assert.ok(failed.body.cdkeys.valid.some((entry) => entry.code === 'FAILCODE'));
-  assert.equal(failed.body.cdkeys.used.some((entry) => entry.code === 'FAILCODE'), false);
+  assert.equal(
+    failed.body.cdkeys.used.some((entry) => entry.code === 'FAILCODE'),
+    false,
+  );
 
   // 一键兑换全部有效码：每个兑换码一个独立 UpCmdCdKey，不使用游戏批量请求；只记录成功项
   const multiBeforeBatch = multiCalls().length;
   const sentBeforeBatch = cdkeyCalls().length;
-  const batch = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
-    all: true,
-  });
+  const batch = await h.call<AccountCdkeyRedeemResult>(
+    'POST',
+    `/api/game/accounts/${accountId}/cdkeys/redeem`,
+    owner.cookie,
+    {
+      all: true,
+    },
+  );
   assert.equal(batch.status, 200);
-  assert.deepEqual(batch.body.results.map((result) => [result.code, result.ok]), [
-    ['FAILCODE', false],
-    ['SOONCODE', true],
-    ['PERMCODE', true],
-  ]);
+  assert.deepEqual(
+    batch.body.results.map((result) => [result.code, result.ok]),
+    [
+      ['FAILCODE', false],
+      ['SOONCODE', true],
+      ['PERMCODE', true],
+    ],
+  );
   assert.equal(multiCalls().length, multiBeforeBatch, 'the batch is our own pool of individual requests');
-  const batchSent = cdkeyCalls().slice(sentBeforeBatch).map((request) => request.body.cdkeyCode);
+  const batchSent = cdkeyCalls()
+    .slice(sentBeforeBatch)
+    .map((request) => request.body.cdkeyCode);
   assert.deepEqual([...batchSent].sort(), ['FAILCODE', 'PERMCODE', 'SOONCODE']);
-  assert.deepEqual(batch.body.cdkeys.valid.map((entry) => entry.code), ['FAILCODE'], 'failures stay available');
+  assert.deepEqual(
+    batch.body.cdkeys.valid.map((entry) => entry.code),
+    ['FAILCODE'],
+    'failures stay available',
+  );
   assert.deepEqual(
     batch.body.cdkeys.used.map((entry) => entry.code).sort(),
     ['NEWCODE', 'PERMCODE', 'SOONCODE'],
@@ -1680,21 +2088,47 @@ test('account CDKEY: single and batch redemption, per-account used records, no g
   const other = await h.call<AccountCdkeys>('GET', `/api/game/accounts/${secondId}/cdkeys`, owner.cookie);
   assert.equal(other.status, 200);
   assert.deepEqual(other.body.used, []);
-  assert.ok(other.body.valid.some((entry) => entry.code === 'NEWCODE'), 'account 2 has its own used list');
-  assert.equal(other.body.valid.some((entry) => entry.code === 'EXPIRED'), false);
+  assert.ok(
+    other.body.valid.some((entry) => entry.code === 'NEWCODE'),
+    'account 2 has its own used list',
+  );
+  assert.equal(
+    other.body.valid.some((entry) => entry.code === 'EXPIRED'),
+    false,
+  );
 
   // 离线账号不能兑换；同样应用所有权与校验规则
-  assert.equal((await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${secondId}/offline`, owner.cookie)).status, 200);
-  const offline = await h.call<ApiError>('POST', `/api/game/accounts/${secondId}/cdkeys/redeem`, owner.cookie, { code: 'NEWCODE' });
+  assert.equal(
+    (await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${secondId}/offline`, owner.cookie)).status,
+    200,
+  );
+  const offline = await h.call<ApiError>('POST', `/api/game/accounts/${secondId}/cdkeys/redeem`, owner.cookie, {
+    code: 'NEWCODE',
+  });
   assert.equal(offline.status, 409);
   assert.match(offline.body.error, /先上线/);
   const bob = await h.register('bob@qq.com');
   assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}/cdkeys`, bob.cookie)).status, 403);
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, bob.cookie, { code: 'SOONCODE' })).status, 403);
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, bob.cookie, { code: 'SOONCODE' }))
+      .status,
+    403,
+  );
   assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}/cdkeys`)).status, 401);
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, undefined, { code: 'SOONCODE' })).status, 401);
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {})).status, 400);
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: '' })).status, 400);
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, undefined, { code: 'SOONCODE' }))
+      .status,
+    401,
+  );
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {})).status,
+    400,
+  );
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: '' }))
+      .status,
+    400,
+  );
 });
 
 test('account CDKEY: server-declared already-used or invalid codes are recorded as used', async () => {
@@ -1706,49 +2140,75 @@ test('account CDKEY: server-declared already-used or invalid codes are recorded 
 
   // 消息表明无法重复使用时：按服务器返回的原样消息记录为已使用
   h.net.state.cdkeyRejects.set('NEWCODE', { state: 1, msg: '无法重复使用同一个兑换码' });
-  const first = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
-    code: 'NEWCODE',
-  });
+  const first = await h.call<AccountCdkeyRedeemResult>(
+    'POST',
+    `/api/game/accounts/${accountId}/cdkeys/redeem`,
+    owner.cookie,
+    {
+      code: 'NEWCODE',
+    },
+  );
   assert.equal(first.status, 200);
   assert.equal(first.body.results[0]?.ok, false);
   assert.equal(first.body.results[0]?.recorded, true);
   assert.ok((first.body.results[0]?.usedAt ?? 0) > 0);
   assert.equal(first.body.results[0]?.message, '无法重复使用同一个兑换码');
-  assert.deepEqual(first.body.cdkeys.valid.map((entry) => entry.code), ['FAILCODE', 'SOONCODE', 'PERMCODE']);
+  assert.deepEqual(
+    first.body.cdkeys.valid.map((entry) => entry.code),
+    ['FAILCODE', 'SOONCODE', 'PERMCODE'],
+  );
   const usedNew = first.body.cdkeys.used.find((entry) => entry.code === 'NEWCODE');
   assert.ok(usedNew);
   assert.equal(usedNew.usedMessage, '无法重复使用同一个兑换码');
 
   // 没有明确消息的终态（DataExpired 15）同样会被记录
   h.net.state.cdkeyRejects.set('SOONCODE', { state: 15, msg: '' });
-  const second = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
-    code: 'SOONCODE',
-  });
+  const second = await h.call<AccountCdkeyRedeemResult>(
+    'POST',
+    `/api/game/accounts/${accountId}/cdkeys/redeem`,
+    owner.cookie,
+    {
+      code: 'SOONCODE',
+    },
+  );
   assert.equal(second.status, 200);
   assert.equal(second.body.results[0]?.ok, false);
   assert.equal(second.body.results[0]?.state, 15);
   assert.equal(second.body.results[0]?.recorded, true);
   assert.ok(second.body.cdkeys.used.some((entry) => entry.code === 'SOONCODE'));
-  assert.equal(second.body.cdkeys.valid.some((entry) => entry.code === 'SOONCODE'), false);
+  assert.equal(
+    second.body.cdkeys.valid.some((entry) => entry.code === 'SOONCODE'),
+    false,
+  );
 
   // 一旦记录为已使用，就不会再为该账号发送
   const sentBefore = h.net.requests.filter((request) => request.name === 'UpCmdCdKey').length;
-  const repeat = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: 'NEWCODE' });
+  const repeat = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
+    code: 'NEWCODE',
+  });
   assert.equal(repeat.status, 409);
   assert.match(repeat.body.error, /已使用/);
   assert.equal(h.net.requests.filter((request) => request.name === 'UpCmdCdKey').length, sentBefore);
 
   // 没有终态措辞的临时拒绝会保留以便重试
   h.net.state.cdkeyRejects.set('PERMCODE', { state: 1, msg: '服务器繁忙' });
-  const transient = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
-    code: 'PERMCODE',
-  });
+  const transient = await h.call<AccountCdkeyRedeemResult>(
+    'POST',
+    `/api/game/accounts/${accountId}/cdkeys/redeem`,
+    owner.cookie,
+    {
+      code: 'PERMCODE',
+    },
+  );
   assert.equal(transient.status, 200);
   assert.equal(transient.body.results[0]?.ok, false);
   assert.notEqual(transient.body.results[0]?.recorded, true);
   assert.equal(transient.body.results[0]?.usedAt, undefined);
   assert.ok(transient.body.cdkeys.valid.some((entry) => entry.code === 'PERMCODE'));
-  assert.equal(transient.body.cdkeys.used.some((entry) => entry.code === 'PERMCODE'), false);
+  assert.equal(
+    transient.body.cdkeys.used.some((entry) => entry.code === 'PERMCODE'),
+    false,
+  );
 });
 
 test('account guild: refresh, boss sweep, boss rewards and contributions follow the client rules', async () => {
@@ -1766,16 +2226,22 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
   assert.equal(initial.body.boss?.loaded, false);
   assert.equal(initial.body.boss?.sweep.available, false);
   assert.match(initial.body.boss?.sweep.reason ?? '', /拉取战队BOSS信息/);
-  assert.deepEqual(initial.body.contributes.map((option) => [option.type, option.used, option.remainTimes]), [
-    [1, 0, 3],
-    [2, 0, 3],
-  ]);
+  assert.deepEqual(
+    initial.body.contributes.map((option) => [option.type, option.used, option.remainTimes]),
+    [
+      [1, 0, 3],
+      [2, 0, 3],
+    ],
+  );
 
   const beforeRefresh = h.net.requests.length;
   const refreshed = await h.call<AccountGuild>('POST', `/api/game/accounts/${accountId}/guild/refresh`, owner.cookie);
   assert.equal(refreshed.status, 200);
   assert.deepEqual(
-    h.net.requests.slice(beforeRefresh).map((request) => request.name).filter((name) => name !== 'UpCmdHeartbeat'),
+    h.net.requests
+      .slice(beforeRefresh)
+      .map((request) => request.name)
+      .filter((name) => name !== 'UpCmdHeartbeat'),
     ['UpCmdGuildInfo', 'UpCmdGuildDetail', 'UpCmdGuildBossInfo'],
     'the guild screens send GuildInfo, GuildDetail and GuildBossInfo in order',
   );
@@ -1799,23 +2265,31 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
     [boss.sweep.weekEstimate, boss.sweep.todayEstimate, boss.sweep.estimate, boss.sweep.isWeekHigher],
     [16_000_000, 20_000_000, 20_000_000, false],
   );
-  assert.deepEqual(boss.dailyRewards.map((row) => [row.id, row.judgment.verdict]), [
-    [1, 'claimable'],
-    [2, 'incomplete'],
-    [3, 'incomplete'],
-  ]);
-  assert.deepEqual(boss.stageRewards.slice(0, 3).map((row) => [row.stage, row.judgment.verdict]), [
-    [1, 'claimable'],
-    [2, 'incomplete'],
-    [3, 'incomplete'],
-  ]);
+  assert.deepEqual(
+    boss.dailyRewards.map((row) => [row.id, row.judgment.verdict]),
+    [
+      [1, 'claimable'],
+      [2, 'incomplete'],
+      [3, 'incomplete'],
+    ],
+  );
+  assert.deepEqual(
+    boss.stageRewards.slice(0, 3).map((row) => [row.stage, row.judgment.verdict]),
+    [
+      [1, 'claimable'],
+      [2, 'incomplete'],
+      [3, 'incomplete'],
+    ],
+  );
   assert.equal(boss.dailyRewardAction.available, true);
   assert.equal(boss.stageRewardAction.available, true);
 
   // 客户端只提供捐献 1 次或剩余次数；其他数量会被拒绝且不发送请求
   const callsBeforeRefusal = h.net.requests.length;
   const tooMany = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
-    kind: 'contribute', type: 1, num: 2,
+    kind: 'contribute',
+    type: 1,
+    num: 2,
   });
   assert.equal(tooMany.status, 409);
   assert.match(tooMany.body.error, /只能捐献 1 次或剩余 3 次/);
@@ -1841,7 +2315,8 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
 
   const beforeDaily = h.net.requests.length;
   const daily = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
-    kind: 'reward', type: 1,
+    kind: 'reward',
+    type: 1,
   });
   assert.equal(daily.status, 200);
   assert.equal(daily.body.ok, true);
@@ -1852,14 +2327,18 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
     { activityId: 'guild-boss-1', type: 1 },
   );
   assert.deepEqual(daily.body.gainRewardIds, [1, 2]);
-  assert.deepEqual(daily.body.guild.boss?.dailyRewards.map((row) => [row.id, row.judgment.verdict]), [
-    [1, 'claimed'],
-    [2, 'claimed'],
-    [3, 'incomplete'],
-  ]);
+  assert.deepEqual(
+    daily.body.guild.boss?.dailyRewards.map((row) => [row.id, row.judgment.verdict]),
+    [
+      [1, 'claimed'],
+      [2, 'claimed'],
+      [3, 'incomplete'],
+    ],
+  );
   const callsBeforeRepeat = h.net.requests.length;
   const repeatDaily = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
-    kind: 'reward', type: 1,
+    kind: 'reward',
+    type: 1,
   });
   assert.equal(repeatDaily.status, 409);
   assert.match(repeatDaily.body.error, /伤害档位|每日/);
@@ -1867,7 +2346,8 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
 
   const beforeStage = h.net.requests.length;
   const stage = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
-    kind: 'reward', type: 2,
+    kind: 'reward',
+    type: 2,
   });
   assert.equal(stage.status, 200);
   assert.equal(stage.body.ok, true);
@@ -1876,52 +2356,77 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
   assert.deepEqual(stage.body.gainRewardIds, [1]);
   assert.equal(stage.body.guild.boss?.stageRewards.find((row) => row.stage === 1)?.judgment.verdict, 'claimed');
   const stageAgain = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
-    kind: 'reward', type: 2,
+    kind: 'reward',
+    type: 2,
   });
   assert.equal(stageAgain.status, 409);
 
   const beforeSingle = h.net.requests.length;
-  const single = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
-    kind: 'contribute', type: 1, num: 1,
-  });
+  const single = await h.call<GuildActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/guild/action`,
+    owner.cookie,
+    {
+      kind: 'contribute',
+      type: 1,
+      num: 1,
+    },
+  );
   assert.equal(single.status, 200);
   assert.equal(single.body.ok, true);
   const singleRequest = h.net.requests.slice(beforeSingle).find((request) => request.name === 'UpCmdGuildContribute');
   assert.ok(singleRequest);
   assert.deepEqual({ type: singleRequest.body.type, num: singleRequest.body.num }, { type: 1, num: 1 });
-  assert.deepEqual(single.body.guild.contributes.map((option) => [option.type, option.used, option.remainTimes]), [
-    [1, 1, 2],
-    [2, 0, 3],
-  ]);
+  assert.deepEqual(
+    single.body.guild.contributes.map((option) => [option.type, option.used, option.remainTimes]),
+    [
+      [1, 1, 2],
+      [2, 0, 3],
+    ],
+  );
   assert.equal(single.body.guild.guild?.coin, 3180);
   assert.equal(single.body.guild.guild?.exp, 1020);
   const detailAfterSingle = await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie);
   assert.equal(detailAfterSingle.body.player?.coin, 121456, '2000 gold was paid for the coin contribution');
 
   const all = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
-    kind: 'contribute', type: 1, num: 2,
+    kind: 'contribute',
+    type: 1,
+    num: 2,
   });
   assert.equal(all.status, 200);
   assert.equal(all.body.ok, true);
   const allRequest = h.net.requests.filter((request) => request.name === 'UpCmdGuildContribute').at(-1);
   assert.equal(allRequest?.body.num, 2);
-  assert.deepEqual(all.body.guild.contributes.map((option) => [option.type, option.used, option.remainTimes]), [
-    [1, 3, 0],
-    [2, 0, 3],
-  ]);
+  assert.deepEqual(
+    all.body.guild.contributes.map((option) => [option.type, option.used, option.remainTimes]),
+    [
+      [1, 3, 0],
+      [2, 0, 3],
+    ],
+  );
   const detailAfterAll = await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie);
   assert.equal(detailAfterAll.body.player?.coin, 117456);
   const callsBeforeLimit = h.net.requests.length;
   const limit = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
-    kind: 'contribute', type: 1, num: 1,
+    kind: 'contribute',
+    type: 1,
+    num: 1,
   });
   assert.equal(limit.status, 409);
   assert.match(limit.body.error, /上限/);
   assert.equal(h.net.requests.length, callsBeforeLimit);
 
-  const diamond = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
-    kind: 'contribute', type: 2, num: 1,
-  });
+  const diamond = await h.call<GuildActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/guild/action`,
+    owner.cookie,
+    {
+      kind: 'contribute',
+      type: 2,
+      num: 1,
+    },
+  );
   assert.equal(diamond.status, 200);
   assert.equal(diamond.body.ok, true);
   assert.equal(diamond.body.guild.contributes.find((option) => option.type === 2)?.used, 1);
@@ -1930,9 +2435,16 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
 
   // 战队级的拒绝（`state: 16 NotInGuild`）以 ok: false 返回，不应用
   h.net.state.guild.contributeFailState = 16;
-  const serverRefused = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
-    kind: 'contribute', type: 2, num: 1,
-  });
+  const serverRefused = await h.call<GuildActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/guild/action`,
+    owner.cookie,
+    {
+      kind: 'contribute',
+      type: 2,
+      num: 1,
+    },
+  );
   assert.equal(serverRefused.status, 200);
   assert.equal(serverRefused.body.ok, false);
   assert.equal(serverRefused.body.state, 16);
@@ -1941,20 +2453,44 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
   h.net.state.guild.contributeFailState = undefined;
 
   // 普通的主页刷新会保留战队 BOSS 面板
-  assert.equal((await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/refresh`, owner.cookie)).status, 200);
+  assert.equal(
+    (await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/refresh`, owner.cookie)).status,
+    200,
+  );
   const afterRefresh = await h.call<AccountGuild>('GET', `/api/game/accounts/${accountId}/guild`, owner.cookie);
   assert.equal(afterRefresh.body.boss?.loaded, true);
   assert.equal(afterRefresh.body.boss?.bossId, 1);
 
   // 离线状态、所有权与校验
-  assert.equal((await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${accountId}/offline`, owner.cookie)).status, 200);
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/refresh`, owner.cookie)).status, 409);
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, { kind: 'sweep' })).status, 409);
+  assert.equal(
+    (await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${accountId}/offline`, owner.cookie)).status,
+    200,
+  );
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/refresh`, owner.cookie)).status,
+    409,
+  );
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, { kind: 'sweep' }))
+      .status,
+    409,
+  );
   const bob = await h.register('bob@qq.com');
   assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}/guild`, bob.cookie)).status, 403);
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/refresh`, bob.cookie)).status, 403);
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, bob.cookie, { kind: 'sweep' })).status, 403);
-  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, { kind: 'nope' })).status, 400);
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/refresh`, bob.cookie)).status,
+    403,
+  );
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, bob.cookie, { kind: 'sweep' }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, { kind: 'nope' }))
+      .status,
+    400,
+  );
 });
 
 test('account guild: resource, membership and stage locks gate the actions', async () => {
@@ -1964,14 +2500,19 @@ test('account guild: resource, membership and stage locks gate the actions', asy
   const owner1 = await poor.register('owner1@qq.com');
   const account1 = await poor.qrLogin(owner1.cookie, 'a');
   await waitFor(() => (poor.net.state.heartbeats > 0 ? true : undefined));
-  assert.equal((await poor.call<AccountGuild>('POST', `/api/game/accounts/${account1}/guild/refresh`, owner1.cookie)).status, 200);
+  assert.equal(
+    (await poor.call<AccountGuild>('POST', `/api/game/accounts/${account1}/guild/refresh`, owner1.cookie)).status,
+    200,
+  );
   const viewPoor = await poor.call<AccountGuild>('GET', `/api/game/accounts/${account1}/guild`, owner1.cookie);
   const diamondOption = viewPoor.body.contributes.find((option) => option.type === 2);
   assert.equal(diamondOption?.single.available, false);
   assert.match(diamondOption?.single.reason ?? '', /钻石不足/);
   const poorCalls = poor.net.requests.length;
   const poorRefused = await poor.call<ApiError>('POST', `/api/game/accounts/${account1}/guild/action`, owner1.cookie, {
-    kind: 'contribute', type: 2, num: 1,
+    kind: 'contribute',
+    type: 2,
+    num: 1,
   });
   assert.equal(poorRefused.status, 409);
   assert.match(poorRefused.body.error, /钻石不足/);
@@ -1984,10 +2525,17 @@ test('account guild: resource, membership and stage locks gate the actions', asy
   const account2 = await guildless.qrLogin(owner2.cookie, 'b');
   await waitFor(() => (guildless.net.state.heartbeats > 0 ? true : undefined));
   const guildlessBefore = guildless.net.requests.length;
-  const guildlessRefresh = await guildless.call<AccountGuild>('POST', `/api/game/accounts/${account2}/guild/refresh`, owner2.cookie);
+  const guildlessRefresh = await guildless.call<AccountGuild>(
+    'POST',
+    `/api/game/accounts/${account2}/guild/refresh`,
+    owner2.cookie,
+  );
   assert.equal(guildlessRefresh.status, 200);
   assert.deepEqual(
-    guildless.net.requests.slice(guildlessBefore).map((request) => request.name).filter((name) => name !== 'UpCmdHeartbeat'),
+    guildless.net.requests
+      .slice(guildlessBefore)
+      .map((request) => request.name)
+      .filter((name) => name !== 'UpCmdHeartbeat'),
     ['UpCmdGuildInfo'],
     'not in a guild: no GuildDetail or GuildBossInfo',
   );
@@ -1995,9 +2543,16 @@ test('account guild: resource, membership and stage locks gate the actions', asy
   assert.equal(guildlessRefresh.body.guild, null);
   assert.equal(guildlessRefresh.body.boss, null);
   const guildlessCalls = guildless.net.requests.length;
-  const guildlessRefused = await guildless.call<ApiError>('POST', `/api/game/accounts/${account2}/guild/action`, owner2.cookie, {
-    kind: 'contribute', type: 1, num: 1,
-  });
+  const guildlessRefused = await guildless.call<ApiError>(
+    'POST',
+    `/api/game/accounts/${account2}/guild/action`,
+    owner2.cookie,
+    {
+      kind: 'contribute',
+      type: 1,
+      num: 1,
+    },
+  );
   assert.equal(guildlessRefused.status, 409);
   assert.match(guildlessRefused.body.error, /未加入战队/);
   assert.equal(guildless.net.requests.length, guildlessCalls);
@@ -2012,16 +2567,30 @@ test('account guild: resource, membership and stage locks gate the actions', asy
   assert.equal(lockedView.body.unlocked, false);
   assert.match(lockedView.body.lockReason ?? '', /关卡48/);
   const lockedBefore = locked.net.requests.length;
-  const lockedRefresh = await locked.call<AccountGuild>('POST', `/api/game/accounts/${account3}/guild/refresh`, owner3.cookie);
+  const lockedRefresh = await locked.call<AccountGuild>(
+    'POST',
+    `/api/game/accounts/${account3}/guild/refresh`,
+    owner3.cookie,
+  );
   assert.equal(lockedRefresh.status, 200);
   assert.deepEqual(
-    locked.net.requests.slice(lockedBefore).map((request) => request.name).filter((name) => name !== 'UpCmdHeartbeat'),
+    locked.net.requests
+      .slice(lockedBefore)
+      .map((request) => request.name)
+      .filter((name) => name !== 'UpCmdHeartbeat'),
     [],
     'a locked guild entrance sends nothing',
   );
-  const lockedAction = await locked.call<ApiError>('POST', `/api/game/accounts/${account3}/guild/action`, owner3.cookie, {
-    kind: 'contribute', type: 1, num: 1,
-  });
+  const lockedAction = await locked.call<ApiError>(
+    'POST',
+    `/api/game/accounts/${account3}/guild/action`,
+    owner3.cookie,
+    {
+      kind: 'contribute',
+      type: 1,
+      num: 1,
+    },
+  );
   assert.equal(lockedAction.status, 409);
   assert.match(lockedAction.body.error, /关卡48|尚未解锁/);
 });
@@ -2036,17 +2605,31 @@ test('protocol logs: account-scoped history, redaction and live game-log events'
   assert.equal(listed.status, 200);
   const entries = listed.body.entries;
   assert.ok(entries.length > 0);
-  assert.ok(entries.some((entry) => entry.kind === 'request' && entry.cmd === 'UpCmdIndex' && entry.channel === 'front'));
+  assert.ok(
+    entries.some((entry) => entry.kind === 'request' && entry.cmd === 'UpCmdIndex' && entry.channel === 'front'),
+  );
   const indexResponse = entries.find((entry) => entry.kind === 'response' && entry.cmd === 'UpCmdIndex');
   assert.ok(indexResponse);
   assert.equal(indexResponse.success, true);
   assert.equal(indexResponse.state, 0);
   assert.equal(indexResponse.down, 'DownCmdIndex');
   assert.ok(indexResponse.body?.includes('"head"'));
-  assert.ok(entries.some((entry) => entry.kind === 'response' && entry.cmd === 'UpCmdMultiRequest' && entry.down === 'DownCmdMultiRequest'));
-  assert.ok(entries.some((entry) => entry.kind === 'request' && entry.cmd === 'UpCmdXsdkConfig' && entry.channel === 'login'));
+  assert.ok(
+    entries.some(
+      (entry) => entry.kind === 'response' && entry.cmd === 'UpCmdMultiRequest' && entry.down === 'DownCmdMultiRequest',
+    ),
+  );
+  assert.ok(
+    entries.some((entry) => entry.kind === 'request' && entry.cmd === 'UpCmdXsdkConfig' && entry.channel === 'login'),
+  );
   assert.ok(entries.every((entry) => entry.accountId === accountId));
-  assert.deepEqual(entries.map((entry) => entry.id), entries.map((entry) => entry.id).slice().sort((a, b) => a - b));
+  assert.deepEqual(
+    entries.map((entry) => entry.id),
+    entries
+      .map((entry) => entry.id)
+      .slice()
+      .sort((a, b) => a - b),
+  );
 
   const loginResponse = entries.find((entry) => entry.kind === 'response' && entry.cmd === 'UpCmdLogin');
   assert.ok(loginResponse?.body?.includes('"sid"'));
@@ -2072,7 +2655,9 @@ test('protocol logs: account-scoped history, redaction and live game-log events'
   assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}/logs`, bob.cookie)).status, 403);
   assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}/logs`)).status, 401);
   const claimed = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
-    kind: 'reward', type: 1, id: 52,
+    kind: 'reward',
+    type: 1,
+    id: 52,
   });
   assert.equal(claimed.status, 200);
   const afterClaim = await h.call<GameLogsResult>('GET', `/api/game/accounts/${accountId}/logs`, owner.cookie);
@@ -2093,26 +2678,30 @@ test('activity and pass rewards: activity stages and monthly fund nodes are clai
 
   const before = await detail();
   assert.equal(before.activity.value, 50);
-  assert.deepEqual(before.activity.stages.map((stage) => stage.judgment.verdict), [
-    'claimable', 'claimable', 'incomplete', 'incomplete', 'incomplete',
-  ]);
+  assert.deepEqual(
+    before.activity.stages.map((stage) => stage.judgment.verdict),
+    ['claimable', 'claimable', 'incomplete', 'incomplete', 'incomplete'],
+  );
   const monthlyBefore = before.passes.find((pass) => pass.kind === 'monthly');
   assert.ok(monthlyBefore);
   assert.equal(monthlyBefore.levels[1]?.cells[0]?.judgment.verdict, 'claimable');
 
   const stageClaim = await h.call<AccountDetail>('POST', `${path}/claim`, owner.cookie, {
-    kind: 'activityStage', index: 0,
+    kind: 'activityStage',
+    index: 0,
   });
   assert.equal(stageClaim.status, 200);
   const stageCall = h.net.requests.filter((request) => request.name === 'UpCmdGainDailyTaskReward').at(-1);
   assert.ok(stageCall);
   assert.equal(stageCall.body.index, 0);
-  assert.deepEqual(stageClaim.body.rewards?.activity.stages.map((stage) => stage.judgment.verdict), [
-    'claimed', 'claimable', 'incomplete', 'incomplete', 'incomplete',
-  ]);
+  assert.deepEqual(
+    stageClaim.body.rewards?.activity.stages.map((stage) => stage.judgment.verdict),
+    ['claimed', 'claimable', 'incomplete', 'incomplete', 'incomplete'],
+  );
 
   const nodeClaim = await h.call<AccountDetail>('POST', `${path}/claim`, owner.cookie, {
-    kind: 'pass', key: 'monthly:27:2',
+    kind: 'pass',
+    key: 'monthly:27:2',
   });
   assert.equal(nodeClaim.status, 200);
   const passCall = h.net.requests.filter((request) => request.name === 'UpCmdFundMonthlyGain').at(-1);
@@ -2128,13 +2717,14 @@ test('activity and pass rewards: activity stages and monthly fund nodes are clai
   // 客户端不会领取的战令项会被拒绝，且不发送请求
   const callsBefore = h.net.requests.length;
   const refused = await h.call<ApiError>('POST', `${path}/claim`, owner.cookie, {
-    kind: 'pass', key: 'monthly:27:2',
+    kind: 'pass',
+    key: 'monthly:27:2',
   });
   assert.equal(refused.status, 409);
   assert.equal(h.net.requests.length, callsBefore, 'nothing was sent for a refused pass claim');
 });
 
-test('daily items: judged from the panels, refused like the client, claimed with each panel\'s own requests', async () => {
+test("daily items: judged from the panels, refused like the client, claimed with each panel's own requests", async () => {
   const h = setup();
   const owner = await h.register('owner@qq.com');
   const accountId = await h.qrLogin(owner.cookie, 'a');
@@ -2149,33 +2739,54 @@ test('daily items: judged from the panels, refused like the client, claimed with
   const daily = async () => new Map((await detail()).rewards.daily.map((item) => [item.key, item]));
   /** 假服务器的 星际探索 面板，用于将其改到另一天或另一个计数。 */
   const idlePanel = () => h.net.state.panels.UpCmdIdleBonusInfo as Record<string, unknown>;
-  const claim = (key: string) => h.call<AccountDetail | ApiError>('POST', `${path}/claim`, owner.cookie, { kind: 'daily', key });
+  const claim = (key: string) =>
+    h.call<AccountDetail | ApiError>('POST', `${path}/claim`, owner.cookie, { kind: 'daily', key });
   const refresh = () => h.call<AccountDetail>('POST', `${path}/refresh`, owner.cookie);
   /** 从 `mark` 之后发出的内容，不计心跳。 */
   const sentSince = (mark: number) => h.net.calls.slice(mark).filter((name) => name !== 'UpCmdHeartbeat');
   /** 去掉 `head` 后的请求体。 */
-  const fields = (body: Record<string, unknown>) => Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'head'));
+  const fields = (body: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'head'));
   const last = (name: string) => fields(h.net.requests.filter((request) => request.name === name).at(-1)?.body ?? {});
 
   // 各面板在登录后立即被查询一次，每个都带上客户端给它的字段
   assert.deepEqual(
-    h.net.requests.filter((request) => (PANEL_CALLS as string[]).includes(request.name)).map((request) => [request.name, fields(request.body)]),
+    h.net.requests
+      .filter((request) => (PANEL_CALLS as string[]).includes(request.name))
+      .map((request) => [request.name, fields(request.body)]),
     [
-      ['UpCmdIdleBonusInfo', {}], ['UpCmdFundInfo', {}], ['UpCmdPrivilegeCardInfo', {}], ['UpCmdTreasureHunt', {}],
-      ['UpCmdStorePeriodInfo', {}], ['UpCmdDecadeUniteInfo', {}], ['UpCmdTurnTableShow', { isRefresh: false }],
+      ['UpCmdIdleBonusInfo', {}],
+      ['UpCmdFundInfo', {}],
+      ['UpCmdPrivilegeCardInfo', {}],
+      ['UpCmdTreasureHunt', {}],
+      ['UpCmdStorePeriodInfo', {}],
+      ['UpCmdDecadeUniteInfo', {}],
+      ['UpCmdTurnTableShow', { isRefresh: false }],
       ['UpCmdSEquipShopInfo', { manualOpen: false }],
     ],
   );
   const shown = await detail();
   assert.ok(Math.abs(shown.serverNow - SERVER_NOW) < 60_000, 'the countdowns run on the server clock');
-  assert.deepEqual(shown.rewards.daily.map((item) => [item.key, item.groupName, item.judgment.verdict]), [
-    ['storeFree:1', '商城', 'claimable'], ['storeFree:3', '商城', 'claimed'], ['storeFree:4', '商城', 'claimable'],
-    ['storePeriod:1', '商城', 'claimable'], ['fund', '商店基金', 'claimable'],
-    ['treasureAd:70', '寻宝', 'cooldown'], ['treasureAd:71', '寻宝', 'claimable'],
-    ['wheel', '转盘', 'claimable'], ['starShop', '星辉兑换', 'claimable'],
-    ['idle', '星际探索', 'claimable'], ['idleQuick', '星际探索', 'claimable'], ['idleQuickAd', '星际探索', 'incomplete'],
-    ['decadeDanmaku', '十年集结', 'claimable'], ['decadeInvite', '十年集结', 'claimable'],
-  ], 'the ad-gated items are claimable here even without the privilege: the console sends their requests directly');
+  assert.deepEqual(
+    shown.rewards.daily.map((item) => [item.key, item.groupName, item.judgment.verdict]),
+    [
+      ['storeFree:1', '商城', 'claimable'],
+      ['storeFree:3', '商城', 'claimed'],
+      ['storeFree:4', '商城', 'claimable'],
+      ['storePeriod:1', '商城', 'claimable'],
+      ['fund', '商店基金', 'claimable'],
+      ['treasureAd:70', '寻宝', 'cooldown'],
+      ['treasureAd:71', '寻宝', 'claimable'],
+      ['wheel', '转盘', 'claimable'],
+      ['starShop', '星辉兑换', 'claimable'],
+      ['idle', '星际探索', 'claimable'],
+      ['idleQuick', '星际探索', 'claimable'],
+      ['idleQuickAd', '星际探索', 'incomplete'],
+      ['decadeDanmaku', '十年集结', 'claimable'],
+      ['decadeInvite', '十年集结', 'claimable'],
+    ],
+    'the ad-gated items are claimable here even without the privilege: the console sends their requests directly',
+  );
   const byKey = new Map(shown.rewards.daily.map((item) => [item.key, item]));
   assert.deepEqual(
     shown.rewards.daily.filter((item) => item.ad === true).map((item) => item.key),
@@ -2199,15 +2810,19 @@ test('daily items: judged from the panels, refused like the client, claimed with
   // 每次领取都会发送对应面板所发的请求，本地应用应答，然后只请求 index
   from = h.net.calls.length;
   assert.equal((await claim('storePeriod:1')).status, 200);
-  assert.deepEqual([sentSince(from), last('UpCmdBuyStorePeriod')], [['UpCmdBuyStorePeriod', 'UpCmdIndex'], { id: 1, orderId: '' }]);
+  assert.deepEqual(
+    [sentSince(from), last('UpCmdBuyStorePeriod')],
+    [['UpCmdBuyStorePeriod', 'UpCmdIndex'], { id: 1, orderId: '' }],
+  );
   assert.equal((await daily()).get('storePeriod:1')?.judgment.verdict, 'claimed', 'one free pack a day');
 
   from = h.net.calls.length;
   assert.equal((await claim('fund')).status, 200);
-  assert.deepEqual([sentSince(from), last('UpCmdGainFund')], [
-    ['UpCmdGainFund', 'UpCmdIndex'],
-    { type: 0, phaseId: 1, nodes: [{ id: 1, freeBonus: true, bonus: false }] },
-  ], "the fund's free node, not the bought one");
+  assert.deepEqual(
+    [sentSince(from), last('UpCmdGainFund')],
+    [['UpCmdGainFund', 'UpCmdIndex'], { type: 0, phaseId: 1, nodes: [{ id: 1, freeBonus: true, bonus: false }] }],
+    "the fund's free node, not the bought one",
+  );
   assert.equal((await daily()).get('fund')?.judgment.verdict, 'claimed');
 
   from = h.net.calls.length;
@@ -2221,30 +2836,55 @@ test('daily items: judged from the panels, refused like the client, claimed with
 
   from = h.net.calls.length;
   assert.equal((await claim('starShop')).status, 200);
-  assert.deepEqual([sentSince(from), last('UpCmdSEquipShopBuy')], [['UpCmdSEquipShopBuy', 'UpCmdIndex'], { shopItemId: 1 }]);
+  assert.deepEqual(
+    [sentSince(from), last('UpCmdSEquipShopBuy')],
+    [['UpCmdSEquipShopBuy', 'UpCmdIndex'], { shopItemId: 1 }],
+  );
   assert.equal((await daily()).get('starShop')?.judgment.verdict, 'claimed');
 
   from = h.net.calls.length;
   assert.equal((await claim('idle')).status, 200);
-  assert.deepEqual(sentSince(from), ['UpCmdGainIdleBonus', 'UpCmdIdleBonusInfo', 'UpCmdIndex'], 'DownCmdGainIdleBonus makes the client ask the idle bonus again');
+  assert.deepEqual(
+    sentSince(from),
+    ['UpCmdGainIdleBonus', 'UpCmdIdleBonusInfo', 'UpCmdIndex'],
+    'DownCmdGainIdleBonus makes the client ask the idle bonus again',
+  );
   const idle = (await daily()).get('idle');
-  assert.deepEqual([idle?.judgment.verdict, idle?.availableAt], ['cooldown', SERVER_NOW + 600_000], 'the cooldown starts over at the gain');
+  assert.deepEqual(
+    [idle?.judgment.verdict, idle?.availableAt],
+    ['cooldown', SERVER_NOW + 600_000],
+    'the cooldown starts over at the gain',
+  );
 
   from = h.net.calls.length;
   assert.equal((await claim('idleQuick')).status, 200);
-  assert.deepEqual([sentSince(from), last('UpCmdGainQuickIdleBonus')], [['UpCmdGainQuickIdleBonus', 'UpCmdIndex'], { type: 0 }]);
+  assert.deepEqual(
+    [sentSince(from), last('UpCmdGainQuickIdleBonus')],
+    [['UpCmdGainQuickIdleBonus', 'UpCmdIndex'], { type: 0 }],
+  );
   const afterQuick = await daily();
   assert.equal(afterQuick.get('idleQuick')?.judgment.verdict, 'claimed');
-  assert.deepEqual(afterQuick.get('idleQuickAd')?.judgment, { verdict: 'claimable' }, 'the ad button is shown now, and it is claimable here');
+  assert.deepEqual(
+    afterQuick.get('idleQuickAd')?.judgment,
+    { verdict: 'claimable' },
+    'the ad button is shown now, and it is claimable here',
+  );
   assert.equal(afterQuick.get('idleQuickAd')?.ad, true);
 
   from = h.net.calls.length;
   assert.equal((await claim('decadeDanmaku')).status, 200);
   assert.equal((await claim('decadeInvite')).status, 200);
-  assert.deepEqual(sentSince(from), ['UpCmdDecadeUniteSendBullet', 'UpCmdIndex', 'UpCmdGainDecadeUniteInviteReward', 'UpCmdIndex']);
-  assert.deepEqual([last('UpCmdDecadeUniteSendBullet'), last('UpCmdGainDecadeUniteInviteReward')], [
-    { message: '', presetMessage: '三亿手机的忠实陪伴！' }, {},
-  ], 'the first preset danmaku, as the client sends it');
+  assert.deepEqual(sentSince(from), [
+    'UpCmdDecadeUniteSendBullet',
+    'UpCmdIndex',
+    'UpCmdGainDecadeUniteInviteReward',
+    'UpCmdIndex',
+  ]);
+  assert.deepEqual(
+    [last('UpCmdDecadeUniteSendBullet'), last('UpCmdGainDecadeUniteInviteReward')],
+    [{ message: '', presetMessage: '三亿手机的忠实陪伴！' }, {}],
+    'the first preset danmaku, as the client sends it',
+  );
 
   // 需要看广告的项会发送客户端看完视频后所发的相同请求；此处不需要特权
   from = h.net.calls.length;
@@ -2261,18 +2901,33 @@ test('daily items: judged from the panels, refused like the client, claimed with
   assert.equal((await claim('treasureAd:71')).status, 200);
   assert.deepEqual(sentSince(from), ['UpCmdBuy', 'UpCmdIndex']);
   assert.deepEqual(last('UpCmdBuy'), {
-    shopIndex: 4, sdTargetData: { type: 12, sd_id: 22, quality: 4, level: 0, num: 1 }, adBuy: '1', specialTreasureId: 0,
+    shopIndex: 4,
+    sdTargetData: { type: 12, sd_id: 22, quality: 4, level: 0, num: 1 },
+    adBuy: '1',
+    specialTreasureId: 0,
     clientContext: { buyItemType: 2, gainShowType: 4 },
   });
-  assert.equal((await daily()).get('treasureAd:71')?.availableAt, SERVER_NOW + 3_600_000, 'the answer is the box, cooling down again');
+  assert.equal(
+    (await daily()).get('treasureAd:71')?.availableAt,
+    SERVER_NOW + 3_600_000,
+    'the answer is the box, cooling down again',
+  );
 
   from = h.net.calls.length;
   for (let taken = 0; taken < 3; taken++) assert.equal((await claim('idleQuickAd')).status, 200);
   assert.deepEqual(sentSince(from), [
-    'UpCmdGainQuickIdleBonus', 'UpCmdIndex', 'UpCmdGainQuickIdleBonus', 'UpCmdIndex', 'UpCmdGainQuickIdleBonus', 'UpCmdIndex',
+    'UpCmdGainQuickIdleBonus',
+    'UpCmdIndex',
+    'UpCmdGainQuickIdleBonus',
+    'UpCmdIndex',
+    'UpCmdGainQuickIdleBonus',
+    'UpCmdIndex',
   ]);
   assert.deepEqual(
-    h.net.requests.filter((request) => request.name === 'UpCmdGainQuickIdleBonus').slice(-3).map((request) => fields(request.body)),
+    h.net.requests
+      .filter((request) => request.name === 'UpCmdGainQuickIdleBonus')
+      .slice(-3)
+      .map((request) => fields(request.body)),
     [{ type: 1 }, { type: 1 }, { type: 1 }],
   );
   assert.equal((await daily()).get('idleQuickAd')?.judgment.verdict, 'claimed', 'three ad quick explorations a day');
@@ -2286,7 +2941,8 @@ test('daily items: judged from the panels, refused like the client, claimed with
   );
   for (const name of ['UpCmdFundInfo', 'UpCmdTurnTableShow', 'UpCmdStorePeriodInfo', 'UpCmdDecadeUniteInfo']) {
     assert.equal(
-      h.net.requests.filter((request) => request.name === name).length, 1,
+      h.net.requests.filter((request) => request.name === name).length,
+      1,
       `${name} was only asked in the login's main-page batch`,
     );
   }
@@ -2304,7 +2960,10 @@ test('daily items: judged from the panels, refused like the client, claimed with
   // 服务器不应答的面板会让其项目保持 unknown，而 unknown 永不领取
   h.net.state.failPanels.add('UpCmdTurnTableShow');
   assert.equal((await refresh()).status, 200);
-  assert.deepEqual((await daily()).get('wheel')?.judgment, { verdict: 'unknown', reason: '服务器没有下发转盘数据（DownCmdTurnTableShow）' });
+  assert.deepEqual((await daily()).get('wheel')?.judgment, {
+    verdict: 'unknown',
+    reason: '服务器没有下发转盘数据（DownCmdTurnTableShow）',
+  });
   from = h.net.calls.length;
   assert.equal((await claim('wheel')).status, 409);
   assert.deepEqual(sentSince(from), []);
@@ -2333,11 +2992,18 @@ test('daily items: judged from the panels, refused like the client, claimed with
   assert.equal((await refresh()).status, 200);
   const privileged = await daily();
   assert.deepEqual(
-    ['storeFree:1', 'storeFree:4', 'treasureAd:70', 'treasureAd:71', 'idleQuick', 'idleQuickAd']
-      .map((key) => [key, privileged.get(key)?.judgment.verdict, privileged.get(key)?.ad]),
+    ['storeFree:1', 'storeFree:4', 'treasureAd:70', 'treasureAd:71', 'idleQuick', 'idleQuickAd'].map((key) => [
+      key,
+      privileged.get(key)?.judgment.verdict,
+      privileged.get(key)?.ad,
+    ]),
     [
-      ['storeFree:1', 'claimable', true], ['storeFree:4', 'claimable', true], ['treasureAd:70', 'cooldown', true],
-      ['treasureAd:71', 'cooldown', true], ['idleQuick', 'claimed', undefined], ['idleQuickAd', 'claimable', true],
+      ['storeFree:1', 'claimable', true],
+      ['storeFree:4', 'claimable', true],
+      ['treasureAd:70', 'cooldown', true],
+      ['treasureAd:71', 'cooldown', true],
+      ['idleQuick', 'claimed', undefined],
+      ['idleQuickAd', 'claimable', true],
     ],
     'the cooldown of a box comes before its ad; the ad items stay marked',
   );
@@ -2345,8 +3011,14 @@ test('daily items: judged from the panels, refused like the client, claimed with
   assert.equal((await claim('storeFree:1')).status, 200);
   assert.equal((await claim('storeFree:4')).status, 200);
   assert.deepEqual(
-    h.net.requests.filter((request) => request.name === 'UpCmdBuyStoreFree').slice(-2).map((request) => fields(request.body)),
-    [{ id: 1, num: 1 }, { id: 4, num: 4 }],
+    h.net.requests
+      .filter((request) => request.name === 'UpCmdBuyStoreFree')
+      .slice(-2)
+      .map((request) => fields(request.body)),
+    [
+      { id: 1, num: 1 },
+      { id: 4, num: 4 },
+    ],
     'with the privilege the whole rest of the day goes at once (id 4 has four left of five)',
   );
   const afterPrivileged = await daily();
@@ -2356,7 +3028,10 @@ test('daily items: judged from the panels, refused like the client, claimed with
   );
   from = h.net.calls.length;
   assert.equal((await claim('idleQuickAd')).status, 200);
-  assert.deepEqual([sentSince(from), last('UpCmdGainQuickIdleBonus')], [['UpCmdGainQuickIdleBonus', 'UpCmdIndex'], { type: 1 }]);
+  assert.deepEqual(
+    [sentSince(from), last('UpCmdGainQuickIdleBonus')],
+    [['UpCmdGainQuickIdleBonus', 'UpCmdIndex'], { type: 1 }],
+  );
 
   // 尚未到达 关卡 16 的玩家：十年集结 处于锁定状态，其面板不在批量请求中
   (h.net.state.index.playerPo as Record<string, unknown>).stageState = '1-1';
@@ -2366,11 +3041,18 @@ test('daily items: judged from the panels, refused like the client, claimed with
   const rookieBatch = h.net.requests.filter((request) => request.name === MAIN_PAGE_CALL).at(-1);
   assert.ok(rookieBatch);
   const rookieChildren = rookieBatch.body.requests as Array<{ head: { cmdId: number } }>;
-  assert.equal(rookieChildren.some((child) => child.head.cmdId === 121), false, 'UpCmdDecadeUniteInfo is left out');
+  assert.equal(
+    rookieChildren.some((child) => child.head.cmdId === 121),
+    false,
+    'UpCmdDecadeUniteInfo is left out',
+  );
   const rookie = await h.call<AccountDetail>('GET', `/api/game/accounts/${rookieId}`, owner.cookie);
   assert.deepEqual(
     (rookie.body.rewards?.daily ?? []).filter((item) => item.group === 'decade').map((item) => item.judgment),
-    [{ verdict: 'locked', reason: '通关关卡16开启十年集结' }, { verdict: 'locked', reason: '通关关卡16开启十年集结' }],
+    [
+      { verdict: 'locked', reason: '通关关卡16开启十年集结' },
+      { verdict: 'locked', reason: '通关关卡16开启十年集结' },
+    ],
   );
 });
 
@@ -2391,7 +3073,9 @@ test('offline accounts still show their snapshot, but refresh and claim refuse w
   assert.equal(refresh.status, 409);
   assert.equal(refresh.body.error, '账号不在线，先上线再刷新');
   const claim = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
-    kind: 'reward', type: 1, id: 101,
+    kind: 'reward',
+    type: 1,
+    id: 101,
   });
   assert.equal(claim.status, 409);
   assert.equal(claim.body.error, '账号不在线，先上线再领取');
@@ -2422,12 +3106,18 @@ test('a failed online asks for a QR re-login on the same device id, not a new ac
   provider.finish('a');
   await waitFor(() =>
     h.events.find(
-      (event) => event.kind === 'qr' && (event.data as QrState).id === started.body.qr.id && (event.data as QrState).status === 'success',
+      (event) =>
+        event.kind === 'qr' &&
+        (event.data as QrState).id === started.body.qr.id &&
+        (event.data as QrState).status === 'success',
     ),
   );
   assert.equal(h.store.gameAccounts().length, 1);
   assert.equal(h.store.gameAccount(accountId)?.deviceId, deviceId);
-  assert.equal((await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${accountId}/offline`, owner.cookie)).status, 200);
+  assert.equal(
+    (await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${accountId}/offline`, owner.cookie)).status,
+    200,
+  );
   const on = await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${accountId}/online`, owner.cookie);
   assert.equal(on.status, 200, 'the fresh token from re-login works for online');
 });
@@ -2445,11 +3135,14 @@ test('re-login scanning a different SDK user adds a new row sharing the device i
   assert.equal(started.body.qr.accountId, first);
   const provider = h.qrs.at(-1);
   assert.ok(provider);
-  assert.equal(provider.options.deviceId, deviceId, 're-login uses the account\'s device id');
+  assert.equal(provider.options.deviceId, deviceId, "re-login uses the account's device id");
   provider.finish('b'); // 不同的 SDK 用户
   const success = await waitFor(() =>
     h.events.find(
-      (event) => event.kind === 'qr' && (event.data as QrState).id === started.body.qr.id && (event.data as QrState).status === 'success',
+      (event) =>
+        event.kind === 'qr' &&
+        (event.data as QrState).id === started.body.qr.id &&
+        (event.data as QrState).status === 'success',
     ),
   );
   const newId = (success.data as QrState).accountId;
@@ -2459,8 +3152,11 @@ test('re-login scanning a different SDK user adds a new row sharing the device i
   assert.equal(h.store.gameAccount(newId)?.xsdkUid, 'sdk-b');
   assert.equal(h.store.gameAccount(newId)?.deviceId, deviceId, 'the new row shares the same device id');
   assert.ok(
-    h.events.some((event) => event.kind === 'relogin-added' &&
-      (event.data as { accountId: number; newAccountId: number }).newAccountId === newId),
+    h.events.some(
+      (event) =>
+        event.kind === 'relogin-added' &&
+        (event.data as { accountId: number; newAccountId: number }).newAccountId === newId,
+    ),
     'the old account detail page is told where to navigate',
   );
 });
@@ -2468,10 +3164,21 @@ test('re-login scanning a different SDK user adds a new row sharing the device i
 test('a heartbeat answered with state 16 takes the account offline', async () => {
   let next: (() => void) | undefined;
   const timers = {
-    set(callback: () => void): unknown { next = callback; return 1; },
-    clear(): void { next = undefined; },
-    run(): void { const callback = next; next = undefined; callback?.(); },
-    get pending(): boolean { return next !== undefined; },
+    set(callback: () => void): unknown {
+      next = callback;
+      return 1;
+    },
+    clear(): void {
+      next = undefined;
+    },
+    run(): void {
+      const callback = next;
+      next = undefined;
+      callback?.();
+    },
+    get pending(): boolean {
+      return next !== undefined;
+    },
   };
   const h = setup({ heartbeatOptions: { timers } });
   const owner = await h.register('owner@qq.com');
@@ -2479,18 +3186,26 @@ test('a heartbeat answered with state 16 takes the account offline', async () =>
   // 第一次心跳正常发出，之后服务器表示会话已失效
   timers.run();
   await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
-  assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie)).body.account.online, true);
+  assert.equal(
+    (await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie)).body.account.online,
+    true,
+  );
   h.net.state.heartbeatExpired = true;
   timers.run();
   const offline = await waitFor(() =>
-    h.events.find((event) =>
-      event.kind === 'account'
-      && (event.data as AccountEventData).action === 'offline'
-      && (event.data as AccountEventData).accountId === accountId
-      && (event.data as AccountEventData).reason === 'session-expired'),
+    h.events.find(
+      (event) =>
+        event.kind === 'account' &&
+        (event.data as AccountEventData).action === 'offline' &&
+        (event.data as AccountEventData).accountId === accountId &&
+        (event.data as AccountEventData).reason === 'session-expired',
+    ),
   );
   assert.equal((offline.data as AccountEventData).account?.online, false);
-  assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie)).body.account.online, false);
+  assert.equal(
+    (await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie)).body.account.online,
+    false,
+  );
   assert.equal(timers.pending, false, 'the heartbeat is stopped');
 });
 
@@ -2499,15 +3214,20 @@ test('an online account with no console operations goes offline automatically', 
   const owner = await h.register('owner@qq.com');
   const accountId = await h.qrLogin(owner.cookie, 'a');
   assert.equal(h.store.gameAccounts().length, 1);
-  assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie)).body.account.online, true);
+  assert.equal(
+    (await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie)).body.account.online,
+    true,
+  );
 
   // 读取账号详情算作活动：计时器从最后一次操作开始
-  const offline = await waitFor(() =>
-    h.events.find(
-      (event) => event.kind === 'account' &&
-        (event.data as AccountEventData).accountId === accountId &&
-        (event.data as AccountEventData).action === 'offline',
-    ),
+  const offline = await waitFor(
+    () =>
+      h.events.find(
+        (event) =>
+          event.kind === 'account' &&
+          (event.data as AccountEventData).accountId === accountId &&
+          (event.data as AccountEventData).action === 'offline',
+      ),
     5000,
   );
   assert.equal((offline.data as AccountEventData).reason, 'idle');
@@ -2522,7 +3242,10 @@ test('a console user leaving takes only their own accounts offline, with a recon
   const other = await h.register('other@qq.com');
   const ownedId = await h.qrLogin(owner.cookie, 'a');
   const otherId = await h.qrLogin(other.cookie, 'b');
-  assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${ownedId}`, owner.cookie)).body.account.online, true);
+  assert.equal(
+    (await h.call<AccountDetail>('GET', `/api/game/accounts/${ownedId}`, owner.cookie)).body.account.online,
+    true,
+  );
 
   const stopOwner = h.bus.subscribe(() => undefined, 0, owner.user.id);
   const stopOther = h.bus.subscribe(() => undefined, 0, other.user.id);
@@ -2532,9 +3255,12 @@ test('a console user leaving takes only their own accounts offline, with a recon
   const backOwner = h.bus.subscribe(() => undefined, 0, owner.user.id);
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.equal(
-    h.events.some((event) => event.kind === 'account' &&
-      (event.data as AccountEventData).accountId === ownedId &&
-      (event.data as AccountEventData).action === 'offline'),
+    h.events.some(
+      (event) =>
+        event.kind === 'account' &&
+        (event.data as AccountEventData).accountId === ownedId &&
+        (event.data as AccountEventData).action === 'offline',
+    ),
     false,
     'a reconnect within the grace cancels the disconnect',
   );
@@ -2542,19 +3268,28 @@ test('a console user leaving takes only their own accounts offline, with a recon
   // 另一个用户确实离开：只有其自己的账号下线，所有者保留其账号
   stopOther();
   const offline = await waitFor(() =>
-    h.events.find((event) => event.kind === 'account' &&
-      (event.data as AccountEventData).accountId === otherId &&
-      (event.data as AccountEventData).action === 'offline'),
+    h.events.find(
+      (event) =>
+        event.kind === 'account' &&
+        (event.data as AccountEventData).accountId === otherId &&
+        (event.data as AccountEventData).action === 'offline',
+    ),
   );
   assert.equal((offline.data as AccountEventData).reason, 'disconnected');
-  assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${ownedId}`, owner.cookie)).body.account.online, true,
-    'another user connected does not matter, and the owner still has a stream');
+  assert.equal(
+    (await h.call<AccountDetail>('GET', `/api/game/accounts/${ownedId}`, owner.cookie)).body.account.online,
+    true,
+    'another user connected does not matter, and the owner still has a stream',
+  );
 
   backOwner(); // 所有者的最后一条流在超过宽限期后关闭：其账号下线
   const offlineOwner = await waitFor(() =>
-    h.events.find((event) => event.kind === 'account' &&
-      (event.data as AccountEventData).accountId === ownedId &&
-      (event.data as AccountEventData).action === 'offline'),
+    h.events.find(
+      (event) =>
+        event.kind === 'account' &&
+        (event.data as AccountEventData).accountId === ownedId &&
+        (event.data as AccountEventData).action === 'offline',
+    ),
   );
   assert.equal((offlineOwner.data as AccountEventData).reason, 'disconnected');
 });
@@ -2565,12 +3300,33 @@ test('the snapshot is kept in SQLite and removed with its account', () => {
     const store = new Store({ path: join(dir, 'web.sqlite3') });
     const user = store.createUser({ email: 'u@qq.com', name: 'u', passwordHash: 'h', role: 'admin', now: 1 });
     const account = store.createGameAccount({
-      userId: user.id, openId: 'open', url: '', uid: '', sid: '', serverId: null, flowType: null,
-      registered: null, loggedInAt: null, deviceId: 'd'.repeat(32), xsdkUid: 'sdk', xsdkToken: 'tok',
-      name: 'n', loginName: 'l', wxOpenId: null, accountType: '4', newAccount: 0, now: 1,
+      userId: user.id,
+      openId: 'open',
+      url: '',
+      uid: '',
+      sid: '',
+      serverId: null,
+      flowType: null,
+      registered: null,
+      loggedInAt: null,
+      deviceId: 'd'.repeat(32),
+      xsdkUid: 'sdk',
+      xsdkToken: 'tok',
+      name: 'n',
+      loginName: 'l',
+      wxOpenId: null,
+      accountType: '4',
+      newAccount: 0,
+      now: 1,
     });
     assert.equal(store.snapshot(account.id), undefined);
-    store.saveSnapshot({ accountId: account.id, indexJson: '{"zhanli":1}', friendJson: '{"uid":"1"}', messagesJson: '[]', updatedAt: 2 });
+    store.saveSnapshot({
+      accountId: account.id,
+      indexJson: '{"zhanli":1}',
+      friendJson: '{"uid":"1"}',
+      messagesJson: '[]',
+      updatedAt: 2,
+    });
     assert.equal(store.snapshot(account.id)?.indexJson, '{"zhanli":1}');
     store.saveSnapshotMessages(account.id, '[{"id":5}]', 3);
     assert.equal(store.snapshot(account.id)?.messagesJson, '[{"id":5}]');

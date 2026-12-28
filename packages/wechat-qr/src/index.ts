@@ -12,7 +12,16 @@ export type { Fetch } from './types.ts';
 export { UG_TIMEOUT_MS, UgClient, loginResultFrom, signUg } from './ug.ts';
 export type { UgAnswer, UgClientOptions, UgCredentials, UgParams } from './ug.ts';
 export {
-  WECHAT_QR_POLL_URL, WECHAT_QR_SCOPE, WECHAT_QRCONNECT_URL, WECHAT_TIMEOUT_MS,
-  WeChatQrClient, WX_QR_STATUS, pollUrl, qrConnectUrl, qrSignature, randomNonce, stoppedError,
+  WECHAT_QR_POLL_URL,
+  WECHAT_QR_SCOPE,
+  WECHAT_QRCONNECT_URL,
+  WECHAT_TIMEOUT_MS,
+  WeChatQrClient,
+  WX_QR_STATUS,
+  pollUrl,
+  qrConnectUrl,
+  qrSignature,
+  randomNonce,
+  stoppedError,
 } from './wechat.ts';
 export type { QrCodeAnswer, QrPoll, WeChatQrClientOptions } from './wechat.ts';

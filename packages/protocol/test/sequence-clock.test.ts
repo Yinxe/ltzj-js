@@ -66,7 +66,7 @@ test('server clock keeps its offset unless it jumps by more than 30 s or a faste
 });
 
 test('server clock ignores a non-positive server time and a missing RTT', () => {
-  let now = 5;
+  const now = 5;
   const clock = new ServerClock(() => now);
   clock.syncFromResponse(0, 1, 5);
   assert.equal(clock.offset, undefined);

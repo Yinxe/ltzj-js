@@ -36,7 +36,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findAsset, indexBundle, iterateCombined, readConfigDecls, readEnums, readModuleLine, TableReader } from './decode.mjs';
+import { findAsset, indexBundle, iterateCombined, readConfigDecls, readEnums, TableReader } from './decode.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -68,7 +68,8 @@ function defaultBundle() {
   if (update?.bundle && existsSync(path.join(ROOT, update.bundle))) return path.join(ROOT, update.bundle);
   const apk = path.join(ROOT, 'apk-decrypt/assets/assets/main');
   const name = existsSync(apk) ? readdirSafe(apk).find((f) => /^index\.[0-9a-f]+\.js$/.test(f)) : undefined;
-  if (name === undefined) throw new Error('no decrypted main bundle: run scripts/decrypt/jsc_all.py or scripts/hotupdate/apply.mjs first');
+  if (name === undefined)
+    throw new Error('no decrypted main bundle: run scripts/decrypt/jsc_all.py or scripts/hotupdate/apply.mjs first');
   return path.join(apk, name);
 }
 
@@ -86,14 +87,22 @@ function defaultResources() {
 }
 
 /** `rewardStr`（"type,id,star,level,num;…"）转换为 `[type, id, num, level, star]`，与 `itemRef` 使用的顺序一致。 */
-const rewardStrItems = (text) => String(text ?? '').split(';').filter((part) => part.trim() !== '').map((part) => {
-  const parts = part.split(',').map((piece) => Number.parseInt(piece.trim(), 10));
-  return parts.length >= 5 && parts.every(Number.isFinite) ? [parts[0], parts[1], parts[4], parts[3], parts[2]] : undefined;
-}).filter((ref) => ref !== undefined);
+const rewardStrItems = (text) =>
+  String(text ?? '')
+    .split(';')
+    .filter((part) => part.trim() !== '')
+    .map((part) => {
+      const parts = part.split(',').map((piece) => Number.parseInt(piece.trim(), 10));
+      return parts.length >= 5 && parts.every(Number.isFinite)
+        ? [parts[0], parts[1], parts[4], parts[3], parts[2]]
+        : undefined;
+    })
+    .filter((ref) => ref !== undefined);
 
 /** 选项列表中的第一个 optionId，若档位只有固定奖励则为 0。 */
 const optionIdOf = (items) => {
-  for (const item of Array.isArray(items) ? items : []) if (item && Number(item.optionId) > 0) return Number(item.optionId);
+  for (const item of Array.isArray(items) ? items : [])
+    if (item && Number(item.optionId) > 0) return Number(item.optionId);
   return 0;
 };
 
@@ -119,7 +128,8 @@ function passLevelRow(row) {
 function format(value, indent = '') {
   const pad = `${indent} `;
   if (Array.isArray(value)) {
-    if (value.every((item) => typeof item !== 'object')) return `[${value.map((item) => JSON.stringify(item)).join(', ')}]`;
+    if (value.every((item) => typeof item !== 'object'))
+      return `[${value.map((item) => JSON.stringify(item)).join(', ')}]`;
     return `[\n${value.map((item) => pad + format(item, pad)).join(',\n')}\n${indent}]`;
   }
   if (value !== null && typeof value === 'object') {
@@ -130,7 +140,10 @@ function format(value, indent = '') {
   return JSON.stringify(value);
 }
 
-const stripTags = (text) => String(text ?? '').replace(/<[^>]*>/g, '').trim();
+const stripTags = (text) =>
+  String(text ?? '')
+    .replace(/<[^>]*>/g, '')
+    .trim();
 
 /** 配置行的奖励，表示为 `[type, id, num, level, star]`，`BagItem.create` 使用的顺序。 */
 const itemRef = (item) => {
@@ -143,7 +156,7 @@ const itemRefs = (items) => (Array.isArray(items) ? items.map(itemRef).filter((r
  * 一个配置资源的 `[name, blob, asset]` 三元组。组合文件（`config/auto`、`config/stage_infos`）
  * 打包多张表；其他资源都是单张表。
  */
-function* tablesOf(bundles, assetPath, reader, combined = false) {
+function* tablesOf(bundles, assetPath, combined = false) {
   const asset = findAsset(bundles, assetPath);
   if (asset === undefined) throw new Error(`${assetPath} is in none of the resources bundles`);
   const buffer = readFileSync(asset.file);
@@ -158,7 +171,7 @@ function* tablesOf(bundles, assetPath, reader, combined = false) {
 function stageStructure(bundles, reader, mode) {
   const stages = { ids: [], subStages: {} };
   let infoAsset;
-  for (const [name, blob, asset] of tablesOf(bundles, 'config/stage_infos', reader, true)) {
+  for (const [name, blob, asset] of tablesOf(bundles, 'config/stage_infos', true)) {
     const prefix = `stage_${mode}_`;
     if (!name.startsWith(prefix)) continue;
     if (name === `${prefix}info_data`) {
@@ -177,20 +190,32 @@ function stageStructure(bundles, reader, mode) {
 /** `cfg_store_data` 按 id 索引的行，仅包含免费商品和礼包指向的商店。 */
 function storeGoods(table, referencing) {
   const storeIds = new Set(referencing.map((row) => row.storeId));
-  return Object.fromEntries(rows(table).filter((row) => storeIds.has(row.id)).map((row) => [row.id, {
-    name: row.name ?? '',
-    priceType: row.priceType,
-    priceParam: String(row.priceParam ?? ''),
-    goods: itemRefs(row.goods),
-  }]));
+  return Object.fromEntries(
+    rows(table)
+      .filter((row) => storeIds.has(row.id))
+      .map((row) => [
+        row.id,
+        {
+          name: row.name ?? '',
+          priceType: row.priceType,
+          priceParam: String(row.priceParam ?? ''),
+          goods: itemRefs(row.goods),
+        },
+      ]),
+  );
 }
 
 /** `StoreMgr.getStoreFundPayDatas`：每个 `FundType` 的阶段；玩家能领取什么由服务器决定。 */
 function fundPhases(tables) {
-  return Object.fromEntries(Object.keys(tables.fundData).map((type) => [type, (tables.fundData[type] ?? []).map((phase) => ({
-    phaseId: phase.phaseId,
-    name: phase.name ?? '',
-  }))]));
+  return Object.fromEntries(
+    Object.keys(tables.fundData).map((type) => [
+      type,
+      (tables.fundData[type] ?? []).map((phase) => ({
+        phaseId: phase.phaseId,
+        name: phase.name ?? '',
+      })),
+    ]),
+  );
 }
 
 function rows(table) {
@@ -232,39 +257,69 @@ const main = () => {
   const systemUnlockNames = byId(readEnums(bundlePath, 'CloverEnums.ts').SystemUnlock ?? {});
   const actionAwardNames = byId(readEnums(bundlePath, 'ActionAward.ts').ActionAwardIdType ?? {});
   const actionAwardTypeNames = byId(readEnums(bundlePath, 'ActionAward.ts').ActionAwardType ?? {});
-// 该构建的枚举中 type 6 没有名字；它唯一的一行（actionId 11）是 `StarDomainDailyFuel`
-actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
+  // 该构建的枚举中 type 6 没有名字；它唯一的一行（actionId 11）是 `StarDomainDailyFuel`
+  actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
 
   const tableNames = [
-    'actionAwardData', 'systemUnlockData', 'taskRewardData', 'achievementRewardData',
-    'storeFree', 'storeData', 'storePeriod', 'fundData',
-    'shopTreasureHuntData', 'sEquipShopProduct', 'idleBonusValue', 'privilegeCardData', 'privilegeCardPrivilege',
-    'decadeUniteDanmakuData', 'decadeUniteInviteData',
-    'moonBonusActivity', 'festivalSignBonusData', 'fundMonthlyValue', 'multiTowerFundActivity',
-    'dailyTaskData', 'dailyTaskStageData', 'fundMonthlyData', 'fundDailyValue', 'fundDailyReward',
-    'threeBodyFuelFundConfig', 'threeBodyFuelFundLevel',
-    'catchUpFundValue', 'catchUpFundData', 'catchUpFundRewardData',
-    'multiTowerFundLevelData', 'multiTowerFundRewardData',
-    'guildConstantConfig', 'guildContributeConfigData', 'guildBossDailyRewardConfigData',
-    'guildBossStageRewardConfigData', 'guildBossConfigData', 'guildLevelConfig', 'rawClientInitData',
+    'actionAwardData',
+    'systemUnlockData',
+    'taskRewardData',
+    'achievementRewardData',
+    'storeFree',
+    'storeData',
+    'storePeriod',
+    'fundData',
+    'shopTreasureHuntData',
+    'sEquipShopProduct',
+    'idleBonusValue',
+    'privilegeCardData',
+    'privilegeCardPrivilege',
+    'decadeUniteDanmakuData',
+    'decadeUniteInviteData',
+    'moonBonusActivity',
+    'festivalSignBonusData',
+    'fundMonthlyValue',
+    'multiTowerFundActivity',
+    'dailyTaskData',
+    'dailyTaskStageData',
+    'fundMonthlyData',
+    'fundDailyValue',
+    'fundDailyReward',
+    'threeBodyFuelFundConfig',
+    'threeBodyFuelFundLevel',
+    'catchUpFundValue',
+    'catchUpFundData',
+    'catchUpFundRewardData',
+    'multiTowerFundLevelData',
+    'multiTowerFundRewardData',
+    'guildConstantConfig',
+    'guildContributeConfigData',
+    'guildBossDailyRewardConfigData',
+    'guildBossStageRewardConfigData',
+    'guildBossConfigData',
+    'guildLevelConfig',
+    'rawClientInitData',
     'soloTowerConstant',
   ];
   const wanted = new Set(tableNames);
   const tables = Object.fromEntries(tableNames.map((name) => [name, undefined]));
   let autoAsset;
-  for (const [name, blob, asset] of tablesOf(bundles, 'config/auto', reader, true)) {
+  for (const [name, blob, asset] of tablesOf(bundles, 'config/auto', true)) {
     autoAsset ??= asset;
     const property = decls.paths.get(name);
     if (!wanted.has(property) || tables[property] !== undefined) continue;
     tables[property] = reader.read(blob);
   }
-  const activity = [...tablesOf(bundles, 'config/cfg_reward_activity', reader)].map(([, blob]) => reader.read(blob))[0];
-  const remoteUtil = [...tablesOf(bundles, 'config/cfg_util_remote', reader)].map(([, blob]) => reader.read(blob))[0];
+  const activity = [...tablesOf(bundles, 'config/cfg_reward_activity')].map(([, blob]) => reader.read(blob))[0];
+  const remoteUtil = [...tablesOf(bundles, 'config/cfg_util_remote')].map(([, blob]) => reader.read(blob))[0];
   const normal = stageStructure(bundles, reader, 'normal');
   const hero = stageStructure(bundles, reader, 'hero');
-  const missing = Object.entries(tables).filter(([, table]) => table === undefined).map(([name]) => name);
+  const missing = Object.entries(tables)
+    .filter(([, table]) => table === undefined)
+    .map(([name]) => name);
   if (missing.length > 0) throw new Error(`config/auto has no ${missing.join(', ')}`);
-  if (activity === undefined || remoteUtil === undefined) throw new Error('cfg_reward_activity or cfg_util_remote not found');
+  if (activity === undefined || remoteUtil === undefined)
+    throw new Error('cfg_reward_activity or cfg_util_remote not found');
 
   const marsUtil = rows(remoteUtil).find((row) => row.id === 34);
   const version = JSON.parse(readFileSync(path.join(ROOT, 'packages/protocol/data/api.json'), 'utf8')).constants;
@@ -278,20 +333,30 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
       stageInfos: normal.asset?.hash ?? null,
     },
     stages: { normal: normal.stages, hero: hero.stages },
-    systemUnlock: Object.fromEntries(rows(tables.systemUnlockData).map((row) => [row.id, {
-      name: systemUnlockNames[row.id] ?? String(row.id),
-      type: row.unlockType,
-      min: row.unlockMinSubStageNum,
-      max: row.unlockMaxSubStageNum,
-      show: row.clientShowStage,
-      tip: stripTags(row.tipContent),
-    }])),
-    actionAwards: Object.fromEntries(rows(tables.actionAwardData).map((row) => [row.actionId, {
-      name: actionAwardNames[row.actionId] ?? String(row.actionId),
-      type: row.type,
-      typeName: actionAwardTypeNames[row.type] ?? String(row.type),
-      params: row.params ?? '',
-    }])),
+    systemUnlock: Object.fromEntries(
+      rows(tables.systemUnlockData).map((row) => [
+        row.id,
+        {
+          name: systemUnlockNames[row.id] ?? String(row.id),
+          type: row.unlockType,
+          min: row.unlockMinSubStageNum,
+          max: row.unlockMaxSubStageNum,
+          show: row.clientShowStage,
+          tip: stripTags(row.tipContent),
+        },
+      ]),
+    ),
+    actionAwards: Object.fromEntries(
+      rows(tables.actionAwardData).map((row) => [
+        row.actionId,
+        {
+          name: actionAwardNames[row.actionId] ?? String(row.actionId),
+          type: row.type,
+          typeName: actionAwardTypeNames[row.type] ?? String(row.type),
+          params: row.params ?? '',
+        },
+      ]),
+    ),
     rewards: {
       task: rewardRows(tables.taskRewardData),
       achievement: rewardRows(tables.achievementRewardData),
@@ -299,37 +364,66 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
     },
     util: { MarsFunctionAvaliable: marsUtil?.value ?? 0 },
     store: {
-      free: Object.fromEntries(rows(tables.storeFree).map((row) => [row.id, {
-        storeId: row.storeId,
-        dailyLimit: row.dailyLimit,
-        canShow: row.canShow,
-        name: row.name ?? '',
-      }])),
-      period: Object.fromEntries(rows(tables.storePeriod).map((row) => [row.id, {
-        storeId: row.storeId,
-        limit: row.limit,
-        type: row.type,
-        canShow: row.canShow,
-        name: row.name ?? '',
-      }])),
+      free: Object.fromEntries(
+        rows(tables.storeFree).map((row) => [
+          row.id,
+          {
+            storeId: row.storeId,
+            dailyLimit: row.dailyLimit,
+            canShow: row.canShow,
+            name: row.name ?? '',
+          },
+        ]),
+      ),
+      period: Object.fromEntries(
+        rows(tables.storePeriod).map((row) => [
+          row.id,
+          {
+            storeId: row.storeId,
+            limit: row.limit,
+            type: row.type,
+            canShow: row.canShow,
+            name: row.name ?? '',
+          },
+        ]),
+      ),
       goods: storeGoods(tables.storeData, [...rows(tables.storeFree), ...rows(tables.storePeriod)]),
     },
     funds: fundPhases(tables),
-    treasureAd: Object.fromEntries(rows(tables.shopTreasureHuntData)
-      .filter((row) => row.num === 1 && row.boxtype !== 72)
-      .map((row) => [row.boxtype, {
-        adstime: row.adstime,
-        shopItem: { sortId: row.shopItem.sortId, itemId: row.shopItem.itemId, star: row.shopItem.star, level: row.shopItem.level ?? 0 },
-      }])),
-    starShop: Object.fromEntries(rows(tables.sEquipShopProduct).filter((row) => row.costNum === 0).map((row) => [row.id, {
-      buyLimit: row.buyLimit,
-      periodType: row.periodType,
-      item: itemRef(row.item),
-    }])),
+    treasureAd: Object.fromEntries(
+      rows(tables.shopTreasureHuntData)
+        .filter((row) => row.num === 1 && row.boxtype !== 72)
+        .map((row) => [
+          row.boxtype,
+          {
+            adstime: row.adstime,
+            shopItem: {
+              sortId: row.shopItem.sortId,
+              itemId: row.shopItem.itemId,
+              star: row.shopItem.star,
+              level: row.shopItem.level ?? 0,
+            },
+          },
+        ]),
+    ),
+    starShop: Object.fromEntries(
+      rows(tables.sEquipShopProduct)
+        .filter((row) => row.costNum === 0)
+        .map((row) => [
+          row.id,
+          {
+            buyLimit: row.buyLimit,
+            periodType: row.periodType,
+            item: itemRef(row.item),
+          },
+        ]),
+    ),
     idle: Object.fromEntries(rows(tables.idleBonusValue).map((row) => [row.id, parseInt(row.value, 10) || 0])),
     privilege: {
       cards: Object.fromEntries(rows(tables.privilegeCardData).map((row) => [row.cardId, row.privileges ?? []])),
-      privileges: Object.fromEntries(rows(tables.privilegeCardPrivilege).map((row) => [row.id, { type: row.type, param: row.param ?? '' }])),
+      privileges: Object.fromEntries(
+        rows(tables.privilegeCardPrivilege).map((row) => [row.id, { type: row.type, param: row.param ?? '' }]),
+      ),
     },
     decade: {
       danmaku: rows(tables.decadeUniteDanmakuData).map((row) => row.content ?? ''),
@@ -360,10 +454,12 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
     guild: (() => {
       const constants = rows(tables.guildConstantConfig)[0] ?? {};
       const wipe = String(rows(tables.rawClientInitData).find((row) => row.type === 64)?.value ?? '')
-        .split(',').map((part) => Number.parseInt(part, 10));
-      const sweepCard = wipe.length >= 4 && wipe.every(Number.isFinite)
-        ? { sortId: wipe[0], itemId: wipe[1], star: wipe[2], level: wipe[3] }
-        : null;
+        .split(',')
+        .map((part) => Number.parseInt(part, 10));
+      const sweepCard =
+        wipe.length >= 4 && wipe.every(Number.isFinite)
+          ? { sortId: wipe[0], itemId: wipe[1], star: wipe[2], level: wipe[3] }
+          : null;
       return {
         constants: {
           dailyChallengeTotalTimes: constants.dailyChallengeTotalTimes ?? 0,
@@ -371,36 +467,55 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
           guildBossSweepPercent: constants.guildBossSweepPercent ?? 0,
           bossBattleEquipNum: constants.bossBattleEquipNum ?? 0,
         },
-        contributes: Object.fromEntries(rows(tables.guildContributeConfigData).map((row) => [String(row.type ?? row.id), {
-          type: row.type ?? row.id,
-          name: stripTags(row.name),
-          costNum: row.costNum ?? 0,
-          limitNum: row.limitNum ?? 0,
-          addGuildExp: row.addGuildExp ?? 0,
-          rewards: itemRefs(row.rewards),
-        }])),
-        dailyRewards: rows(tables.guildBossDailyRewardConfigData).map((row) => ({
-          id: row.id,
-          damage: Number(row.damage) || 0,
-          rewards: itemRefs(row.rewards),
-        })).sort((left, right) => left.id - right.id),
-        stageRewards: rows(tables.guildBossStageRewardConfigData).map((row) => ({
-          stage: row.stage,
-          damage: Number(row.damage) || 0,
-          stageName: stripTags(row.stageName),
-          rewards: itemRefs(row.rewards),
-        })).sort((left, right) => left.stage - right.stage),
-        bosses: Object.fromEntries(rows(tables.guildBossConfigData).map((row) => [String(row.id), {
-          id: row.id,
-          stageId: row.stageId,
-          subStageId: row.subStageId,
-        }])),
-        levels: Object.fromEntries(rows(tables.guildLevelConfig).map((row) => [String(row.level), {
-          level: row.level,
-          exp: row.exp ?? 0,
-          dailyMaxExp: row.dailyMaxExp ?? 0,
-          memberMaxNum: row.memberMaxNum ?? 0,
-        }])),
+        contributes: Object.fromEntries(
+          rows(tables.guildContributeConfigData).map((row) => [
+            String(row.type ?? row.id),
+            {
+              type: row.type ?? row.id,
+              name: stripTags(row.name),
+              costNum: row.costNum ?? 0,
+              limitNum: row.limitNum ?? 0,
+              addGuildExp: row.addGuildExp ?? 0,
+              rewards: itemRefs(row.rewards),
+            },
+          ]),
+        ),
+        dailyRewards: rows(tables.guildBossDailyRewardConfigData)
+          .map((row) => ({
+            id: row.id,
+            damage: Number(row.damage) || 0,
+            rewards: itemRefs(row.rewards),
+          }))
+          .sort((left, right) => left.id - right.id),
+        stageRewards: rows(tables.guildBossStageRewardConfigData)
+          .map((row) => ({
+            stage: row.stage,
+            damage: Number(row.damage) || 0,
+            stageName: stripTags(row.stageName),
+            rewards: itemRefs(row.rewards),
+          }))
+          .sort((left, right) => left.stage - right.stage),
+        bosses: Object.fromEntries(
+          rows(tables.guildBossConfigData).map((row) => [
+            String(row.id),
+            {
+              id: row.id,
+              stageId: row.stageId,
+              subStageId: row.subStageId,
+            },
+          ]),
+        ),
+        levels: Object.fromEntries(
+          rows(tables.guildLevelConfig).map((row) => [
+            String(row.level),
+            {
+              level: row.level,
+              exp: row.exp ?? 0,
+              dailyMaxExp: row.dailyMaxExp ?? 0,
+              memberMaxNum: row.memberMaxNum ?? 0,
+            },
+          ]),
+        ),
         sweepCard,
       };
     })(),
@@ -410,12 +525,15 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
       return {
         ticketLimit: constants.ticketLimit ?? 0,
         sweepUnlockLevel: constants.sweepUnLockLevel ?? 0,
-        ticket: ticketRow === undefined ? null : {
-          type: ticketRow.type,
-          id: ticketRow.id,
-          star: ticketRow.star ?? 0,
-          level: ticketRow.level ?? 0,
-        },
+        ticket:
+          ticketRow === undefined
+            ? null
+            : {
+                type: ticketRow.type,
+                id: ticketRow.id,
+                star: ticketRow.star ?? 0,
+                level: ticketRow.level ?? 0,
+              },
       };
     })(),
     dailyTasks: {
@@ -434,27 +552,39 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
       })),
     },
     passes: {
-      monthly: Object.fromEntries(Object.entries(tables.fundMonthlyData).map(([phaseId, list]) => [
-        phaseId, rows(list).map(passLevelRow),
-      ])),
+      monthly: Object.fromEntries(
+        Object.entries(tables.fundMonthlyData).map(([phaseId, list]) => [phaseId, rows(list).map(passLevelRow)]),
+      ),
       daily: {
-        phases: Object.fromEntries(rows(tables.fundDailyValue).map((row) => [row.phaseId, {
-          phaseId: row.phaseId,
-          dtStart: row.dtStart ?? '',
-          dtEnd: row.dtEnd ?? '',
-        }])),
-        levels: Object.fromEntries(Object.entries(tables.fundDailyReward).map(([phaseId, list]) => [
-          phaseId, rows(list).map((row) => ({
-            id: row.id,
-            progress: row.id ?? 0,
-            free: itemRefs(row.freeReward),
-            ordinary: itemRefs(row.ordinaryReward),
-            advanced: itemRefs(row.advancedReward),
-            ...(optionIdOf(row.freeOptionReward) > 0 ? { freeOption: optionIdOf(row.freeOptionReward) } : {}),
-            ...(optionIdOf(row.ordinaryOptionReward) > 0 ? { ordinaryOption: optionIdOf(row.ordinaryOptionReward) } : {}),
-            ...(optionIdOf(row.advancedOptionReward) > 0 ? { advancedOption: optionIdOf(row.advancedOptionReward) } : {}),
-          })),
-        ])),
+        phases: Object.fromEntries(
+          rows(tables.fundDailyValue).map((row) => [
+            row.phaseId,
+            {
+              phaseId: row.phaseId,
+              dtStart: row.dtStart ?? '',
+              dtEnd: row.dtEnd ?? '',
+            },
+          ]),
+        ),
+        levels: Object.fromEntries(
+          Object.entries(tables.fundDailyReward).map(([phaseId, list]) => [
+            phaseId,
+            rows(list).map((row) => ({
+              id: row.id,
+              progress: row.id ?? 0,
+              free: itemRefs(row.freeReward),
+              ordinary: itemRefs(row.ordinaryReward),
+              advanced: itemRefs(row.advancedReward),
+              ...(optionIdOf(row.freeOptionReward) > 0 ? { freeOption: optionIdOf(row.freeOptionReward) } : {}),
+              ...(optionIdOf(row.ordinaryOptionReward) > 0
+                ? { ordinaryOption: optionIdOf(row.ordinaryOptionReward) }
+                : {}),
+              ...(optionIdOf(row.advancedOptionReward) > 0
+                ? { advancedOption: optionIdOf(row.advancedOptionReward) }
+                : {}),
+            })),
+          ]),
+        ),
       },
       fuel: {
         activities: rows(tables.threeBodyFuelFundConfig).map((row) => ({
@@ -466,9 +596,12 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
           ordinaryStoreId: row.ordinaryStoreId ?? 0,
           advancedStoreId: row.advancedStoreId ?? 0,
         })),
-        levels: Object.fromEntries(Object.entries(tables.threeBodyFuelFundLevel).map(([activityId, list]) => [
-          activityId, rows(list).map(passLevelRow),
-        ])),
+        levels: Object.fromEntries(
+          Object.entries(tables.threeBodyFuelFundLevel).map(([activityId, list]) => [
+            activityId,
+            rows(list).map(passLevelRow),
+          ]),
+        ),
       },
       catchUp: {
         funds: rows(tables.catchUpFundValue).map((row) => ({
@@ -486,38 +619,52 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
           bonus: itemRefs(row.bonus),
           ...(optionIdOf(row.optionReward) > 0 ? { option: optionIdOf(row.optionReward) } : {}),
         })),
-        tasks: Object.fromEntries(Object.entries(tables.catchUpFundRewardData ?? {}).map(([id, row]) => [id, {
-          id: Number(id),
-          name: stripTags(row.name),
-          desc: stripTags(row.desc),
-          max: row.maxNum ?? 0,
-          rewards: rewardStrItems(row.rewardStr),
-          ...(optionIdOf(row.optionReward) > 0 ? { option: optionIdOf(row.optionReward) } : {}),
-        }])),
+        tasks: Object.fromEntries(
+          Object.entries(tables.catchUpFundRewardData ?? {}).map(([id, row]) => [
+            id,
+            {
+              id: Number(id),
+              name: stripTags(row.name),
+              desc: stripTags(row.desc),
+              max: row.maxNum ?? 0,
+              rewards: rewardStrItems(row.rewardStr),
+              ...(optionIdOf(row.optionReward) > 0 ? { option: optionIdOf(row.optionReward) } : {}),
+            },
+          ]),
+        ),
       },
       multiTower: {
-        levels: Object.fromEntries(Object.entries(tables.multiTowerFundLevelData).map(([levelsId, list]) => [
-          levelsId, rows(list).map((row) => ({
-            level: row.level,
-            exp: row.exp ?? 0,
-            free: itemRefs(row.freeReward),
-            paid: itemRefs(row.paidReward),
-          })),
-        ])),
-        tasks: Object.fromEntries(Object.entries(tables.multiTowerFundRewardData ?? {}).map(([id, row]) => [id, {
-          id: Number(id),
-          name: stripTags(row.name),
-          desc: stripTags(row.desc ?? row.subDesc),
-          max: row.maxNum ?? 0,
-          rewards: rewardStrItems(row.rewardStr),
-          daily: Number(row.isDaily) > 0,
-        }])),
+        levels: Object.fromEntries(
+          Object.entries(tables.multiTowerFundLevelData).map(([levelsId, list]) => [
+            levelsId,
+            rows(list).map((row) => ({
+              level: row.level,
+              exp: row.exp ?? 0,
+              free: itemRefs(row.freeReward),
+              paid: itemRefs(row.paidReward),
+            })),
+          ]),
+        ),
+        tasks: Object.fromEntries(
+          Object.entries(tables.multiTowerFundRewardData ?? {}).map(([id, row]) => [
+            id,
+            {
+              id: Number(id),
+              name: stripTags(row.name),
+              desc: stripTags(row.desc ?? row.subDesc),
+              max: row.maxNum ?? 0,
+              rewards: rewardStrItems(row.rewardStr),
+              daily: Number(row.isDaily) > 0,
+            },
+          ]),
+        ),
       },
     },
   };
 
   const body = format(data);
-  const header = `// 由 \`node scripts/config/extract.mjs\` 生成；请勿手动编辑。\n` +
+  const header =
+    `// 由 \`node scripts/config/extract.mjs\` 生成；请勿手动编辑。\n` +
     `// 来源主包：${data.source.bundle} (config/auto ${data.source.configAuto}, config/stage_infos ${data.source.stageInfos})\n\n` +
     "import type { GameTables } from '../game-tables.ts';\n\n" +
     '/** 领取校验背后的配置表；类型定义声明在 `../game-tables.ts` 中。 */\n';
@@ -525,17 +672,19 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
   writeFileSync(out, `${header}export const GENERATED_GAME_TABLES: GameTables = ${body};\n`);
   const count = (table) => Object.keys(table).length;
   console.log(`wrote ${path.relative(ROOT, out)} from ${data.source.bundle}`);
-  console.log(`  systemUnlock ${count(data.systemUnlock)}, actionAwards ${count(data.actionAwards)}, ` +
-    `task ${count(data.rewards.task)}, achievement ${count(data.rewards.achievement)}, activity ${count(data.rewards.activity)}, ` +
-    `stages normal ${normal.stages.ids.length}/${Object.keys(normal.stages.subStages).length}, hero ${hero.stages.ids.length}/${Object.keys(hero.stages.subStages).length}, ` +
-    `store free ${count(data.store.free)} period ${count(data.store.period)}, funds ${Object.values(data.funds).reduce((n, phases) => n + phases.length, 0)}, ` +
-    `treasureAd ${count(data.treasureAd)}, starShop ${count(data.starShop)}, decade danmaku ${data.decade.danmaku.length}, ` +
-    `activities moon ${data.moonBonusActivity.length} sign ${data.festivalSignBonusData.length} ` +
-    `fundMonthly ${data.fundMonthlyValue.length} multiTowerFund ${data.multiTowerFundActivity.length} ` +
-    `dailyTasks ${data.dailyTasks.tasks.length}/${data.dailyTasks.stages.length} fuel ${data.passes.fuel.activities.length} ` +
-    `catchUp ${data.passes.catchUp.funds.length}/${data.passes.catchUp.nodes.length}/${Object.keys(data.passes.catchUp.tasks).length} ` +
-    `guild contributes ${Object.keys(data.guild.contributes).length} daily ${data.guild.dailyRewards.length} stage ${data.guild.stageRewards.length} sweepCard ${data.guild.sweepCard ? 'yes' : 'no'} ` +
-    `soloTower ticketLimit ${data.soloTower.ticketLimit} ticket ${data.soloTower.ticket ? 'yes' : 'no'}`);
+  console.log(
+    `  systemUnlock ${count(data.systemUnlock)}, actionAwards ${count(data.actionAwards)}, ` +
+      `task ${count(data.rewards.task)}, achievement ${count(data.rewards.achievement)}, activity ${count(data.rewards.activity)}, ` +
+      `stages normal ${normal.stages.ids.length}/${Object.keys(normal.stages.subStages).length}, hero ${hero.stages.ids.length}/${Object.keys(hero.stages.subStages).length}, ` +
+      `store free ${count(data.store.free)} period ${count(data.store.period)}, funds ${Object.values(data.funds).reduce((n, phases) => n + phases.length, 0)}, ` +
+      `treasureAd ${count(data.treasureAd)}, starShop ${count(data.starShop)}, decade danmaku ${data.decade.danmaku.length}, ` +
+      `activities moon ${data.moonBonusActivity.length} sign ${data.festivalSignBonusData.length} ` +
+      `fundMonthly ${data.fundMonthlyValue.length} multiTowerFund ${data.multiTowerFundActivity.length} ` +
+      `dailyTasks ${data.dailyTasks.tasks.length}/${data.dailyTasks.stages.length} fuel ${data.passes.fuel.activities.length} ` +
+      `catchUp ${data.passes.catchUp.funds.length}/${data.passes.catchUp.nodes.length}/${Object.keys(data.passes.catchUp.tasks).length} ` +
+      `guild contributes ${Object.keys(data.guild.contributes).length} daily ${data.guild.dailyRewards.length} stage ${data.guild.stageRewards.length} sweepCard ${data.guild.sweepCard ? 'yes' : 'no'} ` +
+      `soloTower ticketLimit ${data.soloTower.ticketLimit} ticket ${data.soloTower.ticket ? 'yes' : 'no'}`,
+  );
 };
 
 main();

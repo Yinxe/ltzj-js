@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { errorCodeName, findCommand, HTTP_COMMAND_COUNT, loadCatalog, loadCatalogSync, RELEASE_ZONE, WS_COMMAND_COUNT } from '../src/index.ts';
+import {
+  errorCodeName,
+  findCommand,
+  HTTP_COMMAND_COUNT,
+  loadCatalog,
+  loadCatalogSync,
+  RELEASE_ZONE,
+  WS_COMMAND_COUNT,
+} from '../src/index.ts';
 import { Session } from '../src/session.ts';
 
 const catalog = loadCatalogSync();

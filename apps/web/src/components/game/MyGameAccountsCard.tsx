@@ -6,8 +6,23 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ChartColumn, CircleAlert, Gamepad2, Gift, KeyRound, LoaderCircle, LogIn, Power, PowerOff, QrCode, RefreshCw,
-  ScrollText, Shield, ShoppingCart, Trash2, UserRound, type LucideIcon,
+  ChartColumn,
+  CircleAlert,
+  Gamepad2,
+  Gift,
+  KeyRound,
+  LoaderCircle,
+  LogIn,
+  Power,
+  PowerOff,
+  QrCode,
+  RefreshCw,
+  ScrollText,
+  Shield,
+  ShoppingCart,
+  Trash2,
+  UserRound,
+  type LucideIcon,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { QrPanel } from '@/components/game/QrPanel';
@@ -27,12 +42,42 @@ const QR_PENDING: ReadonlySet<QrState['status']> = new Set(['starting', 'qrcode'
 
 /** 账号快捷方式可直接打开的模块（`/game/accounts/:id?module=…`）。 */
 const QUICK_MODULES: ReadonlyArray<{ id: string; label: string; icon: LucideIcon; className: string }> = [
-  { id: 'player', label: '玩家数据', icon: ChartColumn, className: 'text-emerald-600 hover:border-emerald-500/35 hover:bg-emerald-500/[0.06] dark:text-emerald-300' },
-  { id: 'rewards', label: '奖励', icon: Gift, className: 'text-rose-600 hover:border-rose-500/35 hover:bg-rose-500/[0.06] dark:text-rose-300' },
-  { id: 'shop', label: '商店', icon: ShoppingCart, className: 'text-amber-600 hover:border-amber-500/35 hover:bg-amber-500/[0.06] dark:text-amber-300' },
-  { id: 'guild', label: '战队', icon: Shield, className: 'text-rose-600 hover:border-rose-500/35 hover:bg-rose-500/[0.06] dark:text-rose-300' },
-  { id: 'cdkey', label: 'CDKEY', icon: KeyRound, className: 'text-violet-600 hover:border-violet-500/35 hover:bg-violet-500/[0.06] dark:text-violet-300' },
-  { id: 'logs', label: '日志', icon: ScrollText, className: 'text-sky-600 hover:border-sky-500/35 hover:bg-sky-500/[0.06] dark:text-sky-300' },
+  {
+    id: 'player',
+    label: '玩家数据',
+    icon: ChartColumn,
+    className: 'text-emerald-600 hover:border-emerald-500/35 hover:bg-emerald-500/[0.06] dark:text-emerald-300',
+  },
+  {
+    id: 'rewards',
+    label: '奖励',
+    icon: Gift,
+    className: 'text-rose-600 hover:border-rose-500/35 hover:bg-rose-500/[0.06] dark:text-rose-300',
+  },
+  {
+    id: 'shop',
+    label: '商店',
+    icon: ShoppingCart,
+    className: 'text-amber-600 hover:border-amber-500/35 hover:bg-amber-500/[0.06] dark:text-amber-300',
+  },
+  {
+    id: 'guild',
+    label: '战队',
+    icon: Shield,
+    className: 'text-rose-600 hover:border-rose-500/35 hover:bg-rose-500/[0.06] dark:text-rose-300',
+  },
+  {
+    id: 'cdkey',
+    label: 'CDKEY',
+    icon: KeyRound,
+    className: 'text-violet-600 hover:border-violet-500/35 hover:bg-violet-500/[0.06] dark:text-violet-300',
+  },
+  {
+    id: 'logs',
+    label: '日志',
+    icon: ScrollText,
+    className: 'text-sky-600 hover:border-sky-500/35 hover:bg-sky-500/[0.06] dark:text-sky-300',
+  },
 ];
 
 function errorText(err: unknown): string {
@@ -108,7 +153,7 @@ function AccountQuickCard({
         <OnlineBadge online={account.online} />
       </div>
 
-      <div className="flex flex-wrap gap-1.5" aria-label={`${title} 的快捷入口`}>
+      <nav className="flex flex-wrap gap-1.5" aria-label={`${title} 的快捷入口`}>
         <Link
           to={`/game/accounts/${account.id}`}
           className={cn(
@@ -135,7 +180,7 @@ function AccountQuickCard({
             </Link>
           );
         })}
-      </div>
+      </nav>
 
       <div className="flex flex-wrap items-center gap-1.5 border-t pt-2.5">
         {account.online ? (
@@ -182,7 +227,10 @@ function AccountQuickCard({
       </div>
 
       {error !== undefined && (
-        <p className="flex items-start gap-1.5 rounded-md border border-destructive/25 bg-destructive/[0.06] px-2 py-1.5 text-xs text-destructive" role="alert">
+        <p
+          className="flex items-start gap-1.5 rounded-md border border-destructive/25 bg-destructive/[0.06] px-2 py-1.5 text-xs text-destructive"
+          role="alert"
+        >
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
           <span className="break-words">{error}</span>
         </p>
@@ -242,7 +290,9 @@ function MyAccountsList() {
           <IconTile icon={Gamepad2} tone="sky" />
           我的游戏账号
           {accounts.data !== undefined && (
-            <Badge variant="secondary" className="tabular-nums">{accounts.data.length}</Badge>
+            <Badge variant="secondary" className="tabular-nums">
+              {accounts.data.length}
+            </Badge>
           )}
         </CardTitle>
         <CardDescription>点模块标签直接进入对应功能；扫码登录、上下线与移除都在这里完成</CardDescription>
@@ -251,7 +301,14 @@ function MyAccountsList() {
             <Link to="/game" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
               全部账号
             </Link>
-            <Button size="sm" disabled={qrBusy} onClick={() => { setQrError(undefined); startQr.mutate(); }}>
+            <Button
+              size="sm"
+              disabled={qrBusy}
+              onClick={() => {
+                setQrError(undefined);
+                startQr.mutate();
+              }}
+            >
               {startQr.isPending ? <LoaderCircle className="animate-spin" /> : <QrCode />}
               {startQr.isPending ? '获取二维码中…' : '扫码登录'}
             </Button>
@@ -260,7 +317,10 @@ function MyAccountsList() {
       </CardHeader>
       <CardContent className="space-y-3">
         {qrError !== undefined && (
-          <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+          <p
+            className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive"
+            role="alert"
+          >
             <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
             <span className="break-words">{qrError}</span>
           </p>

@@ -113,7 +113,10 @@ export class Telemetry {
     const bytes = new TextEncoder().encode(json);
     this.#fn('gs').call(this.#ns, bytes, mode);
     this.calls.gs += 1;
-    this.log.debug(`gs(${bytes.length} B, mode ${mode})`, { event: 'telemetry.gs', data: { bytes: bytes.length, mode } });
+    this.log.debug(`gs(${bytes.length} B, mode ${mode})`, {
+      event: 'telemetry.gs',
+      data: { bytes: bytes.length, mode },
+    });
   }
 
   /** `BATTLE_EVENT` 中的一个战斗事件，即 `ga(code, value)`。 */
@@ -127,7 +130,9 @@ export class Telemetry {
    */
   registerSignatures(registry: SignatureRegistry, signatures: readonly number[]): void {
     if (signatures.length > SIGNATURE_CODES.count) {
-      throw new Error(`registerSignatures: ${signatures.length} signatures, the client registers ${SIGNATURE_CODES.count}`);
+      throw new Error(
+        `registerSignatures: ${signatures.length} signatures, the client registers ${SIGNATURE_CODES.count}`,
+      );
     }
     signatures.forEach((value, index) => {
       const code = SIGNATURE_CODES.first + index;

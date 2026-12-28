@@ -18,5 +18,6 @@ export function healthRoute(): Hono {
       uptimeSeconds: uptimeSeconds(),
       pid: process.pid,
       node: process.versions.node,
-    }));
+    }),
+  );
 }

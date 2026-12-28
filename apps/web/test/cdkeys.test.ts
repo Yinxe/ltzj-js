@@ -68,19 +68,25 @@ test('parseStore: invalid and repeated entries are dropped, valid ones kept', ()
       good,
       { ...good }, // 同一兑换码再次出现：只保留一份
       { ...good, code: 'bad-rewards', rewards: [{ name: '钻石', amount: 'a lot' }] },
-      { ...good, code: '', },
+      { ...good, code: '' },
       'not an entry',
     ],
   });
   const parsed = parseStore(raw);
-  assert.deepEqual(parsed.codes.map((entry) => entry.code), ['keep']);
+  assert.deepEqual(
+    parsed.codes.map((entry) => entry.code),
+    ['keep'],
+  );
   assert.equal(parsed.updatedAt, 1000);
   assert.equal(parsed.updatedAtText, '2026/12/27');
 });
 
 test('mergeCdkeys: dedupes by code, updates known codes, keeps firstSeenAt and usedAt', () => {
   const first = mergeCdkeys(emptyStore(), list([cdkey('A'), cdkey('B')]), 1000);
-  assert.deepEqual(first.codes.map((entry) => entry.code), ['A', 'B']);
+  assert.deepEqual(
+    first.codes.map((entry) => entry.code),
+    ['A', 'B'],
+  );
   assert.equal(first.updatedAt, 1000);
   assert.equal(first.updatedAtText, '2026/12/27');
 
@@ -97,7 +103,11 @@ test('mergeCdkeys: dedupes by code, updates known codes, keeps firstSeenAt and u
     ),
     2000,
   );
-  assert.deepEqual(second.codes.map((entry) => entry.code), ['A', 'B', 'C'], 'no duplicates; A stays although delisted');
+  assert.deepEqual(
+    second.codes.map((entry) => entry.code),
+    ['A', 'B', 'C'],
+    'no duplicates; A stays although delisted',
+  );
   const a = second.codes.find((entry) => entry.code === 'A');
   assert.equal(a?.firstSeenAt, 1000);
   assert.equal(a?.lastSeenAt, 1000, 'A was not in the second list');
@@ -138,12 +148,28 @@ test('partitionCdkeys: active is limited-time and unexpired, latest expiry first
 
   const now = 20_000; // 已过 B 的 endsAt
   const { active, history } = partitionCdkeys(store, list([E, F, D, A, B]), now);
-  assert.deepEqual(active.map((entry) => entry.code), ['E', 'D', 'F'], 'latest expiry first, unknown date last; used D is still copyable');
-  assert.deepEqual(history.map((entry) => entry.code), ['A', 'B', 'C'], 'permanent A, expired B, then delisted C (last seen 1000)');
+  assert.deepEqual(
+    active.map((entry) => entry.code),
+    ['E', 'D', 'F'],
+    'latest expiry first, unknown date last; used D is still copyable',
+  );
+  assert.deepEqual(
+    history.map((entry) => entry.code),
+    ['A', 'B', 'C'],
+    'permanent A, expired B, then delisted C (last seen 1000)',
+  );
 
   const withoutList = partitionCdkeys(store, undefined, now);
-  assert.deepEqual(withoutList.active.map((entry) => entry.code), ['E', 'D', 'F'], 'no list: same order among the unexpired limited ones');
-  assert.deepEqual(withoutList.history.map((entry) => entry.code), ['A', 'B', 'C'], 'no list: permanent, expired and delisted stay in history');
+  assert.deepEqual(
+    withoutList.active.map((entry) => entry.code),
+    ['E', 'D', 'F'],
+    'no list: same order among the unexpired limited ones',
+  );
+  assert.deepEqual(
+    withoutList.history.map((entry) => entry.code),
+    ['A', 'B', 'C'],
+    'no list: permanent, expired and delisted stay in history',
+  );
 });
 
 test('partitionCdkeys: codes the source marks new are pinned to the top of their section', () => {
@@ -159,12 +185,26 @@ test('partitionCdkeys: codes the source marks new are pinned to the top of their
   const now = 20_000;
 
   const withList = partitionCdkeys(store, list([A, B, C, D, E, F]), now);
-  assert.deepEqual(withList.active.map((entry) => entry.code), ['B', 'A', 'C'], 'new B above the later-expiring A');
-  assert.deepEqual(withList.history.map((entry) => entry.code), ['D', 'E', 'F'], 'new D above the other history entries');
+  assert.deepEqual(
+    withList.active.map((entry) => entry.code),
+    ['B', 'A', 'C'],
+    'new B above the later-expiring A',
+  );
+  assert.deepEqual(
+    withList.history.map((entry) => entry.code),
+    ['D', 'E', 'F'],
+    'new D above the other history entries',
+  );
 
   const withoutList = partitionCdkeys(store, undefined, now);
-  assert.deepEqual(withoutList.active.map((entry) => entry.code), ['B', 'A', 'C']);
-  assert.deepEqual(withoutList.history.map((entry) => entry.code), ['D', 'E', 'F']);
+  assert.deepEqual(
+    withoutList.active.map((entry) => entry.code),
+    ['B', 'A', 'C'],
+  );
+  assert.deepEqual(
+    withoutList.history.map((entry) => entry.code),
+    ['D', 'E', 'F'],
+  );
 });
 
 test('isExpiringSoon: limited-time codes within 24 hours of their end', () => {

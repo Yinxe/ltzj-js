@@ -3,7 +3,14 @@
 
 import type { Expiry, Reward } from '@ltzj/cdkey';
 import type {
-  AccountGuild, ActivityRewardData, BattlePassView, ClaimJudgement, ClaimVerdict, DailyGroup, PassCellView, PassLevelView,
+  AccountGuild,
+  ActivityRewardData,
+  BattlePassView,
+  ClaimJudgement,
+  ClaimVerdict,
+  DailyGroup,
+  PassCellView,
+  PassLevelView,
 } from '@ltzj/features';
 import { z } from 'zod';
 
@@ -27,7 +34,10 @@ export type RequestCodeInput = z.infer<typeof requestCodeInput>;
 /** `POST /api/auth/register`：验证码来自 `POST /api/auth/request-code`。 */
 export const registerInput = z.object({
   email: qqEmail,
-  code: z.string().trim().regex(/^\d{6}$/, { error: '验证码是 6 位数字' }),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, { error: '验证码是 6 位数字' }),
   password: z.string().min(8, { error: '密码至少 8 位' }).max(72),
   name: z.string().trim().min(1).max(30).optional(),
 });
@@ -321,10 +331,24 @@ export interface PlayerSummary {
   endlessCoin: { gained: number; limit: number };
 }
 
-export type { ActivityRewardData, BattlePassView, ClaimJudgement, ClaimVerdict, DailyGroup, PassCellView, PassLevelView };
 export type {
-  AccountGuild, AccountGuildBoss, AccountGuildBossDailyReward, AccountGuildBossStageReward, AccountGuildBossSweep,
-  AccountGuildContributeOption, AccountGuildInfo, GuildActionCheck,
+  ActivityRewardData,
+  BattlePassView,
+  ClaimJudgement,
+  ClaimVerdict,
+  DailyGroup,
+  PassCellView,
+  PassLevelView,
+};
+export type {
+  AccountGuild,
+  AccountGuildBoss,
+  AccountGuildBossDailyReward,
+  AccountGuildBossStageReward,
+  AccountGuildBossSweep,
+  AccountGuildContributeOption,
+  AccountGuildInfo,
+  GuildActionCheck,
 } from '@ltzj/features';
 
 /**

@@ -17,7 +17,12 @@ export interface PostResult {
 /** 发送一个加密请求体；`ProtocolClient` 不要求其他能力。 */
 export type Transport = (url: string, body: Uint8Array, timeoutMs: number) => Promise<PostResult>;
 
-export async function postBytes(fetchImpl: Fetch, url: string, body: Uint8Array, timeoutMs: number): Promise<PostResult> {
+export async function postBytes(
+  fetchImpl: Fetch,
+  url: string,
+  body: Uint8Array,
+  timeoutMs: number,
+): Promise<PostResult> {
   const res = await fetchImpl(url, {
     method: 'POST',
     headers: { 'content-type': 'application/octet-stream' },

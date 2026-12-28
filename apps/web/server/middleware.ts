@@ -44,6 +44,7 @@ export function requestLog(bus: EventBus, note: Note): MiddlewareHandler {
     const status = c.res.status;
     note(`${method} ${path} ${status} ${durationMs} ms`);
     // 仅限 API：页面及其资源会在浏览器的流中淹没真正值得关注的调用
-    if (isApiPath(path) && !QUIET_PATHS.has(path)) bus.publish<RequestEventData>('request', { method, path, status, durationMs });
+    if (isApiPath(path) && !QUIET_PATHS.has(path))
+      bus.publish<RequestEventData>('request', { method, path, status, durationMs });
   };
 }

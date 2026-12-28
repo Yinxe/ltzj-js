@@ -4,8 +4,14 @@
 
 import { EventEmitter } from 'node:events';
 import {
-  findCommand, isCatalog, loadCatalogSync, RELEASE_ZONE, zoneUrl,
-  type Catalog, type Command, type Encrypt,
+  findCommand,
+  isCatalog,
+  loadCatalogSync,
+  RELEASE_ZONE,
+  zoneUrl,
+  type Catalog,
+  type Command,
+  type Encrypt,
 } from './catalog.ts';
 import { decodeText, encryptBody, type NsCodec } from './codec.ts';
 import { ServerClock } from './clock.ts';
@@ -15,7 +21,14 @@ import { isOk, parseResponse, type GameResponse } from './response.ts';
 import { FrontSequence, LoginSequence } from './sequence.ts';
 import { Session } from './session.ts';
 import { http1Transport } from './transport-http1.ts';
-import { fetchTransport, HTTP_TIMEOUT_MS, SerialQueue, type Fetch, type PostResult, type Transport } from './transport.ts';
+import {
+  fetchTransport,
+  HTTP_TIMEOUT_MS,
+  SerialQueue,
+  type Fetch,
+  type PostResult,
+  type Transport,
+} from './transport.ts';
 
 /** `NetClientClover` 的两条连接；两者都 POST 到同一个区服 url。 */
 export type ChannelName = 'login' | 'front';
@@ -184,8 +197,8 @@ export class ProtocolClient {
     this.catalog = isCatalog(options.catalog) ? options.catalog : loadCatalogSync(options.catalog);
     this.session = options.session ?? new Session();
     this.clock = options.clock ?? new ServerClock();
-    this.#transport = options.transport
-      ?? (options.fetch === undefined ? http1Transport() : fetchTransport(options.fetch));
+    this.#transport =
+      options.transport ?? (options.fetch === undefined ? http1Transport() : fetchTransport(options.fetch));
     this.timeoutMs = options.timeoutMs ?? HTTP_TIMEOUT_MS;
     this.os = options.os ?? 'Android';
     this.#buildVersion = options.buildVersion ?? this.catalog.constants.buildVersion;
@@ -241,8 +254,7 @@ export class ProtocolClient {
     options: SendOptions = {},
     handshake = false,
   ): Promise<GameResponse> {
-    const seq = channel === 'login' ? this.#loginSeq.next()
-      : handshake ? this.#frontSeq.open() : this.#frontSeq.next();
+    const seq = channel === 'login' ? this.#loginSeq.next() : handshake ? this.#frontSeq.open() : this.#frontSeq.next();
     const request = this.prepare(channel, cmd, input, options, seq);
     const queue = channel === 'login' ? this.#loginQueue : this.#frontQueue;
     return queue.add(() => this.perform(request, options));
@@ -252,7 +264,13 @@ export class ProtocolClient {
    * 构建并加密请求，但不发送、也不占用序号：返回的序号是它本应获得的序号，在登录连接上以及
    * 前置连接的第一个请求均为 0。
    */
-  prepare(channel: ChannelName, cmd: CommandKey, input?: RequestInput, options: SendOptions = {}, seq?: number): PreparedRequest {
+  prepare(
+    channel: ChannelName,
+    cmd: CommandKey,
+    input?: RequestInput,
+    options: SendOptions = {},
+    seq?: number,
+  ): PreparedRequest {
     const command = this.command(cmd);
     const startedAt = this.clock.localNow();
     const body = buildBody(command, this.catalog.constants, input, {
@@ -267,8 +285,16 @@ export class ProtocolClient {
     const json = JSON.stringify(body);
     const { plain, cipher } = encryptBody(this.#ns, command.encrypt, json);
     return {
-      cmd: command, channel, seq: body.head.cmdSequence, url: this.url, body, json, plain, cipher,
-      encrypt: command.encrypt, startedAt,
+      cmd: command,
+      channel,
+      seq: body.head.cmdSequence,
+      url: this.url,
+      body,
+      json,
+      plain,
+      cipher,
+      encrypt: command.encrypt,
+      startedAt,
     };
   }
 
@@ -310,25 +336,42 @@ export class ProtocolClient {
       return { cmd: command, seq: body.head.cmdSequence, body, json: JSON.stringify(body) };
     });
     const seq = this.#frontSeq.next();
-    const body = buildBody(outerCmd, this.catalog.constants, { requests: children.map((child) => child.body) }, {
-      seq,
-      sid: this.session.sid,
-      uid: this.session.uid,
-      timestamp,
-      os: this.os,
-      buildVersion: options.buildVersion ?? this.#buildVersion,
-      data2: options.data2,
-    });
+    const body = buildBody(
+      outerCmd,
+      this.catalog.constants,
+      { requests: children.map((child) => child.body) },
+      {
+        seq,
+        sid: this.session.sid,
+        uid: this.session.uid,
+        timestamp,
+        os: this.os,
+        buildVersion: options.buildVersion ?? this.#buildVersion,
+        data2: options.data2,
+      },
+    );
     const json = JSON.stringify(body);
     const { plain, cipher } = encryptBody(this.#ns, outerCmd.encrypt, json);
     const request: PreparedRequest = {
-      cmd: outerCmd, channel: 'front', seq: body.head.cmdSequence, url: this.url, body, json, plain, cipher,
-      encrypt: outerCmd.encrypt, startedAt,
+      cmd: outerCmd,
+      channel: 'front',
+      seq: body.head.cmdSequence,
+      url: this.url,
+      body,
+      json,
+      plain,
+      cipher,
+      encrypt: outerCmd.encrypt,
+      startedAt,
     };
     return this.#frontQueue.add(() => this.performBatch(request, children, options));
   }
 
-  private async performBatch(request: PreparedRequest, children: BatchChild[], options: SendOptions): Promise<BatchResult> {
+  private async performBatch(
+    request: PreparedRequest,
+    children: BatchChild[],
+    options: SendOptions,
+  ): Promise<BatchResult> {
     const response = await this.perform(request, options);
     const rawEntries = (response as unknown as { responses?: unknown }).responses;
     const entries = Array.isArray(rawEntries) ? rawEntries : [];
@@ -380,8 +423,14 @@ export class ProtocolClient {
       text = decodeText(this.#ns.d(result.bytes));
       response = parseResponse(text);
     } catch (err) {
-      return this.fail(request, new TransportError(
-        `cannot decode the ${result.bytes.length} byte response: ${String(err)}`, { status: result.status, cause: err }), result);
+      return this.fail(
+        request,
+        new TransportError(`cannot decode the ${result.bytes.length} byte response: ${String(err)}`, {
+          status: result.status,
+          cause: err,
+        }),
+        result,
+      );
     }
     const durationMs = this.clock.localNow() - request.startedAt;
     this.clock.syncFromResponse(response.head.timestamp, request.startedAt, request.startedAt + durationMs);

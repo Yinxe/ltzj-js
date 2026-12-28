@@ -22,8 +22,12 @@ export type GameResponse<T = Record<string, unknown>> = T & { head: ResponseHead
 
 export function parseResponse(text: string): GameResponse {
   const json: unknown = JSON.parse(text);
-  if (json === null || typeof json !== 'object' || (json as { head?: unknown }).head === null
-    || typeof (json as { head?: unknown }).head !== 'object') {
+  if (
+    json === null ||
+    typeof json !== 'object' ||
+    (json as { head?: unknown }).head === null ||
+    typeof (json as { head?: unknown }).head !== 'object'
+  ) {
     throw new Error('response has no head');
   }
   return json as GameResponse;

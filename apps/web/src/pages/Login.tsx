@@ -85,12 +85,19 @@ export function Login() {
               </div>
             </div>
             {error && (
-              <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+              <p
+                className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive"
+                role="alert"
+              >
                 <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
                 <span className="break-words">{error}</span>
               </p>
             )}
-            <Button type="submit" className="mt-1 shadow-sm" disabled={pending || email.trim() === '' || password === ''}>
+            <Button
+              type="submit"
+              className="mt-1 shadow-sm"
+              disabled={pending || email.trim() === '' || password === ''}
+            >
               {pending ? <LoaderCircle className="animate-spin" /> : <LogIn />}
               {pending ? '登录中…' : '登录'}
             </Button>

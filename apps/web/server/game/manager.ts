@@ -6,23 +6,73 @@
 import { randomBytes } from 'node:crypto';
 import { isExpired } from '@ltzj/cdkey';
 import {
-  applyDailyClaim, applyGuildBossReward, applyGuildBossSweep, applyGuildContribute, applyPassClaim, bodyOf, claimDaily,
-  claimPass, consoleSink, createLogger, Features, GAME_TABLES, guildView, LoginLimitError, NoPacing, Notices, Pacing, redact,
-  SYSTEM_UNLOCK, systemLock, type BattlePassView, type ClaimJudgement, type HeartbeatOptions, type Logger,
-  type LoginOutcome, type XsdkLoginResult,
+  applyDailyClaim,
+  applyGuildBossReward,
+  applyGuildBossSweep,
+  applyGuildContribute,
+  applyPassClaim,
+  bodyOf,
+  claimDaily,
+  claimPass,
+  consoleSink,
+  createLogger,
+  Features,
+  GAME_TABLES,
+  guildView,
+  LoginLimitError,
+  NoPacing,
+  Notices,
+  Pacing,
+  redact,
+  SYSTEM_UNLOCK,
+  systemLock,
+  type BattlePassView,
+  type ClaimJudgement,
+  type HeartbeatOptions,
+  type Logger,
+  type LoginOutcome,
+  type XsdkLoginResult,
 } from '@ltzj/features';
 import { loadNs, type Ns } from '@ltzj/ns';
 import {
-  describeFailure, findZone, HTTP_COMMAND_COUNT, isOk, loadCatalogSync, ProtocolClient, RELEASE_ZONE, Session, WS_COMMAND_COUNT,
-  type Fetch, type GameResponse, type ResponseEvent,
+  describeFailure,
+  findZone,
+  HTTP_COMMAND_COUNT,
+  isOk,
+  loadCatalogSync,
+  ProtocolClient,
+  RELEASE_ZONE,
+  Session,
+  WS_COMMAND_COUNT,
+  type Fetch,
+  type GameResponse,
+  type ResponseEvent,
 } from '@ltzj/protocol';
 import {
-  newDeviceId, QrLoginError, UgClient, WeChatQrLogin, type QrCodeEvent, type UgCredentials,
+  newDeviceId,
+  QrLoginError,
+  UgClient,
+  WeChatQrLogin,
+  type QrCodeEvent,
+  type UgCredentials,
   type WeChatQrLoginOptions,
 } from '@ltzj/wechat-qr';
 import type {
-  AccountCdkey, AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, AccountEventData, AccountGuild, CdkeyRedeemResult,
-  ClaimInput, GameAccount, GameLogEntry, GameNotices, GameVersion, GuildActionInput, GuildActionOutcome, QrState,
+  AccountCdkey,
+  AccountCdkeyRedeemResult,
+  AccountCdkeys,
+  AccountDetail,
+  AccountEventData,
+  AccountGuild,
+  CdkeyRedeemResult,
+  ClaimInput,
+  GameAccount,
+  GameLogEntry,
+  GameNotices,
+  GameVersion,
+  GuildActionInput,
+  GuildActionOutcome,
+  QrState,
   RedeemCdkeysInput,
 } from '../../shared/schemas.ts';
 import { CdkeyService, type CdkeyCatalogEntry } from '../cdkeys.ts';
@@ -31,7 +81,15 @@ import type { GameAccountRow, Store, UsedCdkeyRow } from '../store.ts';
 import { redeemCdkeys, type JitterBatchOptions } from './cdkey-batch.ts';
 import { GameError, type GameActor, type GameService } from './service.ts';
 import {
-  accountRewards, indexNickname, parseJson, parsePanels, parseSelf, playerSummary, recordOf, selfFromFriendList, stageCountsOf,
+  accountRewards,
+  indexNickname,
+  parseJson,
+  parsePanels,
+  parseSelf,
+  playerSummary,
+  recordOf,
+  selfFromFriendList,
+  stageCountsOf,
 } from './snapshot.ts';
 
 /** 扫码登录发出的事件；`WeChatQrLogin` 是真实实现，测试会传入自己的实现。 */
@@ -115,7 +173,7 @@ interface QrEntry {
 
 type GameLogInput = Omit<GameLogEntry, 'id' | 'accountId'>;
 
-  /** 已完成的扫码登录在 `GET /api/game/qr/:id` 中可读多久。 */
+/** 已完成的扫码登录在 `GET /api/game/qr/:id` 中可读多久。 */
 const QR_KEEP_MS = 30 * 60 * 1000;
 const DEFAULT_NOTICES_TTL_MS = 60 * 1000;
 /** 在线账号超过此时间没有控制台活动会自动下线。 */
@@ -142,7 +200,9 @@ function logBody(value: unknown): string {
 /** 如何称呼一次应答：id 匹配时用请求的 down 命令，否则用具有该 down id 的命令。 */
 function downCommandName(protocol: ProtocolClient, event: ResponseEvent): string {
   const id = event.response.head?.cmdId;
-  const ok = event.response.head?.success === true && (event.response.head.state === undefined || event.response.head.state === 0);
+  const ok =
+    event.response.head?.success === true &&
+    (event.response.head.state === undefined || event.response.head.state === 0);
   if (event.request.cmd.downId === id && event.request.cmd.down) return event.request.cmd.down;
   const match = protocol.catalog.commands.find((command) => command.downId === id)?.down;
   if (match !== undefined && match !== null) return match;
@@ -184,7 +244,8 @@ const CDKEY_FINAL_STATES: ReadonlySet<number> = new Set([
   1000, // ParamError
   1001, // ParamInvalid
 ]);
-const CDKEY_FINAL_MESSAGE = /已(?:经)?(?:被)?(?:使用|兑换|领取|领过|失效|过期)|重复使用|不能重复|不可重复|无法重复|不能再次|不可再次|无法再次|不能再|不可再|无法再|失效|无效|过期|不存在|兑换码(?:错误|不对|不正确)/;
+const CDKEY_FINAL_MESSAGE =
+  /已(?:经)?(?:被)?(?:使用|兑换|领取|领过|失效|过期)|重复使用|不能重复|不可重复|无法重复|不能再次|不可再次|无法再次|不能再|不可再|无法再|失效|无效|过期|不存在|兑换码(?:错误|不对|不正确)/;
 
 function isCdkeyFinalRefusal(response: GameResponse): boolean {
   const state = response.head?.state;
@@ -273,20 +334,27 @@ export class GameManager implements GameService {
     this.#loadNs = options.ns ?? (() => loadNs());
     this.#fetch = options.fetch;
     this.#qrFactory = options.qrFactory ?? ((qrOptions) => new WeChatQrLogin(qrOptions));
-    this.#ugFactory = options.ugFactory ?? ((credentials) =>
-      new UgClient(credentials, this.#fetch === undefined ? {} : { fetch: this.#fetch }));
-    this.#logger = options.logger ?? createLogger({ sinks: [{ sink: consoleSink({ stream: process.stderr }), level: 'info' }] });
+    this.#ugFactory =
+      options.ugFactory ??
+      ((credentials) => new UgClient(credentials, this.#fetch === undefined ? {} : { fetch: this.#fetch }));
+    this.#logger =
+      options.logger ?? createLogger({ sinks: [{ sink: consoleSink({ stream: process.stderr }), level: 'info' }] });
     this.#now = options.now ?? (() => Date.now());
     this.#noticesTtlMs = options.noticesTtlMs ?? DEFAULT_NOTICES_TTL_MS;
     this.#idleOfflineMs = options.idleOfflineMs ?? IDLE_OFFLINE_MS;
     this.#presenceGraceMs = options.presenceGraceMs ?? PRESENCE_GRACE_MS;
     this.#pacing = options.pacing;
     this.#heartbeatOptions = options.heartbeatOptions;
-    this.#cdkeys = options.cdkeys ?? new CdkeyService({
-      store: options.store,
-      ...(options.now === undefined ? {} : { now: options.now }),
-    });
-    this.#idleTimer = setInterval(() => this.#sweepIdle(), Math.min(IDLE_CHECK_MS, Math.max(100, this.#idleOfflineMs / 2)));
+    this.#cdkeys =
+      options.cdkeys ??
+      new CdkeyService({
+        store: options.store,
+        ...(options.now === undefined ? {} : { now: options.now }),
+      });
+    this.#idleTimer = setInterval(
+      () => this.#sweepIdle(),
+      Math.min(IDLE_CHECK_MS, Math.max(100, this.#idleOfflineMs / 2)),
+    );
     this.#idleTimer.unref();
     // 当控制台用户的最后一条事件流关闭时（关闭标签页、网络丢失、客户端崩溃），
     // 短暂宽限期后让*该用户的*在线账号下线。宽限期覆盖 SPA 页面切换的情况：
@@ -319,7 +387,8 @@ export class GameManager implements GameService {
   async online(accountId: number, actor: GameActor): Promise<GameAccount> {
     const row = this.#rowFor(accountId, actor);
     if (this.#online.has(row.id)) return this.#publicAccount(row);
-    if (row.xsdkUid === '' || row.xsdkToken === '') throw new GameError(400, '这个账号没有保存的 SDK 登录结果，请重新扫码登录');
+    if (row.xsdkUid === '' || row.xsdkToken === '')
+      throw new GameError(400, '这个账号没有保存的 SDK 登录结果，请重新扫码登录');
 
     // 重启后的客户端所做的事：AutoLoginDialog 将 uid/token/deviceID 发给 /user/autoLogin
     // 获取新的 loginResult，然后 UpCmdAppLogin（用新 token）→ UpCmdLogin（空 head）
@@ -437,11 +506,7 @@ export class GameManager implements GameService {
       if ('all' in input) {
         const codes = view.valid.map((entry) => entry.code);
         if (codes.length === 0) return { results: [], cdkeys: view };
-        results = await redeemCdkeys(
-          codes,
-          (code) => this.#sendCdkey(row, runtime, code),
-          this.#cdkeyBatchOptions(),
-        );
+        results = await redeemCdkeys(codes, (code) => this.#sendCdkey(row, runtime, code), this.#cdkeyBatchOptions());
       } else {
         const code = input.code;
         if (!view.valid.some((entry) => entry.code === code)) {
@@ -494,12 +559,22 @@ export class GameManager implements GameService {
       const panels = parsePanels(parseJson(snapshot.panelsJson));
       if (input.kind === 'sweep') {
         const check = view.boss?.sweep;
-        if (view.boss === undefined || view.boss === null || check === undefined || !check.available || check.cardItemId === undefined) {
+        if (
+          view.boss === undefined ||
+          view.boss === null ||
+          check === undefined ||
+          !check.available ||
+          check.cardItemId === undefined
+        ) {
           throw new GameError(409, check?.reason ?? '当前不能扫荡战队BOSS');
         }
         let response: GameResponse;
         try {
-          response = await runtime.protocol.front.send('UpCmdGuildBossSweep', { sweepCardId: check.cardItemId }, { allowFailure: true });
+          response = await runtime.protocol.front.send(
+            'UpCmdGuildBossSweep',
+            { sweepCardId: check.cardItemId },
+            { allowFailure: true },
+          );
         } catch (err) {
           throw new GameError(502, `扫荡失败：${describeFailure(err)}`);
         }
@@ -692,9 +767,15 @@ export class GameManager implements GameService {
     const panels = parsePanels(parseJson(snapshot.panelsJson));
     const now = runtime.protocol.clock.currentTime;
     const data = { index, panels, counts: stageCountsOf(index), now };
-    const pacing = this.#pacing === false ? new NoPacing() : this.#pacing ?? new Pacing();
+    const pacing = this.#pacing === false ? new NoPacing() : (this.#pacing ?? new Pacing());
     try {
-      const results = await claimDaily(GAME_TABLES, key, data, (cmd, input) => runtime.protocol.front.send(cmd, input), pacing);
+      const results = await claimDaily(
+        GAME_TABLES,
+        key,
+        data,
+        (cmd, input) => runtime.protocol.front.send(cmd, input),
+        pacing,
+      );
       applyDailyClaim(GAME_TABLES, key, results, panels, index);
       this.#store.saveSnapshotPanels(row.id, JSON.stringify(panels), this.#now());
     } catch (err) {
@@ -721,9 +802,15 @@ export class GameManager implements GameService {
     const panels = parsePanels(parseJson(snapshot.panelsJson));
     const now = runtime.protocol.clock.currentTime;
     const data = { index, panels, counts: stageCountsOf(index), now };
-    const pacing = this.#pacing === false ? new NoPacing() : this.#pacing ?? new Pacing();
+    const pacing = this.#pacing === false ? new NoPacing() : (this.#pacing ?? new Pacing());
     try {
-      const results = await claimPass(GAME_TABLES, key, data, (cmd, input) => runtime.protocol.front.send(cmd, input), pacing);
+      const results = await claimPass(
+        GAME_TABLES,
+        key,
+        data,
+        (cmd, input) => runtime.protocol.front.send(cmd, input),
+        pacing,
+      );
       applyPassClaim(GAME_TABLES, key, results, panels, index);
       this.#store.saveSnapshotPanels(row.id, JSON.stringify(panels), this.#now());
     } catch (err) {
@@ -867,7 +954,8 @@ export class GameManager implements GameService {
     const entry = this.#qr.get(loginId);
     if (entry === undefined) return false;
     if (entry.ownerId !== actor.id) throw new GameError(403, '这不是你的扫码登录');
-    const pending = entry.state.status === 'starting' || entry.state.status === 'qrcode' || entry.state.status === 'scanned';
+    const pending =
+      entry.state.status === 'starting' || entry.state.status === 'qrcode' || entry.state.status === 'scanned';
     if (pending) {
       entry.cancelled = true;
       entry.qr?.cancel();
@@ -887,8 +975,9 @@ export class GameManager implements GameService {
 
       const xsdkUid = String(loginResult.uid ?? '');
       const target = entry.relogin;
-      const sameAccount = target !== undefined
-        && (xsdkUid !== '' ? xsdkUid === target.xsdkUid : session.uid === target.uid);
+      const sameAccount =
+        target !== undefined && (xsdkUid !== '' ? xsdkUid === target.xsdkUid : session.uid === target.uid);
+      let row: GameAccountRow;
       if (target !== undefined && sameAccount) {
         // 重新登录为同一个 SDK 用户：刷新该行，保留其设备 id
         this.#store.updateGameAccount(target.id, {
@@ -913,7 +1002,7 @@ export class GameManager implements GameService {
         const updated = this.#store.gameAccount(target.id);
         if (updated === undefined) throw new Error('游戏账号更新后读不到');
         entry.state.accountId = target.id;
-        var row: GameAccountRow = updated;
+        row = updated;
       } else {
         // 全新的扫码绑定，或重新登录扫到了*不同的* SDK 用户：始终新增一行，
         // 复用发起本次扫码的那个账号的设备 id（通过「重新扫码登录」）
@@ -968,10 +1057,14 @@ export class GameManager implements GameService {
       this.#setQr(entry, { status: 'success', accountId: row.id });
       if (target !== undefined && !sameAccount) {
         // 告诉旧账号的详情页刚新增了哪一行，以便它可以链接过去
-        this.#bus.publish<{ accountId: number; newAccountId: number }>('relogin-added', {
-          accountId: target.id,
-          newAccountId: row.id,
-        }, { ownerId: target.userId });
+        this.#bus.publish<{ accountId: number; newAccountId: number }>(
+          'relogin-added',
+          {
+            accountId: target.id,
+            newAccountId: row.id,
+          },
+          { ownerId: target.userId },
+        );
       }
       this.#publishAccount('online', row.id, row.userId, this.#publicAccount(row));
     } catch (err) {
@@ -1034,8 +1127,8 @@ export class GameManager implements GameService {
       // `hot-update/<hash>.decrypted/...` 带有热更新版本哈希；APK 构建的目录
       // 只有包文件名可供参考
       const source = catalog.source.bundle;
-      const bundleHash = /hot-update\/([0-9a-f]+)\.decrypted\//.exec(source)?.[1]
-        ?? /index\.([0-9a-f]+)\.js$/.exec(source)?.[1] ?? '';
+      const bundleHash =
+        /hot-update\/([0-9a-f]+)\.decrypted\//.exec(source)?.[1] ?? /index\.([0-9a-f]+)\.js$/.exec(source)?.[1] ?? '';
       this.#version = {
         clientVersion: catalog.constants.clientVersion,
         buildVersion: catalog.constants.buildVersion,
@@ -1109,9 +1202,7 @@ export class GameManager implements GameService {
         downId: response.head?.cmdId,
         success: ok,
         state: response.head?.state,
-        message: ok
-          ? response.head?.msg || 'ok'
-          : response.head?.msg || `state ${response.head?.state ?? '?'}`,
+        message: ok ? response.head?.msg || 'ok' : response.head?.msg || `state ${response.head?.state ?? '?'}`,
         durationMs: event.durationMs,
         httpStatus: event.status,
         body: logBody(response),
@@ -1270,9 +1361,10 @@ export class GameManager implements GameService {
       const oldBoss = previous.DownCmdGuildBossInfo;
       stored = {
         ...panels,
-        DownCmdGuildBossInfo: Object.keys(freshPlayer).length > 0
-          ? { ...oldBoss, bossPlayerInfo: { ...recordOf(oldBoss.bossPlayerInfo), ...freshPlayer } }
-          : oldBoss,
+        DownCmdGuildBossInfo:
+          Object.keys(freshPlayer).length > 0
+            ? { ...oldBoss, bossPlayerInfo: { ...recordOf(oldBoss.bossPlayerInfo), ...freshPlayer } }
+            : oldBoss,
       };
     }
     this.#store.saveSnapshotPanels(accountId, JSON.stringify(stored), this.#now());
@@ -1313,8 +1405,10 @@ export class GameManager implements GameService {
     const snapshot = this.#store.snapshot(row.id);
     const index = parseJson(snapshot?.indexJson ?? '');
     const counts = stageCountsOf(index);
-    if (systemLock(GAME_TABLES, SYSTEM_UNLOCK.GuildShow, counts).locked
-      || systemLock(GAME_TABLES, SYSTEM_UNLOCK.GuildOpen, counts).locked) {
+    if (
+      systemLock(GAME_TABLES, SYSTEM_UNLOCK.GuildShow, counts).locked ||
+      systemLock(GAME_TABLES, SYSTEM_UNLOCK.GuildOpen, counts).locked
+    ) {
       return;
     }
     const panels = parsePanels(parseJson(snapshot?.panelsJson ?? ''));
@@ -1326,9 +1420,12 @@ export class GameManager implements GameService {
     }
     panels.DownCmdGuildInfo = responseBody(info);
     const infoBody = recordOf(panels.DownCmdGuildInfo.info);
-    const guildId = typeof infoBody.guildId === 'string'
-      ? infoBody.guildId
-      : typeof infoBody.guildId === 'number' ? String(infoBody.guildId) : '';
+    const guildId =
+      typeof infoBody.guildId === 'string'
+        ? infoBody.guildId
+        : typeof infoBody.guildId === 'number'
+          ? String(infoBody.guildId)
+          : '';
     if (guildId === '' || guildId === '0') {
       delete panels.DownCmdGuildDetail;
       delete panels.DownCmdGuildBossInfo;
@@ -1474,7 +1571,8 @@ export class GameManager implements GameService {
     const account = this.#publicAccount(row);
     const now = this.#online.get(row.id)?.protocol.clock.currentTime ?? this.#now();
     const snapshot = this.#store.snapshot(row.id);
-    if (snapshot === undefined || snapshot.indexJson === '') return { account, player: null, rewards: null, serverNow: now };
+    if (snapshot === undefined || snapshot.indexJson === '')
+      return { account, player: null, rewards: null, serverNow: now };
     const self = parseSelf(parseJson(snapshot.friendJson));
     if (self.uid === '') self.uid = row.uid;
     const index = parseJson(snapshot.indexJson);
@@ -1494,19 +1592,6 @@ export class GameManager implements GameService {
     if (row === undefined) throw new GameError(404, '游戏账号不存在');
     if (row.userId !== actor.id) throw new GameError(403, '这不是你的游戏账号');
     return row;
-  }
-
-  /** 扫码登录时 UG SDK 交出的 `loginResult`，即 `UpCmdAppLogin` 接收的形式。 */
-  #loginResultOf(row: GameAccountRow): XsdkLoginResult {
-    return {
-      uid: row.xsdkUid,
-      name: row.name,
-      loginName: row.loginName,
-      accountType: row.accountType,
-      token: row.xsdkToken,
-      newAccount: row.newAccount === 1 ? '1' : '0',
-      ...(row.wxOpenId === null ? {} : { wxOpenID: row.wxOpenId }),
-    };
   }
 
   /** 账号最近一次快照中的游戏内昵称；没有快照时为 ""。 */
@@ -1550,7 +1635,8 @@ export class GameManager implements GameService {
       if (this.#online.get(runtime.accountId) !== runtime) return;
       this.#stopRuntime(runtime.accountId);
       const row = this.#store.gameAccount(runtime.accountId);
-      if (row !== undefined) this.#publishAccount('offline', row.id, row.userId, this.#publicAccount(row), 'session-expired');
+      if (row !== undefined)
+        this.#publishAccount('offline', row.id, row.userId, this.#publicAccount(row), 'session-expired');
     });
     runtime.features.heartbeat.on('response', (response) => {
       this.#captureMessages(runtime, response);
@@ -1628,18 +1714,23 @@ export class GameManager implements GameService {
     account?: GameAccount,
     reason?: string,
   ): void {
-    this.#bus.publish<AccountEventData>('account', {
-      action,
-      accountId,
-      ...(account === undefined ? {} : { account }),
-      ...(reason === undefined ? {} : { reason }),
-    }, { ownerId });
+    this.#bus.publish<AccountEventData>(
+      'account',
+      {
+        action,
+        accountId,
+        ...(account === undefined ? {} : { account }),
+        ...(reason === undefined ? {} : { reason }),
+      },
+      { ownerId },
+    );
   }
 
   #pruneQr(): void {
     const cutoff = this.#now() - QR_KEEP_MS;
     for (const [id, entry] of this.#qr) {
-      const pending = entry.state.status === 'starting' || entry.state.status === 'qrcode' || entry.state.status === 'scanned';
+      const pending =
+        entry.state.status === 'starting' || entry.state.status === 'qrcode' || entry.state.status === 'scanned';
       if (!pending && entry.createdAt < cutoff) this.#qr.delete(id);
     }
   }

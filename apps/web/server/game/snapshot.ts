@@ -5,11 +5,29 @@
 // 永不抛出。
 
 import {
-  activityRewards, analyzeRewards, DAILY_GROUP_NAME, dailyEntries, GAME_TABLES, judgeActionAward, judgeMail, judgeReward,
-  parseStageState, passRewards, REWARD_TYPE, stageCounts, type PanelData, type RewardRow, type RewardType, type StageCounts,
+  activityRewards,
+  analyzeRewards,
+  DAILY_GROUP_NAME,
+  dailyEntries,
+  GAME_TABLES,
+  judgeActionAward,
+  judgeMail,
+  judgeReward,
+  parseStageState,
+  passRewards,
+  REWARD_TYPE,
+  stageCounts,
+  type PanelData,
+  type RewardRow,
+  type RewardType,
+  type StageCounts,
 } from '@ltzj/features';
 import type {
-  AccountRewards, ActionAwardItem, PlayerSummary, RewardCenterItem, SystemMail,
+  AccountRewards,
+  ActionAwardItem,
+  PlayerSummary,
+  RewardCenterItem,
+  SystemMail,
 } from '../../shared/schemas.ts';
 
 /** 玩家在 `DownCmdFriendList.friendsBaseInfo` 中的自己条目，以及好友数量。 */
@@ -59,7 +77,10 @@ export function recordOf(value: unknown): Record<string, unknown> {
 
 /** `DownCmdIndex` 中玩家的关卡计数器。 */
 export function stageCountsOf(index: unknown): StageCounts {
-  return stageCounts(GAME_TABLES, parseStageState(isRecord(index) && isRecord(index.playerPo) ? index.playerPo.stageState : undefined));
+  return stageCounts(
+    GAME_TABLES,
+    parseStageState(isRecord(index) && isRecord(index.playerPo) ? index.playerPo.stageState : undefined),
+  );
 }
 
 function list(value: unknown): unknown[] {
@@ -167,8 +188,10 @@ export function playerSummary(index: unknown, self: SelfFriend): PlayerSummary {
  * `panels` 是 `MainPage.fetch` 存储的应答；没有它们时每项均为 `unknown`。
  */
 function dailyItems(index: unknown, panels: PanelData, now: number): AccountRewards['daily'] {
-  return dailyEntries(GAME_TABLES, { index, panels, counts: stageCountsOf(index), now })
-    .map((entry) => ({ ...entry, groupName: DAILY_GROUP_NAME[entry.group] }));
+  return dailyEntries(GAME_TABLES, { index, panels, counts: stageCountsOf(index), now }).map((entry) => ({
+    ...entry,
+    groupName: DAILY_GROUP_NAME[entry.group],
+  }));
 }
 
 /**
@@ -200,21 +223,15 @@ function parseDoing(doing: string): DoingEntry[] {
   return out;
 }
 
-/** 奖励在 `rewardList` 中的进度：`collect`，按 id 和 type（或服务端 type）匹配。 */
-function progressOf(rewardList: unknown[], type: number, id: number): number | undefined {
-  for (const entry of rewardList) {
-    if (!isRecord(entry)) continue;
-    if (num(entry.sd_id, -1) !== id) continue;
-    const entryType = num(entry.type, -1);
-    if (entryType === type || entryType === type - 1) return num(entry.collect);
-  }
-  return undefined;
-}
-
 function rewardRow(type: RewardType, id: number): RewardRow | undefined {
-  const table = type === REWARD_TYPE.Task ? GAME_TABLES.rewards.task
-    : type === REWARD_TYPE.Achievement ? GAME_TABLES.rewards.achievement
-      : type === REWARD_TYPE.Activity ? GAME_TABLES.rewards.activity : undefined;
+  const table =
+    type === REWARD_TYPE.Task
+      ? GAME_TABLES.rewards.task
+      : type === REWARD_TYPE.Achievement
+        ? GAME_TABLES.rewards.achievement
+        : type === REWARD_TYPE.Activity
+          ? GAME_TABLES.rewards.activity
+          : undefined;
   return table?.[String(id)];
 }
 
@@ -223,16 +240,23 @@ function rewardRow(type: RewardType, id: number): RewardRow | undefined {
  * （`@ltzj/features` 的 `rewards.ts`）：只有真实客户端也会发送请求时才为 `claimable`。
  * `now` 为服务器时间（毫秒）。
  */
-export function accountRewards(index: unknown, sysMsgs: readonly unknown[], now: number, panels: PanelData = {}): AccountRewards {
+export function accountRewards(
+  index: unknown,
+  sysMsgs: readonly unknown[],
+  now: number,
+  panels: PanelData = {},
+): AccountRewards {
   const root = isRecord(index) ? index : {};
   const state = isRecord(root.rewardStatePo) ? root.rewardStatePo : {};
-  const rewardList = list(root.rewardList);
   const data = { doing: state.doing, finished: state.finished, list: root.rewardList };
   const counts = stageCountsOf(root);
   const analysis = analyzeRewards(GAME_TABLES, data);
   const seen = new Set<string>();
   const rewards: RewardCenterItem[] = [];
-  const categoryOf = (type: RewardType, row: RewardRow | undefined): Pick<RewardCenterItem, 'category' | 'categoryName'> => {
+  const categoryOf = (
+    type: RewardType,
+    row: RewardRow | undefined,
+  ): Pick<RewardCenterItem, 'category' | 'categoryName'> => {
     if (type === REWARD_TYPE.Task) {
       return row !== undefined && (row.clean > 0 || row.cycle > 0)
         ? { category: 'daily', categoryName: '日常任务' }
@@ -241,9 +265,7 @@ export function accountRewards(index: unknown, sysMsgs: readonly unknown[], now:
     if (type === REWARD_TYPE.Achievement) return { category: 'achievement', categoryName: '成就' };
     return { category: 'activity', categoryName: '活动' };
   };
-  const pushReward = (
-    type: RewardType, id: number, row: RewardRow | undefined, categoryName?: string,
-  ): void => {
+  const pushReward = (type: RewardType, id: number, row: RewardRow | undefined, categoryName?: string): void => {
     const key = `${type}:${id}`;
     if (seen.has(key)) return;
     seen.add(key);

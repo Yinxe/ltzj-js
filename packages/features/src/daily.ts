@@ -141,9 +141,22 @@ function freeStarProduct(
 /** 把 `[type, id, num, level, star]` 转成文本：货币用名称，其余按类型表示。 */
 export function itemText(ref: ItemRef): string {
   const [type, id, amount] = ref;
-  const name = type === 13
-    ? (id === 0 ? '金币' : id === 1 ? '钻石' : id === 7 ? '星辉' : id === 11 ? '战队币' : id === 12 ? '战队经验' : `资源#${id}`)
-    : type === 14 ? `道具#${id}` : `物品${type}#${id}`;
+  const name =
+    type === 13
+      ? id === 0
+        ? '金币'
+        : id === 1
+          ? '钻石'
+          : id === 7
+            ? '星辉'
+            : id === 11
+              ? '战队币'
+              : id === 12
+                ? '战队经验'
+                : `资源#${id}`
+      : type === 14
+        ? `道具#${id}`
+        : `物品${type}#${id}`;
   return `${name}×${amount}`;
 }
 
@@ -203,16 +216,19 @@ function storeFreeEntries(tables: GameTables, data: DailyData): DailyEntry[] {
     // `this.node.active = this.config.canShow > 0`
     if (row === undefined || goods === undefined || row.canShow <= 0) continue;
     const left = row.dailyLimit - num(server.buyCnt);
-    entries.push({ id, entry: {
-      key: `storeFree:${id}`,
-      group: 'store',
-      name: goods.name,
-      detail: `每日 ${row.dailyLimit} 次 · ${goodsText(goods.goods)}`,
-      progress: row.dailyLimit - Math.max(0, left),
-      max: row.dailyLimit,
-      ad: true,
-      judgment: left > 0 ? CLAIMABLE : { verdict: 'claimed', reason: '今日免费次数已用尽' },
-    } });
+    entries.push({
+      id,
+      entry: {
+        key: `storeFree:${id}`,
+        group: 'store',
+        name: goods.name,
+        detail: `每日 ${row.dailyLimit} 次 · ${goodsText(goods.goods)}`,
+        progress: row.dailyLimit - Math.max(0, left),
+        max: row.dailyLimit,
+        ad: true,
+        judgment: left > 0 ? CLAIMABLE : { verdict: 'claimed', reason: '今日免费次数已用尽' },
+      },
+    });
   }
   // `StoresData.sortById`
   return entries.sort((a, b) => a.id - b.id).map((item) => item.entry);
@@ -244,11 +260,12 @@ function storePeriodEntries(tables: GameTables, data: DailyData): DailyEntry[] {
     entries.push({
       ...base,
       progress: bought,
-      judgment: bought >= row.limit
-        ? { verdict: 'claimed', reason: `已领完（${row.limit}/${row.limit}）` }
-        : over
-          ? { verdict: 'ended', reason: '这一期的购买时间已经过了' }
-          : CLAIMABLE,
+      judgment:
+        bought >= row.limit
+          ? { verdict: 'claimed', reason: `已领完（${row.limit}/${row.limit}）` }
+          : over
+            ? { verdict: 'ended', reason: '这一期的购买时间已经过了' }
+            : CLAIMABLE,
     });
   }
   return entries.sort((a, b) => idOf(a.key) - idOf(b.key));
@@ -308,7 +325,9 @@ function fundEntry(tables: GameTables, data: DailyData): DailyEntry {
 /** `ComponentTreasureBox`：箱子的「免费」按钮就是看广告抽奖，`adsCdTime` 过后显示。 */
 function treasureEntries(tables: GameTables, data: DailyData): DailyEntry[] {
   const entries: DailyEntry[] = [];
-  for (const boxType of Object.keys(tables.treasureAd).map(Number).sort((a, b) => a - b)) {
+  for (const boxType of Object.keys(tables.treasureAd)
+    .map(Number)
+    .sort((a, b) => a - b)) {
     const base = {
       key: `treasureAd:${boxType}`,
       group: 'treasure' as const,
@@ -332,9 +351,11 @@ function treasureEntries(tables: GameTables, data: DailyData): DailyEntry[] {
     }
     // `refreshUIDisplay`：距离按钮出现还有 `Math.floor((adsCdTime - currentTime) / 1e3)` 秒
     const leftSec = Math.floor((box.adsCdTime - data.now) / 1000);
-    entries.push(leftSec > 0
-      ? { ...base, judgment: { verdict: 'cooldown', reason: '免费次数冷却中' }, availableAt: box.adsCdTime }
-      : { ...base, judgment: CLAIMABLE });
+    entries.push(
+      leftSec > 0
+        ? { ...base, judgment: { verdict: 'cooldown', reason: '免费次数冷却中' }, availableAt: box.adsCdTime }
+        : { ...base, judgment: CLAIMABLE },
+    );
   }
   return entries;
 }
@@ -420,26 +441,38 @@ function idleEntries(tables: GameTables, data: DailyData, privilege: PrivilegeSt
   quick.detail = `${quickDetail} · 每日免费 ${freeTimes} 次`;
   quick.progress = num(info.quickFreeCnt);
   quick.max = freeTimes;
-  quick.judgment = num(info.quickFreeCnt) < freeTimes
-    ? CLAIMABLE
-    : { verdict: 'claimed', reason: '今日免费次数已用完' };
+  quick.judgment =
+    num(info.quickFreeCnt) < freeTimes ? CLAIMABLE : { verdict: 'claimed', reason: '今日免费次数已用完' };
   // `refreshGainType`：只有免费次数用完后，广告按钮才替换免费按钮
   quickAd.detail = `${quickDetail} · 每日 ${idle(IDLE_VALUE.AdCount)} 次`;
   quickAd.progress = num(info.quickAdCnt);
   quickAd.max = idle(IDLE_VALUE.AdCount);
-  quickAd.judgment = num(info.quickFreeCnt) < freeTimes
-    ? { verdict: 'incomplete', reason: '还有免费次数时客户端不显示广告按钮' }
-    : num(info.quickAdCnt) >= idle(IDLE_VALUE.AdCount)
-      ? { verdict: 'claimed', reason: '今日次数已用完' }
-      : CLAIMABLE;
+  quickAd.judgment =
+    num(info.quickFreeCnt) < freeTimes
+      ? { verdict: 'incomplete', reason: '还有免费次数时客户端不显示广告按钮' }
+      : num(info.quickAdCnt) >= idle(IDLE_VALUE.AdCount)
+        ? { verdict: 'claimed', reason: '今日次数已用完' }
+        : CLAIMABLE;
   return entries;
 }
 
 /** `PopupDecadeUniteSendDanmaku` 与 `DecadeUniteMgr.gainInviteReward`。 */
 function decadeEntries(tables: GameTables, data: DailyData): DailyEntry[] {
   const entries: DailyEntry[] = [
-    { key: 'decadeDanmaku', group: 'decade', name: '十年集结 每日首发弹幕', detail: '发一条预设弹幕，当天首次得 10 钻石', judgment: unknown('服务器没有下发十年集结数据（DownCmdDecadeUniteInfo）') },
-    { key: 'decadeInvite', group: 'decade', name: '十年集结 召集宝箱', detail: '', judgment: unknown('服务器没有下发十年集结数据（DownCmdDecadeUniteInfo）') },
+    {
+      key: 'decadeDanmaku',
+      group: 'decade',
+      name: '十年集结 每日首发弹幕',
+      detail: '发一条预设弹幕，当天首次得 10 钻石',
+      judgment: unknown('服务器没有下发十年集结数据（DownCmdDecadeUniteInfo）'),
+    },
+    {
+      key: 'decadeInvite',
+      group: 'decade',
+      name: '十年集结 召集宝箱',
+      detail: '',
+      judgment: unknown('服务器没有下发十年集结数据（DownCmdDecadeUniteInfo）'),
+    },
   ];
   const lock = lockOf(tables, data.counts, SYSTEM_UNLOCK.DecadeUnite);
   if (lock !== undefined) {
@@ -450,11 +483,14 @@ function decadeEntries(tables: GameTables, data: DailyData): DailyEntry[] {
   if (info === undefined) return entries;
   const [danmaku, invite] = entries as [DailyEntry, DailyEntry];
   // `DecadeUniteData.danmakuDiamondGained = !t.firstSend`
-  danmaku.judgment = info.firstSend === true
-    ? (tables.decade.danmaku[0] === undefined ? unknown('配置里没有预设弹幕') : CLAIMABLE)
-    : info.firstSend === false
-      ? { verdict: 'claimed', reason: '今天的首发奖励已领' }
-      : unknown('服务器没有说明今天是否已发过弹幕（firstSend）');
+  danmaku.judgment =
+    info.firstSend === true
+      ? tables.decade.danmaku[0] === undefined
+        ? unknown('配置里没有预设弹幕')
+        : CLAIMABLE
+      : info.firstSend === false
+        ? { verdict: 'claimed', reason: '今天的首发奖励已领' }
+        : unknown('服务器没有说明今天是否已发过弹幕（firstSend）');
   // `gainInviteReward`：`inviteNum >= minInviteNum`，且每天一次
   const serverInvite = isRecord(info.invite) ? info.invite : {};
   const invited = num(serverInvite.invitedNum);
@@ -462,11 +498,12 @@ function decadeEntries(tables: GameTables, data: DailyData): DailyEntry[] {
   invite.detail = `已召集 ${invited}/${min} 人 · 每日可领 1 次`;
   invite.progress = Math.min(invited, min);
   invite.max = min;
-  invite.judgment = serverInvite.inviteRewardState === 1
-    ? { verdict: 'claimed', reason: '今日的召集奖励已领取' }
-    : invited < min
-      ? { verdict: 'incomplete', reason: `还差 ${min - invited} 人` }
-      : CLAIMABLE;
+  invite.judgment =
+    serverInvite.inviteRewardState === 1
+      ? { verdict: 'claimed', reason: '今日的召集奖励已领取' }
+      : invited < min
+        ? { verdict: 'incomplete', reason: `还差 ${min - invited} 人` }
+        : CLAIMABLE;
   return entries;
 }
 
@@ -550,7 +587,13 @@ export async function claimDaily(
       const shopItem = tables.treasureAd[String(id)]?.shopItem ?? { sortId: 0, itemId: 0, star: 0, level: 0 };
       await step('UpCmdBuy', {
         shopIndex: TREASURE_BUY.shopIndex,
-        sdTargetData: { type: shopItem.sortId, sd_id: shopItem.itemId, quality: shopItem.star, level: shopItem.level, num: 1 },
+        sdTargetData: {
+          type: shopItem.sortId,
+          sd_id: shopItem.itemId,
+          quality: shopItem.star,
+          level: shopItem.level,
+          num: 1,
+        },
         adBuy: '1',
         specialTreasureId: 0,
         clientContext: { buyItemType: TREASURE_BUY.buyItemType, gainShowType: TREASURE_BUY.gainShowType },
@@ -628,8 +671,9 @@ export function applyDailyClaim(
     case 'fund':
       // 对每个请求执行 `refreshFundItemData(type, phaseId, nodes)`：请求了哪部分，就标记哪部分
       for (const { input } of results) {
-        const fund = listOf(panels.DownCmdFundInfo?.funds)
-          .find((entry) => num(entry.type, -1) === num(input.type, -1) && num(entry.phaseId, -1) === num(input.phaseId, -1));
+        const fund = listOf(panels.DownCmdFundInfo?.funds).find(
+          (entry) => num(entry.type, -1) === num(input.type, -1) && num(entry.phaseId, -1) === num(input.phaseId, -1),
+        );
         for (const node of listOf(fund?.nodes)) {
           const sent = listOf(input.nodes).find((claimed) => num(claimed.id, -1) === num(node.id, -2));
           if (sent === undefined) continue;
@@ -640,8 +684,9 @@ export function applyDailyClaim(
       break;
     case 'treasureAd': {
       // `setOneTreasureHuntData(a)`：响应就是箱子的新状态
-      const box = listOf(panels.DownCmdTreasureHunt?.explores)
-        .find((entry) => num(entry.boxType, -2) === num(body.boxType, -1));
+      const box = listOf(panels.DownCmdTreasureHunt?.explores).find(
+        (entry) => num(entry.boxType, -2) === num(body.boxType, -1),
+      );
       for (const field of ['adsCdTime', 'dayLeftNum', 'mustLeftNum', 'sMustLeftNum', 'keyNum']) {
         if (box !== undefined && field in body) box[field] = body[field];
       }

@@ -16,7 +16,10 @@ function raster(plain: string): { width: number; height: number; data: Uint8Clam
   const data = new Uint8ClampedArray(width * height * 4).fill(255);
   lines.forEach((line, row) => {
     [...line].forEach((char, col) => {
-      const halves: [boolean, number][] = [[char === '█' || char === '▀', 0], [char === '█' || char === '▄', 4]];
+      const halves: [boolean, number][] = [
+        [char === '█' || char === '▀', 0],
+        [char === '█' || char === '▄', 4],
+      ];
       for (const [dark, top] of halves) {
         if (!dark) continue;
         for (let y = 0; y < 4; y++) {

@@ -45,7 +45,12 @@ function describe(event: ServerEvent): string {
     return `“${message}”`;
   }
   if (event.kind === 'request') {
-    const { method, path, status, durationMs } = event.data as { method: string; path: string; status: number; durationMs: number };
+    const { method, path, status, durationMs } = event.data as {
+      method: string;
+      path: string;
+      status: number;
+      durationMs: number;
+    };
     return `${method} ${path} → ${status}，${durationMs} ms`;
   }
   return JSON.stringify(event.data);
@@ -124,10 +129,19 @@ export function Events() {
           </CardHeader>
           <CardContent className="space-y-2 text-sm text-muted-foreground">
             <p>
-              事件流走 <code className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-xs text-foreground">GET /api/events</code>
+              事件流走{' '}
+              <code className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-xs text-foreground">
+                GET /api/events
+              </code>
               （server-sent events），服务器有话才说；这个完整事件流只有管理员能看到。
             </p>
-            <p>扫码登录进度、账号变化和请求日志走已登录用户自己的 <code className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-xs text-foreground">GET /api/game/events</code>。</p>
+            <p>
+              扫码登录进度、账号变化和请求日志走已登录用户自己的{' '}
+              <code className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-xs text-foreground">
+                GET /api/game/events
+              </code>
+              。
+            </p>
           </CardContent>
         </Card>
       </div>

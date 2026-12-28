@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  BATTLE_EVENT, classSignature, createLogger, Features, memorySink, SIGNATURE_CODES, Telemetry,
+  BATTLE_EVENT,
+  classSignature,
+  createLogger,
+  Features,
+  memorySink,
+  SIGNATURE_CODES,
+  Telemetry,
 } from '../src/index.ts';
 import { ProtocolClient } from '@ltzj/protocol';
 import { stubFetch, stubNs, okResponse, responseBytes } from './helpers.ts';
@@ -48,19 +54,33 @@ function getSignFromBundle(cls: { prototype: object }): number {
 
 test('classSignature agrees with the client algorithm', () => {
   class Foo {
-    get hp() { return 1; }
-    set hp(v: number) { void v; }
-    update(dt: number) { return dt; }
+    get hp() {
+      return 1;
+    }
+    set hp(v: number) {
+      void v;
+    }
+    update(dt: number) {
+      return dt;
+    }
   }
-  class Bar extends Foo { hit(d: number) { return d; } }
+  class Bar extends Foo {
+    hit(d: number) {
+      return d;
+    }
+  }
   class Empty {}
   for (const cls of [Foo, Bar, Empty]) {
     assert.equal(classSignature(cls.prototype), getSignFromBundle(cls), cls.name);
   }
   // 长度足以超出 32 位，此时两种强制转为 int32 的方式可能产生差异。
   class Big {
-    a() { return 'x'.repeat(40); }
-    b() { return 'y'.repeat(40); }
+    a() {
+      return 'x'.repeat(40);
+    }
+    b() {
+      return 'y'.repeat(40);
+    }
   }
   assert.equal(classSignature(Big.prototype), getSignFromBundle(Big));
   const hash = classSignature(Big.prototype);
@@ -68,11 +88,23 @@ test('classSignature agrees with the client algorithm', () => {
 });
 
 test('classSignature notices a rewritten method and ignores data properties', () => {
-  class Before { hit() { return 1; } }
-  class After { hit() { return 2; } }
+  class Before {
+    hit() {
+      return 1;
+    }
+  }
+  class After {
+    hit() {
+      return 2;
+    }
+  }
   assert.notEqual(classSignature(Before.prototype), classSignature(After.prototype));
   // 值不是函数的属性不计入哈希。
-  class Holder { hit() { return 1; } }
+  class Holder {
+    hit() {
+      return 1;
+    }
+  }
   const before = classSignature(Holder.prototype);
   Object.defineProperty(Holder.prototype, 'speed', { value: 10, writable: true });
   assert.equal(classSignature(Holder.prototype), before);
@@ -110,7 +142,10 @@ test('registerSignatures feeds codes 10001… into the chosen registry', () => {
     { fn: 'ga', code: 10003, value: 33 },
     { fn: 'fp', code: 10001, value: 44 },
   ]);
-  assert.throws(() => telemetry.registerSignatures('ga', new Array(SIGNATURE_CODES.count + 1).fill(0)), /23 signatures/);
+  assert.throws(
+    () => telemetry.registerSignatures('ga', new Array(SIGNATURE_CODES.count + 1).fill(0)),
+    /23 signatures/,
+  );
 });
 
 test('a ns without the exports says so instead of failing obscurely', () => {
@@ -126,6 +161,9 @@ test('Features exposes the telemetry built from its ns', async () => {
   const features = new Features({ protocol: new ProtocolClient({ ns, fetch }), ns, heartbeat: false });
   features.telemetry.event('revive');
   features.telemetry.gs('{"a":1}', 0);
-  assert.deepEqual(calls, [{ fn: 'ga', code: 5, value: 0 }, { fn: 'gs', mode: 0, text: '{"a":1}' }]);
+  assert.deepEqual(calls, [
+    { fn: 'ga', code: 5, value: 0 },
+    { fn: 'gs', mode: 0, text: '{"a":1}' },
+  ]);
   assert.deepEqual(features.telemetry.calls, { ga: 1, fp: 0, gs: 1 });
 });

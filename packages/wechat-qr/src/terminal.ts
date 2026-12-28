@@ -18,14 +18,18 @@ export function qrTerminal(text: string, options: QrTerminalOptions = {}): strin
   const margin = options.margin ?? 4;
   const side = size + margin * 2;
   const dark = (x: number, y: number): boolean =>
-    x >= margin && y >= margin && x < margin + size && y < margin + size && data[(y - margin) * size + (x - margin)] === 1;
+    x >= margin &&
+    y >= margin &&
+    x < margin + size &&
+    y < margin + size &&
+    data[(y - margin) * size + (x - margin)] === 1;
   const lines: string[] = [];
   for (let y = 0; y < side; y += 2) {
     let line = '';
     for (let x = 0; x < side; x++) {
       const top = dark(x, y);
       const bottom = y + 1 < side && dark(x, y + 1);
-      line += top ? (bottom ? '█' : '▀') : (bottom ? '▄' : ' ');
+      line += top ? (bottom ? '█' : '▀') : bottom ? '▄' : ' ';
     }
     lines.push(`${LINE_SETUP}${line}${RESET}`);
   }

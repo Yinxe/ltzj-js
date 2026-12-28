@@ -2,7 +2,13 @@
 // 一次，使用与其他请求相同的序列计数器。
 
 import { EventEmitter } from 'node:events';
-import { describeFailure, ProtocolError, type GameResponse, type ProtocolClient, type RequestInput } from '@ltzj/protocol';
+import {
+  describeFailure,
+  ProtocolError,
+  type GameResponse,
+  type ProtocolClient,
+  type RequestInput,
+} from '@ltzj/protocol';
 import type { Logger } from './log/types.ts';
 
 /** ns wasm 的运行时值；`@ltzj/ns` 满足该接口。 */
@@ -177,7 +183,10 @@ export class Heartbeat {
     // 为它包装的每个数值属性都消耗了 `ns.n()`
     while (this.ring.current().length < this.ring.capacity) this.ring.push(this.ns.n());
     this.nextAt = this.protocol.clock.localNow();
-    this.log.info('heartbeat started', { event: 'heartbeat.start', data: { intervalMs: this.intervalMs, timeoutMs: this.timeoutMs } });
+    this.log.info('heartbeat started', {
+      event: 'heartbeat.start',
+      data: { intervalMs: this.intervalMs, timeoutMs: this.timeoutMs },
+    });
     this.schedule(0);
   }
 
@@ -186,7 +195,10 @@ export class Heartbeat {
     this.running = false;
     this.timers.clear(this.timer);
     this.timer = undefined;
-    this.log.info('heartbeat stopped', { event: 'heartbeat.stop', data: { sent: this.sentCount, received: this.receivedCount } });
+    this.log.info('heartbeat stopped', {
+      event: 'heartbeat.stop',
+      data: { sent: this.sentCount, received: this.receivedCount },
+    });
   }
 
   /** 立即在前置连接的计数器上发送一次心跳。 */
@@ -233,12 +245,18 @@ export class Heartbeat {
     this.nextAt += this.intervalMs;
     if (this.outstanding * this.intervalMs >= this.timeoutMs) {
       this.running = false;
-      this.log.error(`heartbeat timeout: ${this.outstanding} heartbeats without a response within ${this.timeoutMs} ms`, { event: 'heartbeat.timeout' });
+      this.log.error(
+        `heartbeat timeout: ${this.outstanding} heartbeats without a response within ${this.timeoutMs} ms`,
+        { event: 'heartbeat.timeout' },
+      );
       this.listeners.emit('timeout', { outstanding: this.outstanding });
       return;
     }
     this.sentCount += 1;
-    this.log.debug('heartbeat →', { event: 'heartbeat.tick', data: { sent: this.sentCount, outstanding: this.outstanding } });
+    this.log.debug('heartbeat →', {
+      event: 'heartbeat.tick',
+      data: { sent: this.sentCount, outstanding: this.outstanding },
+    });
     this.listeners.emit('tick', { sent: this.sentCount, outstanding: this.outstanding });
     this.schedule(Math.max(0, this.nextAt - this.protocol.clock.localNow()));
     void this.exchange();
@@ -249,7 +267,10 @@ export class Heartbeat {
       const response = await this.protocol.front.send('UpCmdHeartbeat', this.buildInput());
       this.receivedCount += 1;
       const messages = this.observe(response);
-      this.log.debug(`heartbeat ok, ${messages} message(s)`, { event: 'heartbeat.response', data: { messages, received: this.receivedCount } });
+      this.log.debug(`heartbeat ok, ${messages} message(s)`, {
+        event: 'heartbeat.response',
+        data: { messages, received: this.receivedCount },
+      });
       this.listeners.emit('response', response);
     } catch (err) {
       if (err instanceof ProtocolError) {

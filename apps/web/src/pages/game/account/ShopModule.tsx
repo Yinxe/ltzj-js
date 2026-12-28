@@ -45,12 +45,10 @@ function ShopGroups({
   claimError: { key: string; message: string } | undefined;
   onClaim: (input: ClaimInput) => void;
 }) {
-  const groups = SHOP_DAILY_GROUPS
-    .map(({ group, title }) => {
-      const entries = items.filter((item) => item.group === group);
-      return { group, title, count: entries.length, entries };
-    })
-    .filter((entry) => entry.count > 0);
+  const groups = SHOP_DAILY_GROUPS.map(({ group, title }) => {
+    const entries = items.filter((item) => item.group === group);
+    return { group, title, count: entries.length, entries };
+  }).filter((entry) => entry.count > 0);
 
   if (groups.length === 0) {
     return (
@@ -65,42 +63,44 @@ function ShopGroups({
       {groups.map(({ group, title, count, entries }) => {
         const visual = GROUP_VISUAL[group] ?? { icon: Store, tone: 'primary' as const };
         return (
-        <section key={group} className="min-w-0 space-y-2 rounded-xl border bg-muted/15 p-3">
-          <h3 className="flex items-center gap-2 text-sm font-medium">
-            <IconTile icon={visual.icon} tone={visual.tone} size="sm" />
-            {title}
-            <Badge variant="secondary" className="ml-auto tabular-nums">
-              {count} 条
-            </Badge>
-          </h3>
-          <ul className="space-y-1.5">
-            {entries.map((item) => {
-              const key = `daily:${item.key}`;
-              const progress = item.progress === undefined
-                ? ''
-                : `${fmt(item.progress)}${item.max === undefined ? '' : `/${fmt(item.max)}`}`;
-              const detail = [item.detail, progress].filter((part) => part !== '').join(' · ');
-              const note = item.availableAt === undefined
-                ? undefined
-                : <Countdown availableAt={item.availableAt} serverNow={serverNow} />;
-              return (
-                <ClaimRow
-                  key={key}
-                  title={item.name}
-                  detail={detail}
-                  verdict={item.judgment.verdict}
-                  reason={item.judgment.reason}
-                  note={note}
-                  ad={item.ad}
-                  pending={pendingKey === key}
-                  disabled={!online}
-                  error={claimError?.key === key ? claimError.message : undefined}
-                  onClaim={() => onClaim({ kind: 'daily', key: item.key })}
-                />
-              );
-            })}
-          </ul>
-        </section>
+          <section key={group} className="min-w-0 space-y-2 rounded-xl border bg-muted/15 p-3">
+            <h3 className="flex items-center gap-2 text-sm font-medium">
+              <IconTile icon={visual.icon} tone={visual.tone} size="sm" />
+              {title}
+              <Badge variant="secondary" className="ml-auto tabular-nums">
+                {count} 条
+              </Badge>
+            </h3>
+            <ul className="space-y-1.5">
+              {entries.map((item) => {
+                const key = `daily:${item.key}`;
+                const progress =
+                  item.progress === undefined
+                    ? ''
+                    : `${fmt(item.progress)}${item.max === undefined ? '' : `/${fmt(item.max)}`}`;
+                const detail = [item.detail, progress].filter((part) => part !== '').join(' · ');
+                const note =
+                  item.availableAt === undefined ? undefined : (
+                    <Countdown availableAt={item.availableAt} serverNow={serverNow} />
+                  );
+                return (
+                  <ClaimRow
+                    key={key}
+                    title={item.name}
+                    detail={detail}
+                    verdict={item.judgment.verdict}
+                    reason={item.judgment.reason}
+                    note={note}
+                    ad={item.ad}
+                    pending={pendingKey === key}
+                    disabled={!online}
+                    error={claimError?.key === key ? claimError.message : undefined}
+                    onClaim={() => onClaim({ kind: 'daily', key: item.key })}
+                  />
+                );
+              })}
+            </ul>
+          </section>
         );
       })}
     </div>

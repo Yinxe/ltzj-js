@@ -4,7 +4,17 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CircleAlert, CircleCheck, KeyRound, LoaderCircle, Mail, Send, ShieldCheck, UserPlus, UserRound } from 'lucide-react';
+import {
+  CircleAlert,
+  CircleCheck,
+  KeyRound,
+  LoaderCircle,
+  Mail,
+  Send,
+  ShieldCheck,
+  UserPlus,
+  UserRound,
+} from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -118,9 +128,14 @@ export function Register() {
                   {secondsLeft > 0 ? `${secondsLeft} 秒后重发` : sending ? '发送中…' : '获取验证码'}
                 </Button>
               </div>
-              {email.trim() !== '' && !emailOk && <p className="text-xs text-muted-foreground">邮箱需以 @qq.com 结尾</p>}
+              {email.trim() !== '' && !emailOk && (
+                <p className="text-xs text-muted-foreground">邮箱需以 @qq.com 结尾</p>
+              )}
               {codeError && (
-                <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+                <p
+                  className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive"
+                  role="alert"
+                >
                   <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
                   <span className="break-words">{codeError}</span>
                 </p>
@@ -192,12 +207,19 @@ export function Register() {
               </div>
             </div>
             {error && (
-              <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+              <p
+                className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive"
+                role="alert"
+              >
                 <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
                 <span className="break-words">{error}</span>
               </p>
             )}
-            <Button type="submit" className="mt-1 shadow-sm" disabled={pending || !emailOk || code.trim() === '' || password === ''}>
+            <Button
+              type="submit"
+              className="mt-1 shadow-sm"
+              disabled={pending || !emailOk || code.trim() === '' || password === ''}
+            >
               {pending ? <LoaderCircle className="animate-spin" /> : <UserPlus />}
               {pending ? '注册中…' : '注册并登录'}
             </Button>

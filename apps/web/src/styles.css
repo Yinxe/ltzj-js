@@ -7,141 +7,145 @@
 
 /* Geist 没有 CJK 字形：控制台文本回退到系统的中文字体 */
 @theme inline {
-  --font-sans: 'Geist Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+  --font-sans: "Geist Variable", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
 }
 
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar: var(--sidebar);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
-    --color-ring: var(--ring);
-    --color-input: var(--input);
-    --color-border: var(--border);
-    --color-destructive: var(--destructive);
-    --color-accent-foreground: var(--accent-foreground);
-    --color-accent: var(--accent);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-muted: var(--muted);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-primary: var(--primary);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-popover: var(--popover);
-    --color-card-foreground: var(--card-foreground);
-    --color-card: var(--card);
-    --color-foreground: var(--foreground);
-    --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
+  --font-heading: var(--font-sans);
+  --font-sans: "Geist Variable", sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 :root {
-    color-scheme: light;
-    /* 滚动条（见 base 层）：跟随主题的半透明滑块 */
-    --scrollbar-thumb: oklch(0.42 0.04 263 / 22%);
-    --scrollbar-thumb-hover: oklch(0.42 0.06 263 / 38%);
-    --background: oklch(0.985 0.004 265);
-    --foreground: oklch(0.18 0.025 265);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.18 0.025 265);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.18 0.025 265);
-    --primary: oklch(0.55 0.2 263);
-    --primary-foreground: oklch(0.985 0.002 255);
-    --secondary: oklch(0.955 0.012 258);
-    --secondary-foreground: oklch(0.26 0.03 263);
-    --muted: oklch(0.955 0.01 258);
-    --muted-foreground: oklch(0.5 0.022 262);
-    --accent: oklch(0.945 0.022 258);
-    --accent-foreground: oklch(0.26 0.05 263);
-    --destructive: oklch(0.58 0.23 27);
-    --border: oklch(0.905 0.012 260);
-    --input: oklch(0.905 0.012 260);
-    --ring: oklch(0.62 0.17 263);
-    --chart-1: oklch(0.58 0.2 263);
-    --chart-2: oklch(0.68 0.16 200);
-    --chart-3: oklch(0.68 0.16 155);
-    --chart-4: oklch(0.76 0.16 75);
-    --chart-5: oklch(0.63 0.22 15);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0.004 265);
-    --sidebar-foreground: oklch(0.18 0.025 265);
-    --sidebar-primary: oklch(0.55 0.2 263);
-    --sidebar-primary-foreground: oklch(0.985 0.002 255);
-    --sidebar-accent: oklch(0.945 0.022 258);
-    --sidebar-accent-foreground: oklch(0.26 0.05 263);
-    --sidebar-border: oklch(0.905 0.012 260);
-    --sidebar-ring: oklch(0.62 0.17 263);
+  color-scheme: light;
+  /* 滚动条（见 base 层）：跟随主题的半透明滑块 */
+  --scrollbar-thumb: oklch(0.42 0.04 263 / 22%);
+  --scrollbar-thumb-hover: oklch(0.42 0.06 263 / 38%);
+  --background: oklch(0.985 0.004 265);
+  --foreground: oklch(0.18 0.025 265);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.18 0.025 265);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.18 0.025 265);
+  --primary: oklch(0.55 0.2 263);
+  --primary-foreground: oklch(0.985 0.002 255);
+  --secondary: oklch(0.955 0.012 258);
+  --secondary-foreground: oklch(0.26 0.03 263);
+  --muted: oklch(0.955 0.01 258);
+  --muted-foreground: oklch(0.5 0.022 262);
+  --accent: oklch(0.945 0.022 258);
+  --accent-foreground: oklch(0.26 0.05 263);
+  --destructive: oklch(0.58 0.23 27);
+  --border: oklch(0.905 0.012 260);
+  --input: oklch(0.905 0.012 260);
+  --ring: oklch(0.62 0.17 263);
+  --chart-1: oklch(0.58 0.2 263);
+  --chart-2: oklch(0.68 0.16 200);
+  --chart-3: oklch(0.68 0.16 155);
+  --chart-4: oklch(0.76 0.16 75);
+  --chart-5: oklch(0.63 0.22 15);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0.004 265);
+  --sidebar-foreground: oklch(0.18 0.025 265);
+  --sidebar-primary: oklch(0.55 0.2 263);
+  --sidebar-primary-foreground: oklch(0.985 0.002 255);
+  --sidebar-accent: oklch(0.945 0.022 258);
+  --sidebar-accent-foreground: oklch(0.26 0.05 263);
+  --sidebar-border: oklch(0.905 0.012 260);
+  --sidebar-ring: oklch(0.62 0.17 263);
 }
 
 .dark {
-    color-scheme: dark;
-    --scrollbar-thumb: oklch(0.94 0.02 260 / 16%);
-    --scrollbar-thumb-hover: oklch(0.94 0.02 260 / 30%);
-    --background: oklch(0.155 0.015 265);
-    --foreground: oklch(0.97 0.004 255);
-    --card: oklch(0.205 0.018 265);
-    --card-foreground: oklch(0.97 0.004 255);
-    --popover: oklch(0.205 0.018 265);
-    --popover-foreground: oklch(0.97 0.004 255);
-    --primary: oklch(0.68 0.17 263);
-    --primary-foreground: oklch(0.16 0.02 265);
-    --secondary: oklch(0.27 0.02 262);
-    --secondary-foreground: oklch(0.96 0.005 255);
-    --muted: oklch(0.26 0.018 262);
-    --muted-foreground: oklch(0.72 0.015 260);
-    --accent: oklch(0.29 0.03 263);
-    --accent-foreground: oklch(0.97 0.004 255);
-    --destructive: oklch(0.7 0.19 22);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.65 0.15 263);
-    --chart-1: oklch(0.7 0.17 263);
-    --chart-2: oklch(0.76 0.14 200);
-    --chart-3: oklch(0.74 0.14 155);
-    --chart-4: oklch(0.8 0.14 75);
-    --chart-5: oklch(0.72 0.18 15);
-    --sidebar: oklch(0.205 0.018 265);
-    --sidebar-foreground: oklch(0.97 0.004 255);
-    --sidebar-primary: oklch(0.68 0.17 263);
-    --sidebar-primary-foreground: oklch(0.16 0.02 265);
-    --sidebar-accent: oklch(0.29 0.03 263);
-    --sidebar-accent-foreground: oklch(0.97 0.004 255);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.65 0.15 263);
+  color-scheme: dark;
+  --scrollbar-thumb: oklch(0.94 0.02 260 / 16%);
+  --scrollbar-thumb-hover: oklch(0.94 0.02 260 / 30%);
+  --background: oklch(0.155 0.015 265);
+  --foreground: oklch(0.97 0.004 255);
+  --card: oklch(0.205 0.018 265);
+  --card-foreground: oklch(0.97 0.004 255);
+  --popover: oklch(0.205 0.018 265);
+  --popover-foreground: oklch(0.97 0.004 255);
+  --primary: oklch(0.68 0.17 263);
+  --primary-foreground: oklch(0.16 0.02 265);
+  --secondary: oklch(0.27 0.02 262);
+  --secondary-foreground: oklch(0.96 0.005 255);
+  --muted: oklch(0.26 0.018 262);
+  --muted-foreground: oklch(0.72 0.015 260);
+  --accent: oklch(0.29 0.03 263);
+  --accent-foreground: oklch(0.97 0.004 255);
+  --destructive: oklch(0.7 0.19 22);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.65 0.15 263);
+  --chart-1: oklch(0.7 0.17 263);
+  --chart-2: oklch(0.76 0.14 200);
+  --chart-3: oklch(0.74 0.14 155);
+  --chart-4: oklch(0.8 0.14 75);
+  --chart-5: oklch(0.72 0.18 15);
+  --sidebar: oklch(0.205 0.018 265);
+  --sidebar-foreground: oklch(0.97 0.004 255);
+  --sidebar-primary: oklch(0.68 0.17 263);
+  --sidebar-primary-foreground: oklch(0.16 0.02 265);
+  --sidebar-accent: oklch(0.29 0.03 263);
+  --sidebar-accent-foreground: oklch(0.97 0.004 255);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.65 0.15 263);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
   body {
     @apply bg-background text-foreground;
-    background-image: radial-gradient(64rem 32rem at 50% -14rem, color-mix(in oklch, var(--primary) 13%, transparent), transparent 72%);
+    background-image: radial-gradient(
+      64rem 32rem at 50% -14rem,
+      color-mix(in oklch, var(--primary) 13%, transparent),
+      transparent 72%
+    );
     background-attachment: fixed;
     background-repeat: no-repeat;
-    }
+  }
   html {
     @apply font-sans;
-    }
+  }
   /*
    * 滚动条。Chromium / Safari 使用 WebKit 伪元素：细长圆角滑块并留有
    * 呼吸空间，轨道透明。Firefox 没有这类伪元素，因此改用

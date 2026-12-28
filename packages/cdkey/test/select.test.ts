@@ -26,9 +26,18 @@ test('isExpired: the expiry day itself is still good, until it is over in Beijin
 
 test('activeCdkeys, expiredCdkeys and newCdkeys pick from a list', () => {
   const at = Date.UTC(2026, 11, 31, 10);
-  assert.deepEqual(activeCdkeys(codes, at).map((entry) => entry.code), ['last', 'forever', 'unknown', 'bare', 'star']);
-  assert.deepEqual(expiredCdkeys(codes, at).map((entry) => entry.code), ['old']);
-  assert.deepEqual(newCdkeys(codes).map((entry) => entry.code), ['star']);
+  assert.deepEqual(
+    activeCdkeys(codes, at).map((entry) => entry.code),
+    ['last', 'forever', 'unknown', 'bare', 'star'],
+  );
+  assert.deepEqual(
+    expiredCdkeys(codes, at).map((entry) => entry.code),
+    ['old'],
+  );
+  assert.deepEqual(
+    newCdkeys(codes).map((entry) => entry.code),
+    ['star'],
+  );
   assert.deepEqual(activeCdkeys([], at), []);
 });
 

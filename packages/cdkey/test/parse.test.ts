@@ -21,8 +21,11 @@ test('parseEnvelope: anything else is RunJS saying no, or not the answer', () =>
     [JSON.stringify({ code: 0, data: { js: { source: 3 } } }), 'parse', undefined, /no JS source/],
   ];
   for (const [text, kind, code, message] of cases) {
-    assert.throws(() => parseEnvelope(text), (err: unknown) =>
-      err instanceof CdkeyError && err.kind === kind && err.code === code && message.test(err.message));
+    assert.throws(
+      () => parseEnvelope(text),
+      (err: unknown) =>
+        err instanceof CdkeyError && err.kind === kind && err.code === code && message.test(err.message),
+    );
   }
 });
 
@@ -30,7 +33,10 @@ test('parseExpiry: 永久, a date, and what cannot be read', () => {
   assert.deepEqual(parseExpiry('永久'), { permanent: true, text: '永久' });
   // 这一天按北京时间整体计算：2026/12/31 在 2027-01-01T00:00:00+08:00 结束
   assert.deepEqual(parseExpiry('2026/12/31'), {
-    permanent: false, text: '2026/12/31', date: '2026-12-31', endsAt: Date.UTC(2026, 11, 31, 16),
+    permanent: false,
+    text: '2026/12/31',
+    date: '2026-12-31',
+    endsAt: Date.UTC(2026, 11, 31, 16),
   });
   // 各部分之间可用 `-` 和 `.`，可不补零，前后可有空白
   assert.equal(parseExpiry('2027-1-31')?.endsAt, Date.UTC(2027, 0, 31, 16));
@@ -58,24 +64,44 @@ test('parseCdkeys reads the list of 2026-12-26', () => {
   };
   // `r` 与 `rewardKeyMap` 对齐：填充的两个槽位是前两个
   assert.deepEqual(byCode('vip111'), {
-    code: 'vip111', rewards: [{ name: '钻石', amount: 20 }, { name: '金币', amount: 2000 }],
-    expiry: { permanent: true, text: '永久' }, isNew: false,
+    code: 'vip111',
+    rewards: [
+      { name: '钻石', amount: 20 },
+      { name: '金币', amount: 2000 },
+    ],
+    expiry: { permanent: true, text: '永久' },
+    isNew: false,
   });
   // 空槽位在各自位置被略过
-  assert.deepEqual(byCode('vip222').rewards, [{ name: '体力', amount: 50 }, { name: '扫荡卡', amount: 10 }]);
-  assert.deepEqual(byCode('vip333').rewards, [{ name: '银钥匙', amount: 10 }, { name: '金钥匙', amount: 1 }]);
+  assert.deepEqual(byCode('vip222').rewards, [
+    { name: '体力', amount: 50 },
+    { name: '扫荡卡', amount: 10 },
+  ]);
+  assert.deepEqual(byCode('vip333').rewards, [
+    { name: '银钥匙', amount: 10 },
+    { name: '金钥匙', amount: 1 },
+  ]);
   // 带日期和备注的兑换码
   assert.deepEqual(byCode('rBoMjEUS'), {
     code: 'rBoMjEUS',
     rewards: [
-      { name: '钻石', amount: 166 }, { name: '金币', amount: 6666 }, { name: '体力', amount: 66 }, { name: '扫荡卡', amount: 6 },
-      { name: '银钥匙', amount: 6 }, { name: '爆弹', amount: 6 }, { name: '次级魔方', amount: 6 },
+      { name: '钻石', amount: 166 },
+      { name: '金币', amount: 6666 },
+      { name: '体力', amount: 66 },
+      { name: '扫荡卡', amount: 6 },
+      { name: '银钥匙', amount: 6 },
+      { name: '爆弹', amount: 6 },
+      { name: '次级魔方', amount: 6 },
     ],
     expiry: { permanent: false, text: '2026/12/31', date: '2026-12-31', endsAt: Date.UTC(2026, 11, 31, 16) },
-    note: '6烈火,6圣光,6灰烬,6小矿石', isNew: false,
+    note: '6烈火,6圣光,6灰烬,6小矿石',
+    isNew: false,
   });
   // `n` 标记新增项；保留源数据的顺序
-  assert.deepEqual(document.codes.filter((code) => code.isNew).map((code) => code.code), ['FFkCg5H7', 'ZikLZKIk', 'BZClRsVp']);
+  assert.deepEqual(
+    document.codes.filter((code) => code.isNew).map((code) => code.code),
+    ['FFkCg5H7', 'ZikLZKIk', 'BZClRsVp'],
+  );
   assert.equal(document.codes[0]?.code, 'vip111');
   assert.equal(document.codes.at(-1)?.code, 'BZClRsVp');
 });
@@ -87,27 +113,45 @@ test('a row without the optional fields is still a code', () => {
 });
 
 test('rewards are read by slot, and kept as written when they are not numbers', () => {
-  const { codes, rewardKeys } = parseCdkeys(JSON.stringify({
-    rewardKeyMap: ['钻石', '金币', 3],
-    data: [{ c: ' a1 ', r: [1, ' 2 ', null, '', '一套'] }],
-  }));
+  const { codes, rewardKeys } = parseCdkeys(
+    JSON.stringify({
+      rewardKeyMap: ['钻石', '金币', 3],
+      data: [{ c: ' a1 ', r: [1, ' 2 ', null, '', '一套'] }],
+    }),
+  );
   assert.deepEqual(rewardKeys, ['钻石', '金币']);
   assert.equal(codes[0]?.code, 'a1', 'blanks around a code do not count');
   assert.deepEqual(codes[0]?.rewards, [
-    { name: '钻石', amount: 1 }, { name: '金币', amount: 2 }, { name: '#4', amount: 0, text: '一套' },
+    { name: '钻石', amount: 1 },
+    { name: '金币', amount: 2 },
+    { name: '#4', amount: 0, text: '一套' },
   ]);
 });
 
 test('the note and the new mark', () => {
-  const { codes } = parseCdkeys(JSON.stringify({ data: [{ c: 'a', t: 'x', n: 1 }, { c: 'b', t: ' ', n: false }] }));
-  assert.deepEqual(codes.map((code) => [code.note, code.isNew]), [['x', true], [undefined, false]]);
+  const { codes } = parseCdkeys(
+    JSON.stringify({
+      data: [
+        { c: 'a', t: 'x', n: 1 },
+        { c: 'b', t: ' ', n: false },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    codes.map((code) => [code.note, code.isNew]),
+    [
+      ['x', true],
+      [undefined, false],
+    ],
+  );
 });
 
 test('a row that is not a code is refused, saying which one', () => {
   for (const row of [{ r: ['1'] }, { c: '' }, { c: '  ' }, { c: 7 }, null, 'x']) {
     assert.throws(
       () => parseCdkeys(JSON.stringify({ data: [{ c: 'ok' }, row] })),
-      (err: unknown) => err instanceof CdkeyError && err.kind === 'parse' && err.message === 'data[1] has no code ("c")',
+      (err: unknown) =>
+        err instanceof CdkeyError && err.kind === 'parse' && err.message === 'data[1] has no code ("c")',
     );
   }
 });

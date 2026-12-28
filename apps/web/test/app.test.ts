@@ -81,8 +81,14 @@ test('POST /api/echo: only admins may broadcast; a valid body is given back', as
   assert.equal(body.event.kind, 'echo');
   assert.equal(body.event.data.message, 'hello', 'whitespace is trimmed by the schema');
   assert.equal(seen[0], 'echo:hello', 'the echo is the first event; the request log follows with its own');
-  assert.ok(seen.some((line) => line.startsWith('request:')), 'the answered request is broadcast too');
-  assert.ok(lines.some((line) => line.startsWith('POST /api/echo 200')), `one line per request: ${JSON.stringify(lines)}`);
+  assert.ok(
+    seen.some((line) => line.startsWith('request:')),
+    'the answered request is broadcast too',
+  );
+  assert.ok(
+    lines.some((line) => line.startsWith('POST /api/echo 200')),
+    `one line per request: ${JSON.stringify(lines)}`,
+  );
 });
 
 test('POST /api/echo: what does not validate is a 400 with the issues, and is not broadcast', async () => {
@@ -113,7 +119,10 @@ test('an unknown API path is a JSON 404; the request log leaves the event stream
   assert.deepEqual(await response.json(), { error: 'not found' });
   await app.request('/api/events', { method: 'POST' });
   await app.request('/api');
-  assert.ok(lines.some((line) => line.startsWith('GET /api/nope 404')), `logged: ${JSON.stringify(lines)}`);
+  assert.ok(
+    lines.some((line) => line.startsWith('GET /api/nope 404')),
+    `logged: ${JSON.stringify(lines)}`,
+  );
   assert.deepEqual(kinds, ['request', 'request'], '/api/nope and /api: the stream path itself is not reported');
 });
 
@@ -165,8 +174,15 @@ test('with a client directory: the files, long-lived under /assets/, and index.h
     assert.equal(api.status, 404, 'an unknown API path stays a JSON 404');
     assert.deepEqual(await api.json(), { error: 'not found' });
 
-    assert.ok(lines.some((line) => line.startsWith('GET /game 200')), `every request is logged: ${JSON.stringify(lines)}`);
-    assert.deepEqual(events, ['/api/nope'], 'only API calls are broadcast; pages and assets stay out of the event stream');
+    assert.ok(
+      lines.some((line) => line.startsWith('GET /game 200')),
+      `every request is logged: ${JSON.stringify(lines)}`,
+    );
+    assert.deepEqual(
+      events,
+      ['/api/nope'],
+      'only API calls are broadcast; pages and assets stay out of the event stream',
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -179,7 +195,10 @@ test('a missing client directory is the same as none', async () => {
 });
 
 /** 从响应中读取服务器发送事件直到收到 `count` 个；注释被忽略。 */
-async function readEvents(response: Response, count: number): Promise<Array<{ event?: string; id?: string; data: string }>> {
+async function readEvents(
+  response: Response,
+  count: number,
+): Promise<Array<{ event?: string; id?: string; data: string }>> {
   assert.ok(response.body, 'the stream has a body');
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -234,7 +253,10 @@ test('GET /api/events: admins only; ready first, then every event; a reconnect g
   bus.publish('echo', { message: 'one' });
   bus.publish('request', { status: 200 });
   const events = await reading;
-  assert.deepEqual(events.map((event) => event.event), ['ready', 'echo']);
+  assert.deepEqual(
+    events.map((event) => event.event),
+    ['ready', 'echo'],
+  );
   assert.equal(JSON.parse(events[1]!.data).data.message, 'one');
 
   // 使用 Last-Event-ID base+1 重连时已拥有 echo 事件：错过的是 request 事件。
@@ -243,9 +265,14 @@ test('GET /api/events: admins only; ready first, then every event; a reconnect g
     headers: { cookie: admin.cookie, 'Last-Event-ID': String(base + 1) },
   });
   const caughtUp = await readEvents(reconnect, 2);
-  assert.deepEqual(caughtUp.map((event) => [event.event, event.id]), [
-    ['request', String(base + 2)], ['ready', undefined],
-  ], 'after the echo: the request; the echo was already delivered');
+  assert.deepEqual(
+    caughtUp.map((event) => [event.event, event.id]),
+    [
+      ['request', String(base + 2)],
+      ['ready', undefined],
+    ],
+    'after the echo: the request; the echo was already delivered',
+  );
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(bus.listenerCount, 0, `listeners left behind: ${bus.listenerCount}`);
 });
@@ -265,10 +292,15 @@ test('GET /api/game/events: signed-in users only get their own account events', 
   bus.publish('qr', { id: 'bob-qr' }, { ownerId: bob.user.id });
   bus.publish('account', { action: 'online', accountId: 9 }, { ownerId: bob.user.id });
   const events = await reading;
-  assert.deepEqual(events.map((event) => event.event), ['ready', 'qr', 'account']);
-  assert.deepEqual(events.slice(1).map((event) => JSON.parse(event.data).data.id ?? JSON.parse(event.data).data.accountId), [
-    'bob-qr', 9,
-  ], 'global and other users\' events stay off the game stream');
+  assert.deepEqual(
+    events.map((event) => event.event),
+    ['ready', 'qr', 'account'],
+  );
+  assert.deepEqual(
+    events.slice(1).map((event) => JSON.parse(event.data).data.id ?? JSON.parse(event.data).data.accountId),
+    ['bob-qr', 9],
+    "global and other users' events stay off the game stream",
+  );
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(bus.listenerCount, 0, `listeners left behind: ${bus.listenerCount}`);
 });

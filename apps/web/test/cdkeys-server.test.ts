@@ -52,10 +52,13 @@ test('CdkeyService.refresh keeps every code, marks delisted ones and records met
   assert.equal(first.count, 2);
   assert.equal(calls, 1);
   let entries = service.entries();
-  assert.deepEqual(entries.map((entry) => [entry.code, entry.listed, entry.firstSeenAt, entry.isNew]), [
-    ['A', true, NOW, true],
-    ['B', true, NOW, false],
-  ]);
+  assert.deepEqual(
+    entries.map((entry) => [entry.code, entry.listed, entry.firstSeenAt, entry.isNew]),
+    [
+      ['A', true, NOW, true],
+      ['B', true, NOW, false],
+    ],
+  );
   assert.deepEqual(entries[0]?.rewards, [{ name: '钻石', amount: 20 }]);
   assert.equal(entries[0]?.expiry.endsAt, Date.UTC(2026, 5, 10, 16));
   let meta = service.meta();
@@ -74,14 +77,21 @@ test('CdkeyService.refresh keeps every code, marks delisted ones and records met
   assert.equal(second.ok, true);
   assert.equal(second.count, 2);
   entries = service.entries();
-  assert.deepEqual(entries.map((entry) => [entry.code, entry.listed, entry.firstSeenAt, entry.lastSeenAt, entry.isNew]), [
-    ['A', false, NOW, NOW, true],
-    ['B', true, NOW, NOW + 1000, true],
-    ['C', true, NOW + 1000, NOW + 1000, false],
-  ]);
+  assert.deepEqual(
+    entries.map((entry) => [entry.code, entry.listed, entry.firstSeenAt, entry.lastSeenAt, entry.isNew]),
+    [
+      ['A', false, NOW, NOW, true],
+      ['B', true, NOW, NOW + 1000, true],
+      ['C', true, NOW + 1000, NOW + 1000, false],
+    ],
+  );
   assert.deepEqual(entries.find((entry) => entry.code === 'B')?.rewards, [{ name: '金币', amount: 900 }]);
   assert.equal(service.meta().fetchedAt, NOW + 1000);
-  assert.deepEqual(service.valid(now).map((entry) => entry.code), ['B', 'C'], 'delisted A is not valid');
+  assert.deepEqual(
+    service.valid(now).map((entry) => entry.code),
+    ['B', 'C'],
+    'delisted A is not valid',
+  );
 
   // 获取失败时保留兑换码和上一次成功的元数据，同时记录错误
   now = NOW + 2000;
@@ -93,8 +103,15 @@ test('CdkeyService.refresh keeps every code, marks delisted ones and records met
   assert.equal(meta.fetchedAt, NOW + 1000, 'the last successful fetch time stays');
   assert.equal(meta.lastAttemptAt, NOW + 2000);
   assert.match(meta.error ?? '', /HTTP 500/);
-  assert.deepEqual(service.entries().map((entry) => entry.code), ['A', 'B', 'C']);
-  assert.equal(service.entries().find((entry) => entry.code === 'B')?.listed, true, 'B stays listed from the last success');
+  assert.deepEqual(
+    service.entries().map((entry) => entry.code),
+    ['A', 'B', 'C'],
+  );
+  assert.equal(
+    service.entries().find((entry) => entry.code === 'B')?.listed,
+    true,
+    'B stays listed from the last success',
+  );
 
   // 下一次成功会清除错误
   now = NOW + 3000;
@@ -104,11 +121,14 @@ test('CdkeyService.refresh keeps every code, marks delisted ones and records met
   meta = service.meta();
   assert.equal(meta.error, undefined);
   assert.equal(meta.fetchedAt, NOW + 3000);
-  assert.deepEqual(service.entries().map((entry) => [entry.code, entry.listed]), [
-    ['A', false],
-    ['B', true],
-    ['C', false],
-  ]);
+  assert.deepEqual(
+    service.entries().map((entry) => [entry.code, entry.listed]),
+    [
+      ['A', false],
+      ['B', true],
+      ['C', false],
+    ],
+  );
   store.close();
 });
 
@@ -117,7 +137,10 @@ test('CdkeyService.start fetches immediately and stop clears the timer', async (
   let calls = 0;
   const fetch: Fetch = async () => {
     calls += 1;
-    return new Response(envelope([{ c: 'A', e: '永久' }]), { status: 200, headers: { 'content-type': 'application/json' } });
+    return new Response(envelope([{ c: 'A', e: '永久' }]), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
   };
   const service = new CdkeyService({ store, fetch, now: () => NOW, intervalMs: 60_000 });
   service.start();
@@ -125,7 +148,10 @@ test('CdkeyService.start fetches immediately and stop clears the timer', async (
   await waitFor(() => calls === 1);
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(calls, 1);
-  assert.deepEqual(service.entries().map((entry) => entry.code), ['A']);
+  assert.deepEqual(
+    service.entries().map((entry) => entry.code),
+    ['A'],
+  );
   service.stop();
   store.close();
 });
@@ -134,14 +160,44 @@ test('Store keeps used cdkeys per game account and keeps the first success', () 
   const store = new Store({ path: ':memory:' });
   const user = store.createUser({ email: 'u@qq.com', name: 'u', passwordHash: 'h', role: 'admin', now: 1 });
   const account = store.createGameAccount({
-    userId: user.id, openId: 'open-a', url: '', uid: 'u1', sid: '', serverId: null, flowType: null,
-    registered: null, loggedInAt: null, deviceId: 'a'.repeat(32), xsdkUid: 'sdk-a', xsdkToken: 'tok',
-    name: 'n', loginName: 'l', wxOpenId: null, accountType: '4', newAccount: 0, now: 1,
+    userId: user.id,
+    openId: 'open-a',
+    url: '',
+    uid: 'u1',
+    sid: '',
+    serverId: null,
+    flowType: null,
+    registered: null,
+    loggedInAt: null,
+    deviceId: 'a'.repeat(32),
+    xsdkUid: 'sdk-a',
+    xsdkToken: 'tok',
+    name: 'n',
+    loginName: 'l',
+    wxOpenId: null,
+    accountType: '4',
+    newAccount: 0,
+    now: 1,
   });
   const other = store.createGameAccount({
-    userId: user.id, openId: 'open-b', url: '', uid: 'u2', sid: '', serverId: null, flowType: null,
-    registered: null, loggedInAt: null, deviceId: 'b'.repeat(32), xsdkUid: 'sdk-b', xsdkToken: 'tok',
-    name: 'n', loginName: 'l', wxOpenId: null, accountType: '4', newAccount: 0, now: 1,
+    userId: user.id,
+    openId: 'open-b',
+    url: '',
+    uid: 'u2',
+    sid: '',
+    serverId: null,
+    flowType: null,
+    registered: null,
+    loggedInAt: null,
+    deviceId: 'b'.repeat(32),
+    xsdkUid: 'sdk-b',
+    xsdkToken: 'tok',
+    name: 'n',
+    loginName: 'l',
+    wxOpenId: null,
+    accountType: '4',
+    newAccount: 0,
+    now: 1,
   });
   assert.equal(store.markCdkeyUsed({ accountId: account.id, code: 'A', usedAt: 100, message: 'ok' }), true);
   assert.equal(store.markCdkeyUsed({ accountId: account.id, code: 'A', usedAt: 200, message: 'again' }), false);

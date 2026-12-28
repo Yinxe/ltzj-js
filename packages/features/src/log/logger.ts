@@ -2,7 +2,13 @@
 
 import {
   LEVEL_ORDER,
-  type LevelName, type LogFields, type Logger, type LogMethod, type LogRecord, type LogLevel, type Sink,
+  type LevelName,
+  type LogFields,
+  type Logger,
+  type LogMethod,
+  type LogRecord,
+  type LogLevel,
+  type Sink,
 } from './types.ts';
 import { redact, type Redactor } from './redact.ts';
 
@@ -45,7 +51,9 @@ class Core {
   }
 
   write(scope: string, level: LevelName, message: string, fields: LogFields | undefined): void {
-    const accepting = this.entries.filter((entry) => LEVEL_ORDER[level] >= LEVEL_ORDER[entry.level ?? this.defaultLevel]);
+    const accepting = this.entries.filter(
+      (entry) => LEVEL_ORDER[level] >= LEVEL_ORDER[entry.level ?? this.defaultLevel],
+    );
     if (accepting.length === 0) return;
     const record: LogRecord = { time: this.now(), level, scope, event: fields?.event ?? 'log', message };
     if (fields?.data !== undefined) record.data = this.redactor(fields.data) as Record<string, unknown>;
@@ -100,7 +108,9 @@ export function createLogger(options: LoggerOptions = {}): Logger {
   core.defaultLevel = options.level ?? 'info';
   core.redactor = options.redactor ?? redact;
   core.now = options.now ?? (() => Date.now());
-  core.entries = (options.sinks ?? []).map((item) => (typeof item === 'function' ? { sink: item, level: undefined } : { sink: item.sink, level: item.level }));
+  core.entries = (options.sinks ?? []).map((item) =>
+    typeof item === 'function' ? { sink: item, level: undefined } : { sink: item.sink, level: item.level },
+  );
   return new LoggerImpl(core, '');
 }
 

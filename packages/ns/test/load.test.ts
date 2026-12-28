@@ -38,7 +38,9 @@ test('resolveWasmPath: explicit argument, then $LTZJ_NS_WASM, then the packaged 
   assert.equal(resolveWasmPath(packaged), packaged, 'an explicit path wins over the environment variable');
 
   const missing = path.join(dir, 'missing.wasm');
-  assert.throws(() => resolveWasmPath(missing), { message: `ns.wasm not found at ${missing} (the path passed to loadNs())` });
+  assert.throws(() => resolveWasmPath(missing), {
+    message: `ns.wasm not found at ${missing} (the path passed to loadNs())`,
+  });
   process.env[NS_WASM_ENV] = missing;
   assert.throws(() => resolveWasmPath(), { message: `ns.wasm not found at ${missing} ($${NS_WASM_ENV})` });
 });
@@ -52,20 +54,26 @@ test('wire format of e() and ge(): "LTZJ", 256 bytes, then the payload', async (
   assert.equal(ns.ge(plain).length, cipher.length);
   assert.throws(() => ns.d(cipher), 'd() does not invert e()');
   const values = Array.from({ length: 10 }, () => ns.n());
-  assert.ok(values.every((v) => typeof v === 'number' && Number.isFinite(v)), 'n() returns finite numbers');
+  assert.ok(
+    values.every((v) => typeof v === 'number' && Number.isFinite(v)),
+    'n() returns finite numbers',
+  );
   assert.ok(new Set(values).size > 1, 'n() returns a value that changes between calls');
 });
 
 test('selfCheck passes on the packaged wasm', async () => {
   const result = await selfCheck();
   assert.equal(result.sha256, DOCUMENTED_SHA256);
-  assert.deepEqual(result.checks.map((c) => [c.label, c.ok]), [
-    ['e', true],
-    ['size', true],
-    ['ge', true],
-    ['n gs ga fp', true],
-    ['e again', true],
-    ['d', true],
-  ]);
+  assert.deepEqual(
+    result.checks.map((c) => [c.label, c.ok]),
+    [
+      ['e', true],
+      ['size', true],
+      ['ge', true],
+      ['n gs ga fp', true],
+      ['e again', true],
+      ['d', true],
+    ],
+  );
   assert.equal(result.ok, true);
 });

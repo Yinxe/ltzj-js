@@ -32,9 +32,7 @@ export function CdkeyItem({
   return (
     <li
       className={`relative overflow-hidden rounded-2xl border p-4 transition-colors ${
-        used
-          ? 'border-emerald-500/25 bg-emerald-500/[0.035]'
-          : 'border-border bg-card hover:border-primary/25'
+        used ? 'border-emerald-500/25 bg-emerald-500/[0.035]' : 'border-border bg-card hover:border-primary/25'
       }`}
     >
       {entry.isNew && (
@@ -56,12 +54,14 @@ export function CdkeyItem({
             )}
             {expiringSoon && (
               <Badge tone="amber">
-                <Clock />即将过期
+                <Clock />
+                即将过期
               </Badge>
             )}
             {used && (
               <Badge tone="emerald">
-                <Check />已复制
+                <Check />
+                已复制
               </Badge>
             )}
             {entry.expiry.permanent && <Badge tone="violet">永久</Badge>}

@@ -13,8 +13,8 @@ export type QrImage =
 
 /** 根据魔数判断：`image/jpeg` 或 `image/png`；其他情况为 undefined。 */
 export function imageMime(image: Uint8Array): 'image/jpeg' | 'image/png' | undefined {
-  if (image[0] === 0xFF && image[1] === 0xD8) return 'image/jpeg';
-  if (image[0] === 0x89 && image[1] === 0x50 && image[2] === 0x4E && image[3] === 0x47) return 'image/png';
+  if (image[0] === 0xff && image[1] === 0xd8) return 'image/jpeg';
+  if (image[0] === 0x89 && image[1] === 0x50 && image[2] === 0x4e && image[3] === 0x47) return 'image/png';
   return undefined;
 }
 

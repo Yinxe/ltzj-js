@@ -158,7 +158,12 @@ export function mergeCdkeys(store: CdkeyStore, list: Pick<CdkeyList, 'codes' | '
       ...(existing?.usedAt === undefined ? {} : { usedAt: existing.usedAt }),
     });
   }
-  return { version: CDKEYS_STORAGE_VERSION, updatedAt: now, updatedAtText: list.updatedAt, codes: [...byCode.values()] };
+  return {
+    version: CDKEYS_STORAGE_VERSION,
+    updatedAt: now,
+    updatedAtText: list.updatedAt,
+    codes: [...byCode.values()],
+  };
 }
 
 /** 复制兑换码时首次将其标记为已使用；之后的复制不改变该时间点。 */
@@ -203,15 +208,23 @@ const byNewFirst = (a: StoredCdkey, b: StoredCdkey): number => Number(b.isNew) -
  * 在列表中的码，新的在前，其次按最近见到时间从新到旧排列。
  * 没有列表时（刷新失败）适用同样的规则，只是成员未知。
  */
-export function partitionCdkeys(store: CdkeyStore, list: Pick<CdkeyList, 'codes'> | undefined, now: number): CdkeyPartition {
+export function partitionCdkeys(
+  store: CdkeyStore,
+  list: Pick<CdkeyList, 'codes'> | undefined,
+  now: number,
+): CdkeyPartition {
   const isActive = (entry: StoredCdkey): boolean => !entry.expiry.permanent && !isExpired(entry, now);
   if (list === undefined) {
     const active = store.codes.filter(isActive).sort((a, b) => byNewFirst(a, b) || byExpiryDesc(a, b));
-    const history = store.codes.filter((entry) => !isActive(entry)).sort((a, b) => byNewFirst(a, b) || byLastSeenDesc(a, b));
+    const history = store.codes
+      .filter((entry) => !isActive(entry))
+      .sort((a, b) => byNewFirst(a, b) || byLastSeenDesc(a, b));
     return { active, history };
   }
   const order = new Map<string, number>();
-  list.codes.forEach((cdkey, index) => order.set(cdkey.code, index));
+  list.codes.forEach((cdkey, index) => {
+    order.set(cdkey.code, index);
+  });
   const active: StoredCdkey[] = [];
   const history: StoredCdkey[] = [];
   for (const entry of store.codes) {

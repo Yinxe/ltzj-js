@@ -6,8 +6,29 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft, Boxes, ChartColumn, ChevronDown, CircleAlert, Clock, Gem, Gift, Hash, KeyRound, LogIn, Power, PowerOff,
-  QrCode, RefreshCw, ScrollText, Server, Shield, ShoppingCart, Swords, UserRound, X, type LucideIcon,
+  ArrowLeft,
+  Boxes,
+  ChartColumn,
+  ChevronDown,
+  CircleAlert,
+  Clock,
+  Gem,
+  Gift,
+  Hash,
+  KeyRound,
+  LogIn,
+  Power,
+  PowerOff,
+  QrCode,
+  RefreshCw,
+  ScrollText,
+  Server,
+  Shield,
+  ShoppingCart,
+  Swords,
+  UserRound,
+  X,
+  type LucideIcon,
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -21,7 +42,13 @@ import { QrPanel } from '@/components/game/QrPanel';
 import { api, ApiError } from '@/lib/api';
 import { useServerEvents } from '@/lib/sse';
 import type {
-  AccountDetail as Detail, AccountEventData, AccountRewards, ClaimInput, GameLogEntry, QrState, ReloginAddedData,
+  AccountDetail as Detail,
+  AccountEventData,
+  AccountRewards,
+  ClaimInput,
+  GameLogEntry,
+  QrState,
+  ReloginAddedData,
 } from '@shared/schemas';
 import { cn } from 'cn';
 import { AccountInfoModule } from './account/AccountInfoModule';
@@ -37,7 +64,17 @@ import { claimableShopCount, ShopModule } from './account/ShopModule';
 
 type ModuleId = 'account' | 'player' | 'rewards' | 'shop' | 'guild' | 'cdkey' | 'sweep' | 'logs' | 'more';
 
-const MODULE_IDS: readonly ModuleId[] = ['account', 'player', 'rewards', 'shop', 'guild', 'cdkey', 'sweep', 'logs', 'more'];
+const MODULE_IDS: readonly ModuleId[] = [
+  'account',
+  'player',
+  'rewards',
+  'shop',
+  'guild',
+  'cdkey',
+  'sweep',
+  'logs',
+  'more',
+];
 const MODULE_DEFAULT: ModuleId = 'account';
 
 /** 路由的 `?module=`：链接（概览快捷方式）指向要打开的模块；未知值回退到默认。 */
@@ -96,7 +133,9 @@ function claimKey(input: ClaimInput): string {
 function claimLabel(input: ClaimInput, rewards: AccountRewards | null): string {
   if (rewards === null) return '奖励';
   if (input.kind === 'reward') {
-    return rewards.rewards.find((item) => item.type === input.type && item.id === input.id)?.name ?? `奖励 #${input.id}`;
+    return (
+      rewards.rewards.find((item) => item.type === input.type && item.id === input.id)?.name ?? `奖励 #${input.id}`
+    );
   }
   if (input.kind === 'actionAward') {
     return rewards.actionAwards.find((item) => item.actionId === input.actionId)?.name ?? `行动奖励 #${input.actionId}`;
@@ -138,7 +177,10 @@ function mergeLogs(a: readonly GameLogEntry[], b: readonly GameLogEntry[]): Game
  * 没有基准值时为 `undefined`；`active` 关闭时停止计时（没有倒计时时）。
  */
 function useServerClock(serverNow: number | undefined, active: boolean): number | undefined {
-  const anchor = useMemo(() => (serverNow === undefined ? undefined : { server: serverNow, local: Date.now() }), [serverNow]);
+  const anchor = useMemo(
+    () => (serverNow === undefined ? undefined : { server: serverNow, local: Date.now() }),
+    [serverNow],
+  );
   const [, setTick] = useState(0);
   useEffect(() => {
     if (!active) return;
@@ -308,6 +350,7 @@ export function AccountDetail() {
   );
 
   // 新的账号路由会重新从第一个模块开始
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 账号路由变化（id）时需要重置模块与日志状态
   useEffect(() => {
     setModulesOpen(false);
     setLogs([]);
@@ -322,13 +365,16 @@ export function AccountDetail() {
   useEffect(() => {
     if (!validId) return;
     let cancelled = false;
-    api.game.logs(id).then((entries) => {
-      if (cancelled) return;
-      setLogs((current) => mergeLogs(entries, current));
-      setLogsError(undefined);
-    }).catch((err) => {
-      if (!cancelled) setLogsError(errorText(err));
-    });
+    api.game
+      .logs(id)
+      .then((entries) => {
+        if (cancelled) return;
+        setLogs((current) => mergeLogs(entries, current));
+        setLogsError(undefined);
+      })
+      .catch((err) => {
+        if (!cancelled) setLogsError(errorText(err));
+      });
     return () => {
       cancelled = true;
     };
@@ -354,7 +400,11 @@ export function AccountDetail() {
       setReloginQr(undefined);
       setNeedsRelogin(false);
       void queryClient.invalidateQueries({ queryKey: ['game', 'accounts'] });
-      toast.add({ title: '已添加新账号', description: '扫码的是另一个游戏账号，已沿用本账号的设备 id 并打开新账号', type: 'success' });
+      toast.add({
+        title: '已添加新账号',
+        description: '扫码的是另一个游戏账号，已沿用本账号的设备 id 并打开新账号',
+        type: 'success',
+      });
       void navigate(`/game/accounts/${data.newAccountId}`);
       return;
     }
@@ -515,9 +565,8 @@ export function AccountDetail() {
   const title = player?.nickname || account.nickname || account.name || `账号 #${account.id}`;
   const pendingClaimKey = claim.isPending && claim.variables !== undefined ? claimKey(claim.variables) : undefined;
   const shopDaily = rewards?.daily.filter(isShopDaily) ?? [];
-  const rewardOnly = rewards === null
-    ? null
-    : { ...rewards, daily: rewards.daily.filter((item) => !isShopDaily(item)) };
+  const rewardOnly =
+    rewards === null ? null : { ...rewards, daily: rewards.daily.filter((item) => !isShopDaily(item)) };
   const badges: Partial<Record<ModuleId, number>> = {
     rewards: claimableRewardCount(rewardOnly),
     shop: claimableShopCount(shopDaily),
@@ -571,9 +620,7 @@ export function AccountDetail() {
       );
     }
     if (activeModule === 'guild') {
-      return (
-        <GuildModule key={account.id} accountId={account.id} online={account.online} player={player} />
-      );
+      return <GuildModule key={account.id} accountId={account.id} online={account.online} player={player} />;
     }
     if (activeModule === 'cdkey') {
       return <CdkeyModule key={account.id} accountId={account.id} online={account.online} />;
@@ -626,7 +673,10 @@ export function AccountDetail() {
               variant="outline"
               size="sm"
               className="border-violet-500/30 text-violet-700 hover:bg-violet-500/10 dark:text-violet-300"
-              disabled={startRelogin.isPending || (reloginQr !== undefined && ['starting', 'qrcode', 'scanned'].includes(reloginQr.status))}
+              disabled={
+                startRelogin.isPending ||
+                (reloginQr !== undefined && ['starting', 'qrcode', 'scanned'].includes(reloginQr.status))
+              }
               title="用当前账号的设备 id 重新扫码登录，保持设备 id 不变"
               onClick={() => {
                 setReloginError(undefined);
@@ -681,7 +731,10 @@ export function AccountDetail() {
       </header>
 
       {actionError !== undefined && (
-        <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+        <p
+          className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive"
+          role="alert"
+        >
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
           <span className="break-words">{actionError}</span>
         </p>
@@ -691,11 +744,16 @@ export function AccountDetail() {
           <CircleAlert />
           <AlertTitle>需要重新扫码登录</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-            <span>自动登录已失效，请点「重新扫码登录」用本账号的设备 id 重新绑定微信，不要去「扫码登录」添加新账号。</span>
+            <span>
+              自动登录已失效，请点「重新扫码登录」用本账号的设备 id 重新绑定微信，不要去「扫码登录」添加新账号。
+            </span>
             <Button
               variant="outline"
               size="sm"
-              disabled={startRelogin.isPending || (reloginQr !== undefined && ['starting', 'qrcode', 'scanned'].includes(reloginQr.status))}
+              disabled={
+                startRelogin.isPending ||
+                (reloginQr !== undefined && ['starting', 'qrcode', 'scanned'].includes(reloginQr.status))
+              }
               onClick={() => {
                 setReloginError(undefined);
                 startRelogin.mutate();
@@ -707,7 +765,10 @@ export function AccountDetail() {
         </Alert>
       )}
       {reloginError !== undefined && (
-        <p className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive" role="alert">
+        <p
+          className="flex items-start gap-1.5 rounded-lg border border-destructive/25 bg-destructive/[0.06] px-2.5 py-2 text-xs text-destructive"
+          role="alert"
+        >
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
           <span className="break-words">{reloginError}</span>
         </p>

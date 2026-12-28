@@ -55,7 +55,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** 防御性地重建已存储的兑换码：本服务写入的行是有效的，但损坏的行会被跳过。 */
-function parseEntry(row: { code: string; dataJson: string; firstSeenAt: number; lastSeenAt: number; listed: boolean }): CdkeyCatalogEntry {
+function parseEntry(row: {
+  code: string;
+  dataJson: string;
+  firstSeenAt: number;
+  lastSeenAt: number;
+  listed: boolean;
+}): CdkeyCatalogEntry {
   let data: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(row.dataJson);
@@ -65,13 +71,15 @@ function parseEntry(row: { code: string; dataJson: string; firstSeenAt: number; 
   }
   const rewards = Array.isArray(data.rewards)
     ? data.rewards
-      .filter((item): item is Record<string, unknown> =>
-        isRecord(item) && typeof item.name === 'string' && typeof item.amount === 'number')
-      .map((item) => ({
-        name: item.name as string,
-        amount: item.amount as number,
-        ...(typeof item.text === 'string' ? { text: item.text } : {}),
-      }))
+        .filter(
+          (item): item is Record<string, unknown> =>
+            isRecord(item) && typeof item.name === 'string' && typeof item.amount === 'number',
+        )
+        .map((item) => ({
+          name: item.name as string,
+          amount: item.amount as number,
+          ...(typeof item.text === 'string' ? { text: item.text } : {}),
+        }))
     : [];
   const rawExpiry = isRecord(data.expiry) ? data.expiry : {};
   const expiry: Cdkey['expiry'] = {

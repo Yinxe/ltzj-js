@@ -95,7 +95,9 @@ function TabButton({
       aria-controls="panel-codes"
       onClick={onSelect}
       className={`flex h-10 touch-manipulation items-center justify-center gap-1.5 rounded-xl text-sm font-semibold transition focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none ${
-        selected ? 'bg-card text-foreground shadow-sm ring-1 ring-border/60' : 'text-muted-foreground hover:text-foreground'
+        selected
+          ? 'bg-card text-foreground shadow-sm ring-1 ring-border/60'
+          : 'text-muted-foreground hover:text-foreground'
       }`}
     >
       <span className={selected ? (tone === 'amber' ? 'text-amber-500' : 'text-violet-500') : undefined}>{icon}</span>
@@ -174,7 +176,10 @@ export function App() {
     setNow(Date.now());
     setCopiedCode(code);
     clearTimeout(copyTimer.current);
-    copyTimer.current = setTimeout(() => setCopiedCode((current) => (current === code ? undefined : current)), COPIED_MS);
+    copyTimer.current = setTimeout(
+      () => setCopiedCode((current) => (current === code ? undefined : current)),
+      COPIED_MS,
+    );
   }
 
   function refresh(): void {
@@ -280,11 +285,7 @@ export function App() {
           </p>
         )}
 
-        <section
-          role="tabpanel"
-          id="panel-codes"
-          aria-labelledby={tab === 'limited' ? 'tab-limited' : 'tab-permanent'}
-        >
+        <section role="tabpanel" id="panel-codes" aria-labelledby={tab === 'limited' ? 'tab-limited' : 'tab-permanent'}>
           {showSkeletons ? (
             <ul className="space-y-2.5" aria-label="正在获取兑换码">
               {Array.from({ length: 4 }, (_, row) => (

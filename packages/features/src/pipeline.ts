@@ -44,7 +44,7 @@ export type ClientVarKey = (typeof CLIENT_VARS)[keyof typeof CLIENT_VARS];
 
 /** 请求所属的流水线步骤，名称与 `UILogin.ts` 中一致。 */
 export type PipelineStepName =
-  | 'fetchPlayerDatas' | 'checkPvpMatch' | 'lateLogin' | 'doIndex' | 'loadClientData' | 'loadClientDataNew';
+  'fetchPlayerDatas' | 'checkPvpMatch' | 'lateLogin' | 'doIndex' | 'loadClientData' | 'loadClientDataNew';
 
 export interface ClientPipelineOptions {
   /** 请求之间的停顿；默认使用 `Pacing` 及其默认范围，`false` 表示不等待。 */
@@ -102,7 +102,7 @@ export class ClientPipeline {
    */
   async run(options: ClientPipelineOptions = {}): Promise<ClientPipelineReport> {
     const settings = { ...this.defaultOptions, ...options };
-    const pacing = settings.pacing === false ? new NoPacing() : settings.pacing ?? new Pacing();
+    const pacing = settings.pacing === false ? new NoPacing() : (settings.pacing ?? new Pacing());
     const startedAt = this.protocol.clock.localNow();
     const steps: PipelineStep[] = [];
     const vars: Record<string, string> = {};
@@ -116,13 +116,15 @@ export class ClientPipeline {
       sendOptions?: SendOptions,
     ): Promise<GameResponse> => {
       const delayMs = await pacing.wait();
-      const response = channel === 'login'
-        ? await this.protocol.login.send(cmd, input, sendOptions)
-        : await this.protocol.front.send(cmd, input, sendOptions);
+      const response =
+        channel === 'login'
+          ? await this.protocol.login.send(cmd, input, sendOptions)
+          : await this.protocol.front.send(cmd, input, sendOptions);
       const seq = Number((response as { head?: { cmdSequence?: number } }).head?.cmdSequence ?? -1);
       steps.push({ step, cmd, channel, seq, delayMs, ok: true });
       this.log.debug(`${cmd} ok (${step}, waited ${delayMs} ms)`, {
-        event: 'pipeline.step', data: { step, cmd, channel, delayMs },
+        event: 'pipeline.step',
+        data: { step, cmd, channel, delayMs },
       });
       return response;
     };
@@ -146,7 +148,9 @@ export class ClientPipeline {
     const savedBattle = isSavedBattle(recoverBattle);
     if (savedBattle && !settings.forcePvpCheck) {
       skipped.push({ cmd: 'UpCmdPVPMatchCheck', reason: 'a saved battle came back in RECOVER_BATTLE' });
-      this.log.debug('UpCmdPVPMatchCheck skipped: a saved battle came back in RECOVER_BATTLE', { event: 'pipeline.skip' });
+      this.log.debug('UpCmdPVPMatchCheck skipped: a saved battle came back in RECOVER_BATTLE', {
+        event: 'pipeline.skip',
+      });
     } else {
       await send('checkPvpMatch', 'front', 'UpCmdPVPMatchCheck');
     }
@@ -175,7 +179,8 @@ export class ClientPipeline {
       durationMs,
     };
     this.log.info(`pipeline done: ${steps.length} request(s) in ${durationMs} ms`, {
-      event: 'pipeline.done', data: { requests: steps.length, skipped: skipped.length, durationMs },
+      event: 'pipeline.done',
+      data: { requests: steps.length, skipped: skipped.length, durationMs },
     });
     return report;
   }

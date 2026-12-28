@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { loadCatalogSync } from '../src/catalog.ts';
 import { ProtocolClient } from '../src/client.ts';
 import { ProtocolError } from '../src/errors.ts';
-import type { GameResponse } from '../src/response.ts';
 import { command, okResponse, requestJson, responseBytes, stubFetch, stubNs } from './helpers.ts';
 
 const catalog = loadCatalogSync();
@@ -14,14 +13,16 @@ test('front.batch wraps full child requests in one UpCmdMultiRequest and consume
   const { fetch, sent } = stubFetch((_, index) => {
     if (index > 0) return responseBytes(okResponse(1003));
     assert.equal(index, 0, 'the whole batch is one HTTP request');
-    return responseBytes(okResponse(1300, {
-      responses: [
-        { cmdId: 86, data: okResponse(1086, { bonus: [] }) },
-        { cmdId: 192, data: okResponse(1192, { friends: [1] }) },
-        { cmdId: 192, data: okResponse(1192, { applies: [2] }) },
-        { cmdId: 63, data: okResponse(1063, { freeTime: 1 }) },
-      ],
-    }));
+    return responseBytes(
+      okResponse(1300, {
+        responses: [
+          { cmdId: 86, data: okResponse(1086, { bonus: [] }) },
+          { cmdId: 192, data: okResponse(1192, { friends: [1] }) },
+          { cmdId: 192, data: okResponse(1192, { applies: [2] }) },
+          { cmdId: 63, data: okResponse(1063, { freeTime: 1 }) },
+        ],
+      }),
+    );
   });
   const client = new ProtocolClient({ ns, catalog, fetch });
   await client.front.open('UpCmdLogin', { openId: 'o' });
@@ -41,20 +42,36 @@ test('front.batch wraps full child requests in one UpCmdMultiRequest and consume
   assert.equal(headOf(outer).cmdId, 300);
   assert.equal(headOf(outer).cmdSequence, 5, 'four children then the outer request');
   const children = outer.requests as Array<Record<string, unknown>>;
-  assert.deepEqual(children.map((child) => headOf(child).cmdId), [86, 192, 192, 63]);
-  assert.deepEqual(children.map((child) => headOf(child).cmdSequence), [1, 2, 3, 4]);
+  assert.deepEqual(
+    children.map((child) => headOf(child).cmdId),
+    [86, 192, 192, 63],
+  );
+  assert.deepEqual(
+    children.map((child) => headOf(child).cmdSequence),
+    [1, 2, 3, 4],
+  );
   assert.deepEqual(children[1]!, { head: children[1]!.head, type: 1 });
   assert.deepEqual(children[2]!, { head: children[2]!.head, type: 2 });
   assert.deepEqual(children[3]!, { head: children[3]!.head, isRefresh: false });
   assert.equal(result.request.cmd.name, 'UpCmdMultiRequest');
   assert.equal(result.request.seq, 5);
   assert.equal(result.response.head.cmdId, 1300);
-  assert.deepEqual(result.children.map((child) => [child.cmd.name, child.seq]), [
-    ['UpCmdIdleBonusInfo', 1], ['UpCmdRelationshipInfo', 2], ['UpCmdRelationshipInfo', 3], ['UpCmdTurnTableShow', 4],
-  ]);
-  assert.deepEqual(result.children.map((child) => child.response?.bonus ?? child.response?.friends ?? child.response?.applies ?? child.response?.freeTime), [
-    [], [1], [2], 1,
-  ]);
+  assert.deepEqual(
+    result.children.map((child) => [child.cmd.name, child.seq]),
+    [
+      ['UpCmdIdleBonusInfo', 1],
+      ['UpCmdRelationshipInfo', 2],
+      ['UpCmdRelationshipInfo', 3],
+      ['UpCmdTurnTableShow', 4],
+    ],
+  );
+  assert.deepEqual(
+    result.children.map(
+      (child) =>
+        child.response?.bonus ?? child.response?.friends ?? child.response?.applies ?? child.response?.freeTime,
+    ),
+    [[], [1], [2], 1],
+  );
 
   // 计数器在子请求和外部请求之后继续递增
   await client.front.send('UpCmdIndex');
@@ -84,9 +101,15 @@ test('front.batch matches responses by position or cmdId, including repeated chi
 });
 
 test('front.batch leaves a failed child in children and lets the outer response decide rejection', async () => {
-  const { fetch } = stubFetch((_, index) => responseBytes(index === 0
-    ? okResponse(1300, { responses: [{ cmdId: 86, data: okResponse(1086, {}, { success: false, state: 172, msg: '功能尚未解锁' }) }] })
-    : okResponse(1001, {}, { success: false, state: 29, msg: '客户端版本过低' })));
+  const { fetch } = stubFetch((_, index) =>
+    responseBytes(
+      index === 0
+        ? okResponse(1300, {
+            responses: [{ cmdId: 86, data: okResponse(1086, {}, { success: false, state: 172, msg: '功能尚未解锁' }) }],
+          })
+        : okResponse(1001, {}, { success: false, state: 29, msg: '客户端版本过低' }),
+    ),
+  );
   const client = new ProtocolClient({ ns: stubNs(), catalog, fetch });
   client.front.adopt();
 
@@ -108,7 +131,10 @@ test('front.batch before the handshake rejects and takes no sequence number', as
   assert.equal(sent.length, 0);
   // 含未知命令的批量请求同样会拒绝，且不会为后续握手消耗序号
   await client.front.open('UpCmdLogin', { openId: 'o' });
-  await assert.rejects(client.front.batch([{ cmd: 'UpCmdIdleBonusInfo' }, { cmd: 'UpCmdNope' }]), /unknown HTTP command/);
+  await assert.rejects(
+    client.front.batch([{ cmd: 'UpCmdIdleBonusInfo' }, { cmd: 'UpCmdNope' }]),
+    /unknown HTTP command/,
+  );
   await client.front.send('UpCmdIndex');
   assert.equal(headOf(requestJson(sent[1]!)).cmdSequence, 1, 'only the handshake and UpCmdIndex used the counter');
 });
@@ -119,11 +145,14 @@ test('front.batch child head fields match the client request builder', async () 
   const now = 1_700_000_000_000;
   const client = new ProtocolClient({ ns: stubNs(), catalog, fetch });
   client.front.adopt();
-  const result = await client.front.batch([
-    { cmd: 'UpCmdIdleBonusInfo' },
-    { cmd: 'UpCmdMultiTowerInfo', input: { stageType: 13 } },
-    { cmd: 'UpCmdRefreshShopInfo', input: { shopType: 1 } },
-  ], { timestamp: now });
+  const result = await client.front.batch(
+    [
+      { cmd: 'UpCmdIdleBonusInfo' },
+      { cmd: 'UpCmdMultiTowerInfo', input: { stageType: 13 } },
+      { cmd: 'UpCmdRefreshShopInfo', input: { shopType: 1 } },
+    ],
+    { timestamp: now },
+  );
   const outer = requestJson(sent[0]!);
   const children = outer.requests as Array<Record<string, unknown>>;
   const firstHead = headOf(children[0]!);

@@ -166,7 +166,11 @@ function rewardsText(items: readonly ItemRef[]): string {
 }
 
 /** `DownCmdGuildInfo.info` 记录，以及其 `guildId` 是否表示账号已加入战队。 */
-function guildInfoOf(panels: Record<string, unknown>): { info: Record<string, unknown>; guildId: string; inGuild: boolean } {
+function guildInfoOf(panels: Record<string, unknown>): {
+  info: Record<string, unknown>;
+  guildId: string;
+  inGuild: boolean;
+} {
   const info = recordOf(recordOf(panels.DownCmdGuildInfo).info);
   const guildId = text(info.guildId);
   return { info, guildId, inGuild: guildId !== '' && guildId !== '0' };
@@ -195,7 +199,14 @@ function bossPlayerHolders(panels: Record<string, unknown>): Record<string, unkn
 function contributeReason(
   row: { costNum: number; type: number },
   times: number,
-  context: { unlocked: boolean; guildLockReason: string; inGuild: boolean; remainTimes: number; coin: number; diamond: number },
+  context: {
+    unlocked: boolean;
+    guildLockReason: string;
+    inGuild: boolean;
+    remainTimes: number;
+    coin: number;
+    diamond: number;
+  },
 ): GuildActionCheck {
   if (!context.unlocked) return { available: false, reason: context.guildLockReason || '战队功能尚未解锁' };
   if (!context.inGuild) return { available: false, reason: '未加入战队' };
@@ -215,7 +226,12 @@ function contributeReason(
  * `DownCmdGuildInfo` 来自主页批处理，`DownCmdGuildDetail` 和 `DownCmdGuildBossInfo`
  * 来自战队刷新。
  */
-export function guildView(tables: GameTables, index: unknown, panels: Record<string, unknown>, now: number): AccountGuild {
+export function guildView(
+  tables: GameTables,
+  index: unknown,
+  panels: Record<string, unknown>,
+  now: number,
+): AccountGuild {
   const root = recordOf(index);
   const counts = stageCounts(tables, parseStageState(recordOf(root.playerPo).stageState));
   const showLock = systemLock(tables, SYSTEM_UNLOCK.GuildShow, counts);
@@ -244,10 +260,9 @@ export function guildView(tables: GameTables, index: unknown, panels: Record<str
         used,
         remainTimes,
         addGuildExp: row.addGuildExp,
-        rewardsText: [
-          rewardsText(row.rewards),
-          row.addGuildExp > 0 ? `战队经验+${row.addGuildExp}` : '',
-        ].filter((part) => part !== '').join(' · '),
+        rewardsText: [rewardsText(row.rewards), row.addGuildExp > 0 ? `战队经验+${row.addGuildExp}` : '']
+          .filter((part) => part !== '')
+          .join(' · '),
         single: contributeReason(row, 1, context),
         all: contributeReason(row, remainTimes, context),
       };
@@ -289,9 +304,10 @@ export function guildView(tables: GameTables, index: unknown, panels: Record<str
   const bossPanel = recordOf(panels.DownCmdGuildBossInfo);
   const bossInfo = recordOf(bossPanel.bossInfo);
   const loaded = bossInfo.bossId !== undefined && bossInfo.bossId !== null && bossInfo.bossId !== '';
-  const bossPlayer = Object.keys(recordOf(bossPanel.bossPlayerInfo)).length > 0
-    ? recordOf(bossPanel.bossPlayerInfo)
-    : recordOf(info.bossInfo);
+  const bossPlayer =
+    Object.keys(recordOf(bossPanel.bossPlayerInfo)).length > 0
+      ? recordOf(bossPanel.bossPlayerInfo)
+      : recordOf(info.bossInfo);
 
   const bossId = num(bossInfo.bossId, 0);
   const activityId = text(bossInfo.activityId);
@@ -308,7 +324,8 @@ export function guildView(tables: GameTables, index: unknown, panels: Record<str
   const dailyRewardGainedIds = numberList(bossPlayer.dailyRewardGainedIds);
   const stageRewardGainedIds = numberList(bossPlayer.stageRewardGainedIds);
   const maxStageId = tables.guild.stageRewards.reduce((max, row) => Math.max(max, row.stage), 0);
-  const stageMax = bossCurStage > maxStageId || (bossCurStage === maxStageId && maxStageId > 0 && bossCurHpPercent >= 100);
+  const stageMax =
+    bossCurStage > maxStageId || (bossCurStage === maxStageId && maxStageId > 0 && bossCurHpPercent >= 100);
   const challengeRemainTimes = Math.max(0, tables.guild.constants.dailyChallengeTotalTimes - bossChallengeTimes);
   const canBattle = loaded && bossBattleOverTime > 0 && now < bossBattleOverTime;
   const canChallenge = loaded && now >= canChallengeTime;
@@ -345,9 +362,11 @@ export function guildView(tables: GameTables, index: unknown, panels: Record<str
   else if (!loaded) sweepCheck = { available: false, reason: '还没有拉取战队BOSS信息，请刷新' };
   else if (!canBattle) sweepCheck = { available: false, reason: '当前不在战队BOSS挑战时间内' };
   else if (!canChallenge) sweepCheck = { available: false, reason: '还没到可挑战时间' };
-  else if (weekDmgMax <= 0) sweepCheck = { available: false, reason: '本周还没有对战队BOSS造成伤害，先挑战一次才能扫荡' };
+  else if (weekDmgMax <= 0)
+    sweepCheck = { available: false, reason: '本周还没有对战队BOSS造成伤害，先挑战一次才能扫荡' };
   else if (challengeRemainTimes <= 0) sweepCheck = { available: false, reason: '今日挑战次数已用完' };
-  else if (cardCount < cardNeed) sweepCheck = { available: false, reason: `扫荡卡不足（需要 ${cardNeed}，当前 ${cardCount}）` };
+  else if (cardCount < cardNeed)
+    sweepCheck = { available: false, reason: `扫荡卡不足（需要 ${cardNeed}，当前 ${cardCount}）` };
   else if (cardItemId === undefined) sweepCheck = { available: false, reason: '背包里找不到扫荡卡' };
   else sweepCheck = { available: true };
 
@@ -358,11 +377,8 @@ export function guildView(tables: GameTables, index: unknown, panels: Record<str
     const previous = lastDamage;
     lastDamage = row.damage;
     const gain = dailyGained.has(row.id);
-    const progress = bossDamage <= previous
-      ? 0
-      : bossDamage >= row.damage
-        ? 1
-        : (bossDamage - previous) / (row.damage - previous);
+    const progress =
+      bossDamage <= previous ? 0 : bossDamage >= row.damage ? 1 : (bossDamage - previous) / (row.damage - previous);
     let judgment: ClaimJudgement;
     if (bossUnlock.locked) judgment = { verdict: 'locked', reason: bossUnlock.tip || '战队BOSS未解锁' };
     else if (!loaded) judgment = { verdict: 'unknown', reason: '还没有拉取战队BOSS信息，请刷新' };
@@ -399,10 +415,11 @@ export function guildView(tables: GameTables, index: unknown, panels: Record<str
     else if (!loaded) judgment = { verdict: 'unknown', reason: '还没有拉取战队BOSS信息，请刷新' };
     else if (gain) judgment = { verdict: 'claimed' };
     else if (canGain) judgment = { verdict: 'claimable' };
-    else judgment = {
-      verdict: 'incomplete',
-      reason: `当前进度 第${bossCurStage}阶段 ${bossCurHpPercent}%`,
-    };
+    else
+      judgment = {
+        verdict: 'incomplete',
+        reason: `当前进度 第${bossCurStage}阶段 ${bossCurHpPercent}%`,
+      };
     return {
       row,
       canGain,
@@ -493,7 +510,11 @@ export function guildView(tables: GameTables, index: unknown, panels: Record<str
 }
 
 /** 将服务器的 `gainRewardIds` 加入每日或阶段 BOSS 奖励的已领取列表。 */
-export function applyGuildBossReward(panels: Record<string, unknown>, type: number, gainRewardIds: readonly number[]): void {
+export function applyGuildBossReward(
+  panels: Record<string, unknown>,
+  type: number,
+  gainRewardIds: readonly number[],
+): void {
   const field = type === 1 ? 'dailyRewardGainedIds' : 'stageRewardGainedIds';
   const holders = bossPlayerHolders(panels);
   for (const holder of holders) {
@@ -535,11 +556,13 @@ export function applyGuildBossSweep(
   const need = tables.guild.constants.sweepConsumptionNum || 1;
   const position = items.findIndex((raw) => {
     const item = recordOf(raw);
-    return num(item.type, -1) === card.sortId
-      && num(item.sd_id, -1) === card.itemId
-      && num(item.quality, -1) === card.star
-      && num(item.level, -1) === card.level
-      && num(item.count, num(item.num, 0)) > 0;
+    return (
+      num(item.type, -1) === card.sortId &&
+      num(item.sd_id, -1) === card.itemId &&
+      num(item.quality, -1) === card.star &&
+      num(item.level, -1) === card.level &&
+      num(item.count, num(item.num, 0)) > 0
+    );
   });
   if (position < 0) return;
   const item = recordOf(items[position]);
@@ -567,7 +590,7 @@ export function applyGuildContribute(
     }
   }
   const info = isRecord(recordOf(panels.DownCmdGuildInfo).info)
-    ? recordOf(panels.DownCmdGuildInfo).info as Record<string, unknown>
+    ? (recordOf(panels.DownCmdGuildInfo).info as Record<string, unknown>)
     : undefined;
   if (info !== undefined) {
     if (response.coin !== undefined) info.coin = response.coin;

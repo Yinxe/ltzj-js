@@ -1,13 +1,7 @@
 // 账号系统的密码学部分：密码哈希、会话令牌、验证码。
 // 这里全部使用 `node:crypto`——无需额外依赖。
 
-import {
-  createHash,
-  randomBytes,
-  randomInt,
-  scrypt as scryptCallback,
-  timingSafeEqual,
-} from 'node:crypto';
+import { createHash, randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const scrypt = promisify(scryptCallback) as (

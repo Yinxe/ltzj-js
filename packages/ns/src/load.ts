@@ -69,9 +69,10 @@ async function instantiate(module: WebAssembly.Module): Promise<Ns> {
   // 导致随机字节永远无法送达。这是纯 JS 语义问题，因此只要走这条路径就会出错。
   // 没有 `crypto` 时，wasm 会转而识别为 Node 环境，并由
   // require('crypto').randomFillSync 直接写入 wasm 内存。
-  const withoutWebCrypto = (global: object): object => new Proxy(global, {
-    get: (target, key) => (key === 'crypto' || key === 'msCrypto' ? undefined : Reflect.get(target, key)),
-  });
+  const withoutWebCrypto = (global: object): object =>
+    new Proxy(global, {
+      get: (target, key) => (key === 'crypto' || key === 'msCrypto' ? undefined : Reflect.get(target, key)),
+    });
 
   // wasm-bindgen 的 externref 堆：128 个空闲槽位，随后是 undefined / null / true / false
   const heap: unknown[] = new Array<unknown>(128).fill(undefined);
@@ -112,8 +113,12 @@ async function instantiate(module: WebAssembly.Module): Promise<Ns> {
   };
   const dataView = (): DataView => {
     const buffer = view?.buffer as MaybeDetached | undefined;
-    if (view === null || buffer === undefined || buffer.detached
-      || (buffer.detached === undefined && buffer !== wasm.memory.buffer)) {
+    if (
+      view === null ||
+      buffer === undefined ||
+      buffer.detached ||
+      (buffer.detached === undefined && buffer !== wasm.memory.buffer)
+    ) {
       view = new DataView(wasm.memory.buffer);
     }
     return view;
@@ -151,10 +156,10 @@ async function instantiate(module: WebAssembly.Module): Promise<Ns> {
     __wbg_random_: () => Math.random(),
     __wbg_crypto_: (a) => add((getObject(a) as { crypto: unknown }).crypto),
     __wbg_msCrypto_: (a) => add((getObject(a) as { msCrypto: unknown }).msCrypto),
-    __wbg_getRandomValues_: (a, b) => guard(
-      () => (getObject(a) as { getRandomValues(array: unknown): unknown }).getRandomValues(takeObject(b))),
-    __wbg_randomFillSync_: (a, b) => guard(
-      () => (getObject(a) as { randomFillSync(buffer: unknown): unknown }).randomFillSync(takeObject(b))),
+    __wbg_getRandomValues_: (a, b) =>
+      guard(() => (getObject(a) as { getRandomValues(array: unknown): unknown }).getRandomValues(takeObject(b))),
+    __wbg_randomFillSync_: (a, b) =>
+      guard(() => (getObject(a) as { randomFillSync(buffer: unknown): unknown }).randomFillSync(takeObject(b))),
     __wbg_process_: (a) => add((getObject(a) as { process: unknown }).process),
     __wbg_versions_: (a) => add((getObject(a) as { versions: unknown }).versions),
     __wbg_node_: (a) => add((getObject(a) as { node: unknown }).node),
@@ -165,13 +170,13 @@ async function instantiate(module: WebAssembly.Module): Promise<Ns> {
     __wbg_global_: () => guard(() => add(withoutWebCrypto((globalThis as unknown as { global: object }).global))),
     // 通用的 JS 反射辅助函数
     __wbg_newnoargs_: (ptr, len) => add(new Function(text(ptr, len))),
-    __wbg_call_: (fn, thisArg, ...args) => guard(
-      () => (getObject(fn) as (...rest: unknown[]) => unknown).call(getObject(thisArg), ...args.map(getObject))),
+    __wbg_call_: (fn, thisArg, ...args) =>
+      guard(() => (getObject(fn) as (...rest: unknown[]) => unknown).call(getObject(thisArg), ...args.map(getObject))),
     __wbg_get_: (obj, key) => guard(() => Reflect.get(getObject(obj) as object, getObject(key) as PropertyKey)),
     __wbg_new_: (len) => add(new Uint8Array(getObject(len) as number)),
     __wbg_newwithlength_: (len) => add(new Uint8Array(len >>> 0)),
-    __wbg_newwithbyteoffsetandlength_: (buf, offset, len) => add(
-      new Uint8Array(getObject(buf) as ArrayBufferLike, offset >>> 0, len >>> 0)),
+    __wbg_newwithbyteoffsetandlength_: (buf, offset, len) =>
+      add(new Uint8Array(getObject(buf) as ArrayBufferLike, offset >>> 0, len >>> 0)),
     __wbg_buffer_: (a) => add((getObject(a) as { buffer: unknown }).buffer),
     __wbg_subarray_: (a, start, end) => add((getObject(a) as Uint8Array).subarray(start >>> 0, end >>> 0)),
     __wbg_set_: (target, source, offset) => {
@@ -189,7 +194,12 @@ async function instantiate(module: WebAssembly.Module): Promise<Ns> {
     if (!handler) {
       throw new Error(`${moduleName}.${name} is missing from the glue in ${import.meta.url}; transcribe it from ns.ts`);
     }
-    (imports[moduleName] ??= {})[name] = handler;
+    let bucket = imports[moduleName];
+    if (bucket === undefined) {
+      bucket = {};
+      imports[moduleName] = bucket;
+    }
+    bucket[name] = handler;
   }
   wasm = (await WebAssembly.instantiate(module, imports)).exports as unknown as NsExports;
 
@@ -200,19 +210,23 @@ async function instantiate(module: WebAssembly.Module): Promise<Ns> {
     const len = dv.getInt32(ret + 4, true);
     const err = dv.getInt32(ret + 8, true);
     if (dv.getInt32(ret + 12, true)) throw takeObject(err);
-    const out = memory().subarray(ptr, ptr + len).slice();
+    const out = memory()
+      .subarray(ptr, ptr + len)
+      .slice();
     wasm.__wbindgen_free(ptr, len, 1);
     return out;
   };
-  const bytesToBytes = (call: (ret: number, ptr: number, len: number) => void) => (bytes: Uint8Array): Uint8Array => {
-    const ret = wasm.__wbindgen_add_to_stack_pointer(-16);
-    try {
-      call(ret, passBytes(bytes), bytes.length);
-      return readVector(ret);
-    } finally {
-      wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-  };
+  const bytesToBytes =
+    (call: (ret: number, ptr: number, len: number) => void) =>
+    (bytes: Uint8Array): Uint8Array => {
+      const ret = wasm.__wbindgen_add_to_stack_pointer(-16);
+      try {
+        call(ret, passBytes(bytes), bytes.length);
+        return readVector(ret);
+      } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+      }
+    };
 
   return {
     d: bytesToBytes((ret, ptr, len) => wasm.d(ret, ptr, len)),

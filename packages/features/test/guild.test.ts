@@ -4,7 +4,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  applyGuildBossReward, applyGuildBossSweep, applyGuildContribute, GAME_TABLES, guildView, itemText,
+  applyGuildBossReward,
+  applyGuildBossSweep,
+  applyGuildContribute,
+  GAME_TABLES,
+  guildView,
+  itemText,
 } from '../src/index.ts';
 
 const NOW = Date.UTC(2026, 5, 1);
@@ -24,33 +29,66 @@ function panelsFixture(): Record<string, Record<string, unknown>> {
   return {
     DownCmdGuildInfo: {
       info: {
-        guildId: '30470', coin: 3160, title: 0, joinCd: 0, transferCd: 0, version: 1, invitations: [], shopItems: [],
-        contributeData: [{ type: 1, count: 0 }, { type: 2, count: 0 }],
+        guildId: '30470',
+        coin: 3160,
+        title: 0,
+        joinCd: 0,
+        transferCd: 0,
+        version: 1,
+        invitations: [],
+        shopItems: [],
+        contributeData: [
+          { type: 1, count: 0 },
+          { type: 2, count: 0 },
+        ],
         bossInfo: {
-          bossDamage: '20000000', dailyDmgMax: '20000000', weekDmgMax: '20000000',
-          bossChallengeTimes: 0, bossCurStage: 2, bossCurHpPercent: 50,
-          dailyRewardGainedIds: [], stageRewardGainedIds: [],
+          bossDamage: '20000000',
+          dailyDmgMax: '20000000',
+          weekDmgMax: '20000000',
+          bossChallengeTimes: 0,
+          bossCurStage: 2,
+          bossCurHpPercent: 50,
+          dailyRewardGainedIds: [],
+          stageRewardGainedIds: [],
         },
       },
     },
     DownCmdGuildDetail: {
       info: {
         guildInfo: {
-          guildId: '30470', name: '测试战队', shortName: 'TEST', exp: 1000, level: 3, memberNum: 5,
-          declaration: '宣言', notice: '公告', autoJoin: false, requireCombatPower: 0,
+          guildId: '30470',
+          name: '测试战队',
+          shortName: 'TEST',
+          exp: 1000,
+          level: 3,
+          memberNum: 5,
+          declaration: '宣言',
+          notice: '公告',
+          autoJoin: false,
+          requireCombatPower: 0,
         },
-        appliers: [], members: [],
+        appliers: [],
+        members: [],
       },
     },
     DownCmdGuildBossInfo: {
       bossInfo: {
-        bossId: 1, activityId: 'guild-boss-1', bossBattleOverTime: NOW + 86_400_000,
-        bossRefreshTime: NOW + 3_600_000, canChallengeTime: NOW - 1000, chosenEquipIds: [1, 2],
+        bossId: 1,
+        activityId: 'guild-boss-1',
+        bossBattleOverTime: NOW + 86_400_000,
+        bossRefreshTime: NOW + 3_600_000,
+        canChallengeTime: NOW - 1000,
+        chosenEquipIds: [1, 2],
       },
       bossPlayerInfo: {
-        bossDamage: '20000000', dailyDmgMax: '20000000', weekDmgMax: '20000000',
-        bossChallengeTimes: 0, bossCurStage: 2, bossCurHpPercent: 50,
-        dailyRewardGainedIds: [], stageRewardGainedIds: [],
+        bossDamage: '20000000',
+        dailyDmgMax: '20000000',
+        weekDmgMax: '20000000',
+        bossChallengeTimes: 0,
+        bossCurStage: 2,
+        bossCurHpPercent: 50,
+        dailyRewardGainedIds: [],
+        stageRewardGainedIds: [],
       },
     },
   };
@@ -75,10 +113,13 @@ test('guildView: guild info, contributes, boss sweep estimates and reward verdic
   assert.equal(view.guild?.memberMaxNum, GAME_TABLES.guild.levels['3']?.memberMaxNum);
   assert.equal(view.guild?.coin, 3160);
 
-  assert.deepEqual(view.contributes.map((option) => [option.type, option.name, option.used, option.remainTimes]), [
-    [1, '金币捐献', 0, 3],
-    [2, '钻石捐献', 0, 3],
-  ]);
+  assert.deepEqual(
+    view.contributes.map((option) => [option.type, option.name, option.used, option.remainTimes]),
+    [
+      [1, '金币捐献', 0, 3],
+      [2, '钻石捐献', 0, 3],
+    ],
+  );
   assert.equal(view.contributes[0]?.single.available, true);
   assert.equal(view.contributes[0]?.all.available, true);
   assert.match(view.contributes[0]?.rewardsText ?? '', /战队币×20/);
@@ -106,11 +147,14 @@ test('guildView: guild info, contributes, boss sweep estimates and reward verdic
   assert.equal(boss.sweep.estimate, 20_000_000);
   assert.equal(boss.sweep.isWeekHigher, false);
 
-  assert.deepEqual(boss.dailyRewards.map((row) => [row.id, row.damage, row.lastDamage, row.judgment.verdict]), [
-    [1, 15_000_000, 0, 'claimable'],
-    [2, 30_000_000, 15_000_000, 'incomplete'],
-    [3, 50_000_000, 30_000_000, 'incomplete'],
-  ]);
+  assert.deepEqual(
+    boss.dailyRewards.map((row) => [row.id, row.damage, row.lastDamage, row.judgment.verdict]),
+    [
+      [1, 15_000_000, 0, 'claimable'],
+      [2, 30_000_000, 15_000_000, 'incomplete'],
+      [3, 50_000_000, 30_000_000, 'incomplete'],
+    ],
+  );
   assert.equal(boss.dailyRewards[0]?.progress, 1);
   assert.equal(boss.dailyRewards[1]?.progress, 1 / 3);
   assert.equal(boss.dailyRewardAction.available, true);
@@ -130,9 +174,14 @@ test('guildView: locked entrance, not in a guild, and boss sweep blockers', () =
   assert.equal(locked.contributes[0]?.single.available, false);
   assert.match(locked.contributes[0]?.single.reason ?? '', /关卡48|尚未解锁/);
 
-  const guildless = guildView(GAME_TABLES, indexFixture(), {
-    DownCmdGuildInfo: { info: { guildId: '0', contributeData: [] } },
-  }, NOW);
+  const guildless = guildView(
+    GAME_TABLES,
+    indexFixture(),
+    {
+      DownCmdGuildInfo: { info: { guildId: '0', contributeData: [] } },
+    },
+    NOW,
+  );
   assert.equal(guildless.unlocked, true);
   assert.equal(guildless.inGuild, false);
   assert.equal(guildless.guild, null);
@@ -169,14 +218,22 @@ test('guildView: locked entrance, not in a guild, and boss sweep blockers', () =
   assert.equal(earlyBoss?.canChallenge, false);
   assert.match(earlyBoss?.sweep.reason ?? '', /挑战时间/);
 
-  const notLoaded = guildView(GAME_TABLES, indexFixture(), {
-    DownCmdGuildInfo: panelsFixture().DownCmdGuildInfo,
-    DownCmdGuildDetail: panelsFixture().DownCmdGuildDetail,
-  }, NOW).boss;
+  const notLoaded = guildView(
+    GAME_TABLES,
+    indexFixture(),
+    {
+      DownCmdGuildInfo: panelsFixture().DownCmdGuildInfo,
+      DownCmdGuildDetail: panelsFixture().DownCmdGuildDetail,
+    },
+    NOW,
+  ).boss;
   assert.equal(notLoaded?.loaded, false);
   assert.equal(notLoaded?.sweep.available, false);
   assert.match(notLoaded?.sweep.reason ?? '', /拉取战队BOSS信息/);
-  assert.equal(notLoaded?.dailyRewards.every((row) => row.judgment.verdict === 'unknown'), true);
+  assert.equal(
+    notLoaded?.dailyRewards.every((row) => row.judgment.verdict === 'unknown'),
+    true,
+  );
   assert.equal(notLoaded?.dailyRewardAction.available, false);
 
   // 在最后一关且满血时，所有未领取的阶段奖励都可领取
@@ -185,7 +242,10 @@ test('guildView: locked entrance, not in a guild, and boss sweep blockers', () =
   (maxed.DownCmdGuildBossInfo!.bossPlayerInfo as Record<string, unknown>).bossCurHpPercent = 100;
   const maxedBoss = guildView(GAME_TABLES, indexFixture(), maxed, NOW).boss;
   assert.equal(maxedBoss?.stageMax, true);
-  assert.equal(maxedBoss?.stageRewards.every((row) => row.judgment.verdict === 'claimable'), true);
+  assert.equal(
+    maxedBoss?.stageRewards.every((row) => row.judgment.verdict === 'claimable'),
+    true,
+  );
 });
 
 test('apply helpers update both boss player copies, sweep cards, guild coin and contribution counts', () => {
@@ -201,8 +261,12 @@ test('apply helpers update both boss player copies, sweep cards, guild coin and 
   assert.deepEqual(bossHolder.stageRewardGainedIds, [1]);
 
   applyGuildBossSweep(GAME_TABLES, index, panels, {
-    bossDamage: '40000000', bossChallengeTimes: 1, bossCurStage: 3, bossCurHpPercent: 25,
-    dailyDmgMax: '20000000', weekDmgMax: '30000000',
+    bossDamage: '40000000',
+    bossChallengeTimes: 1,
+    bossCurStage: 3,
+    bossCurHpPercent: 25,
+    dailyDmgMax: '20000000',
+    weekDmgMax: '30000000',
   });
   assert.equal(bossHolder.bossDamage, '40000000');
   assert.equal(bossHolder.bossChallengeTimes, 1);
@@ -214,13 +278,20 @@ test('apply helpers update both boss player copies, sweep cards, guild coin and 
   assert.equal(card?.count, 5, 'five sweep cards were spent');
 
   applyGuildContribute(GAME_TABLES, index, panels, 1, 2, {
-    state: 0, count: 2, level: 4, exp: 2000, coin: 3200,
+    state: 0,
+    count: 2,
+    level: 4,
+    exp: 2000,
+    coin: 3200,
   });
   const playerPo = index.playerPo as Record<string, unknown>;
   assert.equal(playerPo.m1, 123456 - 4000);
   const info = panels.DownCmdGuildInfo!.info as Record<string, unknown>;
   assert.equal(info.coin, 3200);
-  assert.deepEqual(info.contributeData, [{ type: 1, count: 2 }, { type: 2, count: 0 }]);
+  assert.deepEqual(info.contributeData, [
+    { type: 1, count: 2 },
+    { type: 2, count: 0 },
+  ]);
   const detail = (panels.DownCmdGuildDetail!.info as Record<string, unknown>).guildInfo as Record<string, unknown>;
   assert.equal(detail.level, 4);
   assert.equal(detail.exp, 2000);

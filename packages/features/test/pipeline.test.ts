@@ -1,11 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  CLIENT_VARS, ClientPipeline, createLogger, Features, isSavedBattle, memorySink, NoPacing, Pacing, seededRandom,
+  CLIENT_VARS,
+  ClientPipeline,
+  createLogger,
+  Features,
+  isSavedBattle,
+  memorySink,
+  NoPacing,
+  Pacing,
+  seededRandom,
 } from '../src/index.ts';
 import { flush, harness, headOf, manualTimers, okResponse, requestJson, responseBytes } from './helpers.ts';
 
-const ID = { getClientVars: 120, friendList: 49, soloTowerInfo: 373, pvpMatchCheck: 160, lateLogin: 372, index: 1, getClientData: 108, appLogin: 301, login: 3, heartbeat: 16 };
+const ID = {
+  getClientVars: 120,
+  friendList: 49,
+  soloTowerInfo: 373,
+  pvpMatchCheck: 160,
+  lateLogin: 372,
+  index: 1,
+  getClientData: 108,
+  appLogin: 301,
+  login: 3,
+  heartbeat: 16,
+};
 
 interface ScriptOptions {
   recoverBattle?: string;
@@ -15,38 +34,46 @@ interface ScriptOptions {
 }
 
 /** 应答整个登录后序列，并记录每次 `UpCmdGetClientVars` 的 `key`。 */
-function clientScript(options: ScriptOptions = {}): {
+function clientScript(): {
   script: (request: { cmdId: number }) => { status: number; bytes: Uint8Array };
   varKeys: string[];
 } {
   const varKeys: string[] = [];
-  const values: Record<string, string> = {
-    [CLIENT_VARS.recoverBattle]: options.recoverBattle ?? '',
-    [CLIENT_VARS.reportCheat]: options.reportCheat ?? '',
-    [CLIENT_VARS.clientData]: options.clientData ?? '',
-    [CLIENT_VARS.clientDataNew]: options.clientDataNew ?? '',
-  };
   const script = (request: { cmdId: number }): { status: number; bytes: Uint8Array } => {
     switch (request.cmdId) {
-      case ID.getClientVars: return responseBytes(okResponse(1120, {}));
-      case ID.friendList: return responseBytes(okResponse(1049, {}));
-      case ID.soloTowerInfo: return responseBytes(okResponse(1373, {}));
-      case ID.pvpMatchCheck: return responseBytes(okResponse(1160, {}));
-      case ID.lateLogin: return responseBytes(okResponse(1372, { secret: 'sec-1' }));
-      case ID.index: return responseBytes(okResponse(1001, { playerPo: {} }));
-      case ID.getClientData: return responseBytes(okResponse(1108, {}));
-      case ID.appLogin: return responseBytes(okResponse(1301, { openId: 'oid-1' }));
-      case ID.login: return responseBytes(okResponse(1003, { uid: '7', sid: 'sid-0001', serverId: 3 }));
-      case ID.heartbeat: return responseBytes(okResponse(1016, {}));
-      default: throw new Error(`unexpected cmd ${request.cmdId}`);
+      case ID.getClientVars:
+        return responseBytes(okResponse(1120, {}));
+      case ID.friendList:
+        return responseBytes(okResponse(1049, {}));
+      case ID.soloTowerInfo:
+        return responseBytes(okResponse(1373, {}));
+      case ID.pvpMatchCheck:
+        return responseBytes(okResponse(1160, {}));
+      case ID.lateLogin:
+        return responseBytes(okResponse(1372, { secret: 'sec-1' }));
+      case ID.index:
+        return responseBytes(okResponse(1001, { playerPo: {} }));
+      case ID.getClientData:
+        return responseBytes(okResponse(1108, {}));
+      case ID.appLogin:
+        return responseBytes(okResponse(1301, { openId: 'oid-1' }));
+      case ID.login:
+        return responseBytes(okResponse(1003, { uid: '7', sid: 'sid-0001', serverId: 3 }));
+      case ID.heartbeat:
+        return responseBytes(okResponse(1016, {}));
+      default:
+        throw new Error(`unexpected cmd ${request.cmdId}`);
     }
   };
   return { script, varKeys };
 }
 
 /** 替身用所请求 key 对应的值应答 `DownCmdGetClientVars`。 */
-function valuesScript(options: ScriptOptions = {}): { script: (request: { cmdId: number; body: Record<string, unknown> }) => { status: number; bytes: Uint8Array }; varKeys: string[] } {
-  const { script: base, varKeys } = clientScript(options);
+function valuesScript(options: ScriptOptions = {}): {
+  script: (request: { cmdId: number; body: Record<string, unknown> }) => { status: number; bytes: Uint8Array };
+  varKeys: string[];
+} {
+  const { script: base, varKeys } = clientScript();
   const values: Record<string, string> = {
     [CLIENT_VARS.recoverBattle]: options.recoverBattle ?? '',
     [CLIENT_VARS.reportCheat]: options.reportCheat ?? '',
@@ -70,7 +97,9 @@ function valuesScript(options: ScriptOptions = {}): { script: (request: { cmdId:
 function recordingPacing(minMs: number, maxMs: number): { pacing: Pacing; slept: number[] } {
   const slept: number[] = [];
   const pacing = new Pacing({
-    minMs, maxMs, random: seededRandom(20_261_226),
+    minMs,
+    maxMs,
+    random: seededRandom(20_261_226),
     sleep: (ms) => {
       slept.push(ms);
       return Promise.resolve();
@@ -89,24 +118,55 @@ test('the pipeline sends the requests of UILogin.ts, in order, one after the ans
 
   const report = await pipeline.run();
 
-  assert.deepEqual(sent.map((s) => headOf(s).cmdId), [
-    ID.getClientVars, ID.getClientVars, ID.friendList, ID.soloTowerInfo, ID.pvpMatchCheck,
-    ID.lateLogin, ID.index, ID.getClientVars, ID.getClientData, ID.getClientVars,
-  ]);
+  assert.deepEqual(
+    sent.map((s) => headOf(s).cmdId),
+    [
+      ID.getClientVars,
+      ID.getClientVars,
+      ID.friendList,
+      ID.soloTowerInfo,
+      ID.pvpMatchCheck,
+      ID.lateLogin,
+      ID.index,
+      ID.getClientVars,
+      ID.getClientData,
+      ID.getClientVars,
+    ],
+  );
   assert.deepEqual(varKeys, [
-    CLIENT_VARS.recoverBattle, CLIENT_VARS.reportCheat, CLIENT_VARS.clientData, CLIENT_VARS.clientDataNew,
+    CLIENT_VARS.recoverBattle,
+    CLIENT_VARS.reportCheat,
+    CLIENT_VARS.clientData,
+    CLIENT_VARS.clientDataNew,
   ]);
-  assert.deepEqual(report.steps.map((s) => s.step), [
-    'fetchPlayerDatas', 'fetchPlayerDatas', 'fetchPlayerDatas', 'fetchPlayerDatas', 'checkPvpMatch',
-    'lateLogin', 'doIndex', 'loadClientData', 'loadClientData', 'loadClientDataNew',
-  ]);
+  assert.deepEqual(
+    report.steps.map((s) => s.step),
+    [
+      'fetchPlayerDatas',
+      'fetchPlayerDatas',
+      'fetchPlayerDatas',
+      'fetchPlayerDatas',
+      'checkPvpMatch',
+      'lateLogin',
+      'doIndex',
+      'loadClientData',
+      'loadClientData',
+      'loadClientDataNew',
+    ],
+  );
   assert.equal(report.secret, 'sec-1');
   assert.deepEqual(report.skipped, []);
   assert.equal(headOf(sent[5]!).cmdSequence, 0, 'UpCmdLateLogin is a login-connection request');
   assert.equal(headOf(sent[6]!).data2, '', 'UpCmdIndex carries head.data2');
   assert.equal(slept.length, sent.length, 'one pause before every request');
-  assert.ok(slept.every((ms) => ms >= 80 && ms <= 260), `all pauses within the range, got ${slept.join(',')}`);
-  assert.deepEqual(report.steps.map((s) => s.delayMs), slept);
+  assert.ok(
+    slept.every((ms) => ms >= 80 && ms <= 260),
+    `all pauses within the range, got ${slept.join(',')}`,
+  );
+  assert.deepEqual(
+    report.steps.map((s) => s.delayMs),
+    slept,
+  );
 });
 
 test('a saved battle in RECOVER_BATTLE skips UpCmdPVPMatchCheck', async () => {
@@ -116,8 +176,14 @@ test('a saved battle in RECOVER_BATTLE skips UpCmdPVPMatchCheck', async () => {
   sent.length = 0;
   const report = await new ClientPipeline(protocol, createLogger({ sinks: [memorySink()] }), { pacing: false }).run();
 
-  assert.equal(sent.some((s) => headOf(s).cmdId === ID.pvpMatchCheck), false);
-  assert.deepEqual(report.skipped.map((s) => s.cmd), ['UpCmdPVPMatchCheck']);
+  assert.equal(
+    sent.some((s) => headOf(s).cmdId === ID.pvpMatchCheck),
+    false,
+  );
+  assert.deepEqual(
+    report.skipped.map((s) => s.cmd),
+    ['UpCmdPVPMatchCheck'],
+  );
   assert.deepEqual(report.vars[CLIENT_VARS.recoverBattle], JSON.stringify({ saved: true, planeData: {} }));
 });
 
@@ -127,7 +193,10 @@ test('a CLIENT_DATA value means no UpCmdGetClientData; an empty one means it is 
   await first.protocol.front.open('UpCmdLogin', { openId: 'o' });
   first.sent.length = 0;
   await new ClientPipeline(first.protocol, createLogger({ sinks: [memorySink()] }), { pacing: false }).run();
-  assert.equal(first.sent.some((s) => headOf(s).cmdId === ID.getClientData), false);
+  assert.equal(
+    first.sent.some((s) => headOf(s).cmdId === ID.getClientData),
+    false,
+  );
 
   const empty = valuesScript({ clientData: '' });
   const second = harness(empty.script as never);
@@ -139,16 +208,23 @@ test('a CLIENT_DATA value means no UpCmdGetClientData; an empty one means it is 
   const forced = harness(empty.script as never);
   await forced.protocol.front.open('UpCmdLogin', { openId: 'o' });
   forced.sent.length = 0;
-  await new ClientPipeline(forced.protocol, createLogger({ sinks: [memorySink()] }), { pacing: false })
-    .run({ getClientData: false });
-  assert.equal(forced.sent.some((s) => headOf(s).cmdId === ID.getClientData), false);
+  await new ClientPipeline(forced.protocol, createLogger({ sinks: [memorySink()] }), { pacing: false }).run({
+    getClientData: false,
+  });
+  assert.equal(
+    forced.sent.some((s) => headOf(s).cmdId === ID.getClientData),
+    false,
+  );
 });
 
 test('the pacing draws inside the range, never twice the same, and can be replayed from a seed', () => {
   const a = new Pacing({ minMs: 80, maxMs: 260, random: seededRandom(1), sleep: () => Promise.resolve() });
   const b = new Pacing({ minMs: 80, maxMs: 260, random: seededRandom(1), sleep: () => Promise.resolve() });
   const draws = Array.from({ length: 20 }, () => a.nextDelayMs());
-  assert.deepEqual(draws, Array.from({ length: 20 }, () => b.nextDelayMs()));
+  assert.deepEqual(
+    draws,
+    Array.from({ length: 20 }, () => b.nextDelayMs()),
+  );
   assert.ok(draws.every((ms) => ms >= 80 && ms <= 260));
   assert.ok(new Set(draws).size > 10, 'not a constant: a fixed rhythm is the thing that does not look like a phone');
   assert.equal(new NoPacing().nextDelayMs(), 0);
@@ -168,7 +244,11 @@ test('loginWithXsdk with pipeline runs the whole post-login sequence instead of 
   const { protocol, ns, sent } = harness(script as never);
   const timers = manualTimers();
   const features = new Features({
-    protocol, ns, log: createLogger({ sinks: [memorySink()] }), heartbeat: false, heartbeatOptions: { timers },
+    protocol,
+    ns,
+    log: createLogger({ sinks: [memorySink()] }),
+    heartbeat: false,
+    heartbeatOptions: { timers },
     pipeline: { pacing: false },
   });
   const outcome = await features.loginWithXsdk(
@@ -176,17 +256,32 @@ test('loginWithXsdk with pipeline runs the whole post-login sequence instead of 
     { pipeline: true },
   );
 
-  assert.deepEqual(sent.map((s) => headOf(s).cmdId), [
-    ID.appLogin, ID.login,
-    ID.getClientVars, ID.getClientVars, ID.friendList, ID.soloTowerInfo, ID.pvpMatchCheck,
-    ID.lateLogin, ID.index, ID.getClientVars, ID.getClientData, ID.getClientVars,
-  ]);
+  assert.deepEqual(
+    sent.map((s) => headOf(s).cmdId),
+    [
+      ID.appLogin,
+      ID.login,
+      ID.getClientVars,
+      ID.getClientVars,
+      ID.friendList,
+      ID.soloTowerInfo,
+      ID.pvpMatchCheck,
+      ID.lateLogin,
+      ID.index,
+      ID.getClientVars,
+      ID.getClientData,
+      ID.getClientVars,
+    ],
+  );
   assert.equal(outcome.secret, 'sec-1');
   assert.equal(outcome.pipeline?.steps.length, 10);
   assert.equal(outcome.index?.head.cmdId, 1001);
   assert.equal(features.heartbeat.isRunning, false, 'heartbeat: false of the constructor kept it off');
   // 前台序号：握手为 0，pipeline 从那里开始递增
-  assert.deepEqual(sent.map((s) => headOf(s).cmdSequence), [0, 0, 1, 2, 3, 4, 5, 0, 6, 7, 8, 9]);
+  assert.deepEqual(
+    sent.map((s) => headOf(s).cmdSequence),
+    [0, 0, 1, 2, 3, 4, 5, 0, 6, 7, 8, 9],
+  );
   assert.deepEqual(Object.keys(requestJson(sent[3]!)), ['head', 'key'], 'UpCmdGetClientVars carries only its key');
   await flush();
 });

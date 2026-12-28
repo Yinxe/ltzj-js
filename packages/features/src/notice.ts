@@ -69,10 +69,12 @@ export function filterNotices(entries: readonly NoticeEntry[], filter: NoticeFil
     if (!(entry.channel === -1 || entry.channel === channel)) continue;
     if (!(entry.device === -1 || entry.device === device)) continue;
     if (typeof entry.startTimestamp !== 'number') {
-      entry.startTimestamp = entry.startDate && entry.startDate.length > 1 ? 1000 * convertStringToTimestamp(entry.startDate) : 0;
+      entry.startTimestamp =
+        entry.startDate && entry.startDate.length > 1 ? 1000 * convertStringToTimestamp(entry.startDate) : 0;
     }
     if (typeof entry.endTimestamp !== 'number') {
-      entry.endTimestamp = entry.endDate && entry.endDate.length > 1 ? 1000 * convertStringToTimestamp(entry.endDate) : 0;
+      entry.endTimestamp =
+        entry.endDate && entry.endDate.length > 1 ? 1000 * convertStringToTimestamp(entry.endDate) : 0;
     }
     const start = entry.startTimestamp ?? 0;
     const end = entry.endTimestamp ?? 0;

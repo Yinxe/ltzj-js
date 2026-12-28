@@ -54,8 +54,9 @@ function matches(entry: GameLogEntry, filter: LogFilter, query: string): boolean
   if (filter !== 'all' && entry.kind !== filter) return false;
   const needle = query.trim().toLowerCase();
   if (needle === '') return true;
-  return [entry.cmd, entry.down ?? '', entry.message ?? '', String(entry.state ?? ''), entry.channel]
-    .some((value) => value.toLowerCase().includes(needle));
+  return [entry.cmd, entry.down ?? '', entry.message ?? '', String(entry.state ?? ''), entry.channel].some((value) =>
+    value.toLowerCase().includes(needle),
+  );
 }
 
 function LogRow({ entry }: { entry: GameLogEntry }) {
@@ -65,16 +66,22 @@ function LogRow({ entry }: { entry: GameLogEntry }) {
   const Icon = entry.kind === 'request' ? ArrowUp : entry.kind === 'response' ? ArrowDown : TriangleAlert;
   const body = prettyBody(entry.body);
   const canExpand = body !== '' || entry.message !== undefined || entry.kind === 'response';
-  const responseTag = entry.kind === 'response'
-    ? entry.success
-      ? '成功'
-      : entry.state !== undefined
-        ? `state ${entry.state}`
-        : '失败'
-    : undefined;
+  const responseTag =
+    entry.kind === 'response'
+      ? entry.success
+        ? '成功'
+        : entry.state !== undefined
+          ? `state ${entry.state}`
+          : '失败'
+      : undefined;
 
   return (
-    <li className={cn('overflow-hidden rounded-lg border bg-muted/10 transition-colors hover:border-primary/20', failed && 'border-destructive/35 bg-destructive/[0.03]')}>
+    <li
+      className={cn(
+        'overflow-hidden rounded-lg border bg-muted/10 transition-colors hover:border-primary/20',
+        failed && 'border-destructive/35 bg-destructive/[0.03]',
+      )}
+    >
       <button
         type="button"
         disabled={!canExpand}
@@ -122,13 +129,26 @@ function LogRow({ entry }: { entry: GameLogEntry }) {
       {expanded && (
         <div className="space-y-2 border-t bg-background/60 px-3 py-2 text-xs">
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
-            <span>channel <span className="font-mono text-foreground/80">{entry.channel}</span></span>
-            <span>cmdId <span className="font-mono text-foreground/80">{entry.cmdId}</span></span>
-            <span>seq <span className="font-mono text-foreground/80">{entry.seq}</span></span>
+            <span>
+              channel <span className="font-mono text-foreground/80">{entry.channel}</span>
+            </span>
+            <span>
+              cmdId <span className="font-mono text-foreground/80">{entry.cmdId}</span>
+            </span>
+            <span>
+              seq <span className="font-mono text-foreground/80">{entry.seq}</span>
+            </span>
             {entry.down !== undefined && (
-              <span>down <span className="font-mono text-foreground/80">{entry.down}</span>{entry.downId === undefined ? '' : ` (${entry.downId})`}</span>
+              <span>
+                down <span className="font-mono text-foreground/80">{entry.down}</span>
+                {entry.downId === undefined ? '' : ` (${entry.downId})`}
+              </span>
             )}
-            {entry.httpStatus !== undefined && <span>HTTP <span className="text-foreground/80">{entry.httpStatus}</span></span>}
+            {entry.httpStatus !== undefined && (
+              <span>
+                HTTP <span className="text-foreground/80">{entry.httpStatus}</span>
+              </span>
+            )}
           </div>
           {entry.kind === 'response' && entry.message !== undefined && entry.message !== 'ok' && (
             <div className={cn('break-words', failed ? 'text-destructive' : 'text-muted-foreground')}>
@@ -161,7 +181,10 @@ export function LogsModule({
 }) {
   const [filter, setFilter] = useState<LogFilter>('all');
   const [query, setQuery] = useState('');
-  const filtered = logs.filter((entry) => matches(entry, filter, query)).slice().reverse();
+  const filtered = logs
+    .filter((entry) => matches(entry, filter, query))
+    .slice()
+    .reverse();
 
   return (
     <Card>
@@ -228,7 +251,10 @@ export function LogsModule({
         </div>
 
         {error !== undefined && (
-          <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive" role="alert">
+          <p
+            className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+            role="alert"
+          >
             日志历史读取失败：{error}
           </p>
         )}

@@ -32,6 +32,8 @@ pnpm install                 # 装所有包的依赖：库的运行时第三方�
 pnpm build                   # 构建所有包（含 apps/web 的前后端）
 pnpm test                    # 235 个测试，不依赖网络和 wasm
 pnpm typecheck
+pnpm lint                    # Biome：格式化检查 + lint（生成文件、抓取产物与文档不在范围内）
+pnpm format                  # Biome：按仓库配置格式化代码
 
 pnpm web                     # http://127.0.0.1:3000：Web 控制台（API + 页面）
 ```
@@ -159,6 +161,7 @@ python3 -I scripts/net/catalog.py                                         # 只�
 
 - Python 脚本一律用 `python3 -I` 运行，不要在 `apk-extract/`、`apk-decrypt/`、`hot-update/` 里执行解释器：那些目录装的是解包出来的不可信数据，路径当参数传。
 - 测试直接跑 `.ts` 源码（靠 Node 的类型擦除，所以源码里不用 `enum`、参数属性这类不可擦除的语法）；包与包之间经 `exports` → `dist/` 互相引用，先 `pnpm build` 再 `pnpm test`。
+- 格式化和基础 lint 用 Biome（`biome.json`），类型检查仍由 `pnpm typecheck`（`tsc`）负责；`packages/*/src/generated/`、`packages/protocol/data/`、解包与热更产物不在检查范围内。编辑器里的 TS 工程：`apps/web/tsconfig.json` 是引用 `tsconfig.app.json` 与 `tsconfig.server.json` 的 solution 配置，`scripts/` 用 `scripts/jsconfig.json`，根目录已装 `@types/node` 和 `typescript`。
 - 不提交：`apks/`、`apk-extract/`、`apk-jadx/`（jadx 反编译出的 Java 源码）、`hot-update/`、`apps/web/data/`（SQLite 数据，含账号与会话）、`*.log`、`dist/`、`node_modules/`。`packages/ns/ns.wasm` 是跟踪的。`.ltzj-session.json` / `.ltzj-device-id` 已不再读写，仍留在 `.gitignore` 里避免旧文件被误提交。
 
 ## 已知边界

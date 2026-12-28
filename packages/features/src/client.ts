@@ -4,12 +4,19 @@
 
 import { EventEmitter } from 'node:events';
 import {
-  decryptText, describeFailure, parseProperties, parseResponse,
-  type Fetch, type GameResponse, type NsCodec, type ProtocolClient, type RequestInput,
+  decryptText,
+  describeFailure,
+  parseProperties,
+  parseResponse,
+  type Fetch,
+  type GameResponse,
+  type NsCodec,
+  type ProtocolClient,
+  type RequestInput,
 } from '@ltzj/protocol';
 import { Auth, type CredentialProvider, type LoginResult, type LoginParams, type XsdkLoginResult } from './auth.ts';
 import { Heartbeat, type HeartbeatEvents, type HeartbeatOptions, type NsRuntime } from './heartbeat.ts';
-import { createLogger, logTraffic, noopLogger } from './log/index.ts';
+import { logTraffic, noopLogger } from './log/index.ts';
 import type { Logger } from './log/types.ts';
 import { ClientPipeline, type ClientPipelineOptions, type ClientPipelineReport } from './pipeline.ts';
 import { Notices, type FetchNoticesOptions, type NoticesResult } from './notice.ts';
@@ -190,7 +197,10 @@ export class Features {
   }
 
   /** 按协议层的方式为 `cmd` 加密请求体；用于检查和测试。 */
-  encryptRequest(cmd: string | number, input: RequestInput = {}): { json: string; plain: Uint8Array; cipher: Uint8Array } {
+  encryptRequest(
+    cmd: string | number,
+    input: RequestInput = {},
+  ): { json: string; plain: Uint8Array; cipher: Uint8Array } {
     const request = this.protocol.prepare('login', cmd, input);
     return { json: request.json, plain: request.plain, cipher: request.cipher };
   }
@@ -211,11 +221,18 @@ export class Features {
         this.anticheat.enabled = enabled;
         this.anticheat.raw = raw;
         if (enabled) {
-          this.log.warn('the server switched the native anti-cheat collector on (D007:1); this library has no such data and keeps sending none', {
-            event: 'anticheat', data: { enabled },
-          });
+          this.log.warn(
+            'the server switched the native anti-cheat collector on (D007:1); this library has no such data and keeps sending none',
+            {
+              event: 'anticheat',
+              data: { enabled },
+            },
+          );
         } else {
-          this.log.info('the server switched the native anti-cheat collector off (D007:0)', { event: 'anticheat', data: { enabled } });
+          this.log.info('the server switched the native anti-cheat collector off (D007:0)', {
+            event: 'anticheat',
+            data: { enabled },
+          });
         }
         this.events.emit('anticheat', { enabled, raw });
       }

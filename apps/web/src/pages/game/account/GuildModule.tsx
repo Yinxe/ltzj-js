@@ -5,7 +5,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  CircleAlert, Coins, Flame, Gift, HandCoins, LoaderCircle, RefreshCw, Shield, Swords, Target, Users,
+  CircleAlert,
+  Coins,
+  Flame,
+  Gift,
+  HandCoins,
+  LoaderCircle,
+  RefreshCw,
+  Shield,
+  Swords,
+  Target,
+  Users,
 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -16,7 +26,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import type {
-  AccountGuild, AccountGuildBoss, AccountGuildContributeOption, GuildActionInput, PlayerSummary,
+  AccountGuild,
+  AccountGuildBoss,
+  AccountGuildContributeOption,
+  GuildActionInput,
+  PlayerSummary,
 } from '@shared/schemas';
 import { ClaimRow } from './ClaimRow';
 import { fmt, time } from './format';
@@ -28,8 +42,10 @@ export const accountGuildKey = (accountId: number) => ['game', 'account', accoun
 export function claimableGuildCount(guild: AccountGuild | undefined): number {
   const boss = guild?.boss;
   if (boss === undefined || boss === null) return 0;
-  return boss.dailyRewards.filter((row) => row.judgment.verdict === 'claimable').length
-    + boss.stageRewards.filter((row) => row.judgment.verdict === 'claimable').length;
+  return (
+    boss.dailyRewards.filter((row) => row.judgment.verdict === 'claimable').length +
+    boss.stageRewards.filter((row) => row.judgment.verdict === 'claimable').length
+  );
 }
 
 function errorText(err: unknown): string {
@@ -53,7 +69,17 @@ function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: 
   );
 }
 
-function SectionTitle({ icon, tone, title, hint }: { icon: typeof Swords; tone: 'amber' | 'emerald' | 'violet' | 'rose' | 'sky'; title: string; hint?: string }) {
+function SectionTitle({
+  icon,
+  tone,
+  title,
+  hint,
+}: {
+  icon: typeof Swords;
+  tone: 'amber' | 'emerald' | 'violet' | 'rose' | 'sky';
+  title: string;
+  hint?: string;
+}) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <IconTile icon={icon} tone={tone} size="sm" />
@@ -85,8 +111,8 @@ function BossSweepPanel({
             扫荡战队 BOSS
           </div>
           <p className="text-xs text-muted-foreground">
-            消耗扫荡卡 ×{sweep.cardNeed}（背包现有 {fmt(sweep.cardCount)}），
-            预计造成伤害 {fmt(sweep.estimate)}（本周 {fmt(sweep.weekEstimate)} / 今日 {fmt(sweep.todayEstimate)}，
+            消耗扫荡卡 ×{sweep.cardNeed}（背包现有 {fmt(sweep.cardCount)}）， 预计造成伤害 {fmt(sweep.estimate)}（本周{' '}
+            {fmt(sweep.weekEstimate)} / 今日 {fmt(sweep.todayEstimate)}，
             {sweep.isWeekHigher ? `按本周最高伤害 × ${sweep.percent}%` : '按今日最高伤害'}）。
           </p>
           {!sweep.available && sweep.reason !== undefined && (
@@ -143,9 +169,7 @@ function BossSection({
       )}
       <div className="rounded-xl border bg-muted/15 p-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant={boss.canBattle ? 'success' : 'secondary'}>
-            {boss.canBattle ? '挑战中' : '公示中'}
-          </Badge>
+          <Badge variant={boss.canBattle ? 'success' : 'secondary'}>{boss.canBattle ? '挑战中' : '公示中'}</Badge>
           {boss.bossId > 0 && <Badge variant="outline">BOSS #{boss.bossId}</Badge>}
           {boss.stageMax && <Badge variant="violet">已达最高阶段</Badge>}
           {boss.canChallengeTime > 0 && !boss.canChallenge && (
@@ -155,11 +179,7 @@ function BossSection({
         <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
           <Stat label="今日伤害" value={fmt(boss.bossDamage)} hint={`今日最高 ${fmt(boss.dailyDmgMax)}`} />
           <Stat label="本周最高伤害" value={fmt(boss.weekDmgMax)} hint={`扫荡按 ${boss.sweep.percent}% 估算`} />
-          <Stat
-            label="当前阶段"
-            value={`第 ${boss.bossCurStage} 阶段`}
-            hint={`血量 ${boss.bossCurHpPercent}%`}
-          />
+          <Stat label="当前阶段" value={`第 ${boss.bossCurStage} 阶段`} hint={`血量 ${boss.bossCurHpPercent}%`} />
           <Stat
             label="剩余挑战次数"
             value={`${boss.challengeRemainTimes} / ${boss.challengeRemainTimes + boss.bossChallengeTimes}`}
@@ -267,8 +287,7 @@ function ContributeCard({
         </Badge>
       </div>
       <p className="text-xs text-muted-foreground">
-        已捐献 {option.used} 次
-        {current === undefined ? '' : ` · 当前持有 ${fmt(current)} ${costName}`}
+        已捐献 {option.used} 次{current === undefined ? '' : ` · 当前持有 ${fmt(current)} ${costName}`}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button
@@ -290,7 +309,9 @@ function ContributeCard({
             onClick={() => onContribute(option.remainTimes)}
           >
             {pendingAll ? <LoaderCircle className="animate-spin" /> : <Coins />}
-            {pendingAll ? '捐献中…' : `全部捐献（${option.remainTimes} 次，${fmt(option.costNum * option.remainTimes)} ${costName}）`}
+            {pendingAll
+              ? '捐献中…'
+              : `全部捐献（${option.remainTimes} 次，${fmt(option.costNum * option.remainTimes)} ${costName}）`}
           </Button>
         )}
       </div>
@@ -304,7 +325,15 @@ function ContributeCard({
   );
 }
 
-export function GuildModule({ accountId, online, player }: { accountId: number; online: boolean; player: PlayerSummary | null }) {
+export function GuildModule({
+  accountId,
+  online,
+  player,
+}: {
+  accountId: number;
+  online: boolean;
+  player: PlayerSummary | null;
+}) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [actionError, setActionError] = useState<string | undefined>(undefined);
@@ -336,8 +365,8 @@ export function GuildModule({ accountId, online, player }: { accountId: number; 
   useEffect(() => {
     if (!online || query.data === undefined || autoRefreshed.current) return;
     const data = query.data;
-    const needs = data.unlocked && data.inGuild
-      && (!data.guild?.name || (data.boss?.unlocked === true && !data.boss.loaded));
+    const needs =
+      data.unlocked && data.inGuild && (!data.guild?.name || (data.boss?.unlocked === true && !data.boss.loaded));
     if (!needs) return;
     autoRefreshed.current = true;
     refreshGuild();
@@ -465,7 +494,9 @@ export function GuildModule({ accountId, online, player }: { accountId: number; 
                   <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border bg-gradient-to-br from-amber-500/[0.07] via-transparent to-transparent p-3">
                     <div className="min-w-0 space-y-1">
                       <h3 className="flex flex-wrap items-center gap-1.5 text-base font-semibold">
-                        {data.guild.shortName !== '' && <span className="text-muted-foreground">[{data.guild.shortName}]</span>}
+                        {data.guild.shortName !== '' && (
+                          <span className="text-muted-foreground">[{data.guild.shortName}]</span>
+                        )}
                         {data.guild.name || `战队 #${data.guild.id}`}
                         <Badge variant="violet">Lv.{data.guild.level}</Badge>
                         {data.guild.levelMax && <Badge variant="success">满级</Badge>}
@@ -537,7 +568,9 @@ export function GuildModule({ accountId, online, player }: { accountId: number; 
                   <IconTile icon={HandCoins} tone="emerald" />
                   战队捐献
                 </CardTitle>
-                <CardDescription>金币捐献和钻石捐献每日各有次数上限，一次可捐献 1 次或一次捐完剩余次数。</CardDescription>
+                <CardDescription>
+                  金币捐献和钻石捐献每日各有次数上限，一次可捐献 1 次或一次捐完剩余次数。
+                </CardDescription>
               </CardHeader>
               <CardContent>
                 {data.contributes.length === 0 ? (
