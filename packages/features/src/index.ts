@@ -29,7 +29,7 @@ export { GAME_TABLES } from './game-tables.ts';
 export type {
   ActionAwardRow, FestivalSignBonusRow, FundMonthlyValueRow, FundPhaseRow, GameTables, GuildBossDailyRewardRow,
   GuildBossRow, GuildBossStageRewardRow, GuildContributeRow, GuildLevelRow, GuildTables, ItemRef,
-  MoonBonusActivityRow, MultiTowerFundActivityRow, RewardRow, RewardTable, StageMode, StarShopProductRow,
+  MoonBonusActivityRow, MultiTowerFundActivityRow, RewardRow, RewardTable, SoloTowerTables, StageMode, StarShopProductRow,
   StoreFreeRow, StoreGoodsRow, StorePeriodRow, SystemUnlockRow, TreasureAdRow,
 } from './game-tables.ts';
 export { applyGuildBossReward, applyGuildBossSweep, applyGuildContribute, guildView } from './guild.ts';

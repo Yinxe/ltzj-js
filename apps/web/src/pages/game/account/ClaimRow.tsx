@@ -19,6 +19,7 @@ export const VERDICT_LABEL: Record<ClaimVerdict, string> = {
   notPurchased: '未购买',
   claimed: '已领取',
   unsupported: '不在这里领取',
+  limit: '已达上限',
   unknown: '无法确认',
 };
 
@@ -36,6 +37,7 @@ export const VERDICT_VARIANT: Record<
   notPurchased: 'violet',
   claimed: 'secondary',
   unsupported: 'outline',
+  limit: 'warning',
   unknown: 'outline',
 };
 

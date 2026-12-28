@@ -125,7 +125,7 @@ test('accountRewards: the three lists, each entry with the config row and the cl
   assert.equal(dailyExample.categoryName, '日常任务');
   assert.deepEqual(rewards.actionAwards, [
     { actionId: 0, name: '游戏俱乐部', status: 0, judgment: { verdict: 'unknown', reason: '配置表里没有这个行动奖励，客户端不认识它' } },
-    { actionId: 7, name: '单人塔每日票', status: 0, judgment: { verdict: 'locked', reason: '单人塔每日票：通过关卡112后开启' } },
+    { actionId: 7, name: '逐星信标', status: 0, judgment: { verdict: 'locked', reason: '逐星信标：通过关卡112后开启' } },
     { actionId: 12, name: '三体飞行员预览奖励', status: 0, judgment: { verdict: 'claimable' } },
     { actionId: 99, name: '行动奖励 #99', status: 0, judgment: { verdict: 'unknown', reason: '配置表里没有这个行动奖励，客户端不认识它' } },
   ]);
@@ -139,6 +139,15 @@ test('accountRewards: the three lists, each entry with the config row and the cl
   // the same snapshot later: the pilot preview award has ended by then
   const later = accountRewards(INDEX, SYS_MSGS, Date.UTC(2026, 11, 27)).actionAwards.find((item) => item.actionId === 12);
   assert.deepEqual(later?.judgment, { verdict: 'ended', reason: '活动已于 2026-10-31 23:59:59 结束' });
+  // once 逐星长阶 is unlocked (stage 112), the daily beacon claim reads the held 逐星信标 from index.items
+  const towerIndex = { ...INDEX, playerPo: { ...INDEX.playerPo, stageState: '15-7' } };
+  const towerReady = accountRewards(towerIndex, SYS_MSGS, NOW).actionAwards.find((item) => item.actionId === 7);
+  assert.deepEqual(towerReady?.judgment, { verdict: 'claimable' });
+  const towerFull = accountRewards({
+    ...towerIndex,
+    items: [{ id: 1, type: 14, sd_id: 131, quality: 500, level: 0, count: 150 }],
+  }, SYS_MSGS, NOW).actionAwards.find((item) => item.actionId === 7);
+  assert.deepEqual(towerFull?.judgment, { verdict: 'limit', reason: '逐星信标持有数超过上限（150/100）' });
 });
 
 test('accountRewards: the daily items, judged from the index and the panels\' answers', () => {

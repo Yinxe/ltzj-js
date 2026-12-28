@@ -51,7 +51,7 @@
 |---|---|---|
 | 添加到桌面 / 添加到小程序 / 问卷 ×2 / 关注（id 1–5） | `type 0` | 真做了平台动作（从桌面图标启动、加过小程序、提交过问卷、抖音关注过） |
 | 月卡礼包 6、时光赠礼 8、活力礼包 16 | `type 1 / 3 / 11` | `SystemUnlockMgr` 没锁 + 礼包活动当前开放（活动数据来自各自的 Info 请求） |
-| 单人塔每日票 7 | `type 2` | 单人塔已解锁（关卡 112）+ 票数没超上限（`UpCmdSoloTowerInfo`） |
+| 逐星信标 7（`SoloTowerDailyTicket`，单人塔即逐星长阶） | `type 2` | 逐星长阶已解锁（关卡 112）+ 背包里逐星信标数量没有超过持有上限（`DownCmdIndex.items` 匹配 `soloTowerConstant.ticket`，上限 `soloTowerConstant.ticketLimit` = 100；超过时客户端 `isTicketOverLimit` 拦下，不发请求） |
 | 联邦采购站 9 / 10 | `type 4 / 5` | 采购站已解锁（关卡 32）+ 活动开放 |
 | 星域 / 星轨 / 协作卡每日燃料 11 / 13 / 14 | `type 6 / 8 / 9` | `isCurrentActivityPlayable()`：服务器给的当前活动 id 在配置的起止时间内 |
 | 三体飞行员预览 12 | `type 7` | `params` 里的结束时间还没到 |
@@ -119,20 +119,20 @@ node scripts/config/extract.mjs            # 从 hot-update/current.json 指的�
 node scripts/config/extract.mjs --bundle 主包.js --resources 某个/assets/resources
 ```
 
-产出 `packages/features/src/generated/game-tables.ts`（随 `@ltzj/features` 编译，不需要运行时读文件）：`systemUnlock`（144 行）、`actionAwards`（16 行）、`rewards.task` / `achievement` / `activity`、`stages`（普通与英雄模式每个大关的小关数）、`util.MarsFunctionAvaliable`，活跃度与战令用的 `dailyTasks`、`passes.{monthly,daily,fuel,catchUp,multiTower}`，每日免费用的 `store.{free,period,goods}`、`funds`、`treasureAd`、`starShop`、`idle`、`privilege.{cards,privileges}`、`decade.{danmaku,minInviteNum}`，主界面活动请求判断时间窗用的 `moonBonusActivity`、`festivalSignBonusData`、`fundMonthlyValue`、`multiTowerFundActivity`，以及战队模块用的 `guild.{constants,contributes,dailyRewards,stageRewards,bosses,levels,sweepCard}`（扫荡卡取自 `cfg_client_init_data` 第 64 行的 `stageWipOutStr`）。热更新只会带上它改过的文件，所以目录按顺序找，APK 的 `apk-extract/assets/assets/resources` 永远是最后一个。`scripts/hotupdate/apply.mjs` 应用热更后会自动重跑它。解码库是 `scripts/config/decode.mjs`（类的槽位布局直接从主包的 `Config.ts` 里解析，不用手抄）。
+产出 `packages/features/src/generated/game-tables.ts`（随 `@ltzj/features` 编译，不需要运行时读文件）：`systemUnlock`（144 行）、`actionAwards`（16 行）、`rewards.task` / `achievement` / `activity`、`stages`（普通与英雄模式每个大关的小关数）、`util.MarsFunctionAvaliable`，活跃度与战令用的 `dailyTasks`、`passes.{monthly,daily,fuel,catchUp,multiTower}`，每日免费用的 `store.{free,period,goods}`、`funds`、`treasureAd`、`starShop`、`idle`、`privilege.{cards,privileges}`、`decade.{danmaku,minInviteNum}`，主界面活动请求判断时间窗用的 `moonBonusActivity`、`festivalSignBonusData`、`fundMonthlyValue`、`multiTowerFundActivity`，战队模块用的 `guild.{constants,contributes,dailyRewards,stageRewards,bosses,levels,sweepCard}`（扫荡卡取自 `cfg_client_init_data` 第 64 行的 `stageWipOutStr`），以及逐星长阶用的 `soloTower.{ticketLimit,sweepUnlockLevel,ticket}`（逐星信标物品取自 `cfg_solo-tower_constant`）。热更新只会带上它改过的文件，所以目录按顺序找，APK 的 `apk-extract/assets/assets/resources` 永远是最后一个。`scripts/hotupdate/apply.mjs` 应用热更后会自动重跑它。解码库是 `scripts/config/decode.mjs`（类的槽位布局直接从主包的 `Config.ts` 里解析，不用手抄）。
 
 读主包里某个模块、某个枚举时用 `scripts/decrypt/bundle_module.mjs <主包> --list [正则]` / `--out DIR 模块名…`（用 babel 把 SystemJS 模块还原成可读的 JS）和 `scripts/decrypt/bundle_enum.py <主包> 枚举名…`。
 
 ## 控制台里的实现
 
 - `@ltzj/features`：`unlock.ts`（`parseStageState` → `stageCounts` → `systemLock`）、`rewards.ts`（`judgeReward` / `judgeActionAward` / `judgeMail`）、`passes.ts`（`activityRewards` / `passRewards` / `claimPass` / `applyPassClaim`：活跃度与战令、基金奖励的判定和领取）、`main-page.ts`（`MAIN_PAGE_REQUESTS` / `MainPage`：按真机顺序和条件把 82 个主界面请求打包成一条 `UpCmdMultiRequest`）、`daily.ts`（`dailyEntries` / `claimDaily` / `applyDailyClaim`：每日免费的判定、领取请求序列、把应答应用到本地；`ad: true` 的条目是要看广告的），每个条目给出一个判定：
-  `claimable` 可领取；`locked` 功能未解锁；`notStarted` / `ended` 活动未开始 / 已结束；`cooldown` 冷却中（带 `availableAt`）；`incomplete` 进度未完成；`claimed` 已领取；`unsupported` 只有真机在它的平台上才能领（或不在这个入口领）；`unknown` 控制台没有足够的数据判断。
+  `claimable` 可领取；`locked` 功能未解锁；`notStarted` / `ended` 活动未开始 / 已结束；`cooldown` 冷却中（带 `availableAt`）；`incomplete` 进度未完成；`limit` 已达持有上限（客户端自己就不发请求，如逐星信标超过 100 个）；`claimed` 已领取；`unsupported` 只有真机在它的平台上才能领（或不在这个入口领）；`unknown` 控制台没有足够的数据判断。
 - 心跳应答如果是 `head.success: false, head.state: 16, msg: "会话已失效，请重新登录"`，`Heartbeat` 会停止并触发 `sessionExpired`，控制台随即把该账号下线并广播 SSE `kind: "account"`、`reason: "session-expired"`。
 - `apps/web/server/game/snapshot.ts` 的 `accountRewards` 给每个条目附上配置表里的名字、描述、进度上限和判定，再加上 `daily`（每条带 `groupName` 所在位置）；时间用在线时的服务器时钟（`protocol.clock`），详情里同时给出 `serverNow` 供页面倒计时用。
 - `manager.claim` 只对 `claimable` 的条目发请求，其余直接回 409 并带上原因，一个字节都不发。**`unknown` 永远不发。** 每日条目（`{ kind: 'daily', key }`）走 `claimDaily` 的请求序列，其余同上。
 - 详情页的奖励卡片先展示活跃度（任务进度 + 五档阶段奖励）和战令与基金（每个战令/基金可展开看等级档位与任务奖励）；通用奖励再分「可领取」「不可领取」两个 tab（标签带数量，默认停在有条目的那个），每个 tab 里按日常任务 / 任务 / 成就 / 活动 / 行动奖励 / 系统邮件 / 每日免费分栏（`lg` 两栏）；「不可领取」里每个条目带判定徽标和原因，只有「可领取」里的才有「领取」按钮；要看完广告的每日条目带「广告」徽标；倒计时（寻宝免费抽、星际探索冷却）按服务器时钟每秒走。
 
-实测（2026-12-27，对库里两份快照跑判定，与日志里服务器的回答一致）：关卡 128 的账号，奖励中心全是 `incomplete`（VIP 专属每日任务 0/1、首杀 15-7 BOSS 0/1、无尽模式IV 805/1000）；关卡 5 的账号，月卡礼包 / 时光赠礼 / 单人塔每日票 / 联邦采购站 / 活力礼包都是 `locked`。
+实测（2026-12-27，对库里两份快照跑判定，与日志里服务器的回答一致）：关卡 128 的账号，奖励中心全是 `incomplete`（VIP 专属每日任务 0/1、首杀 15-7 BOSS 0/1、无尽模式IV 805/1000）；关卡 5 的账号，月卡礼包 / 时光赠礼 / 逐星信标 / 联邦采购站 / 活力礼包都是 `locked`。
 
 ## 战队（战队 BOSS / 战队捐献）
 
@@ -151,6 +151,5 @@ node scripts/config/extract.mjs --bundle 主包.js --resources 某个/assets/res
 - 战令 / 基金里带自选奖励（`*OptionReward`）的档位需要在客户端选择，控制台无法确认选择，判 `unknown` 不领；裂隙远征令的任务只展示奖励，不能单独领取。
 - 客户端还有一些不在主界面批次里的请求没有复刻（如聊天心跳的定时器、`UpCmdBestHistory`、每周优势装备刷新、抖音端专属请求），控制台只发登录管线、主界面批次、刷新和领取所需的请求。
 - 控制台不会放激励视频：标「广告」的条目（商店免费资源、寻宝免费抽、星际探索广告快速探索）直接发真机看完广告后发的请求，领没领到以服务端回答为准（拒绝时就是 502「领取失败：…」，状态不变）。
-- 单人塔每日票的票数上限（`UpCmdSoloTowerInfo` 登录管线里其实已经发了，但没有存下来用）。
 - `SystemUnlockMgr` 里 `EndlessWorldPvp` 的一条额外规则（无尽最高分为 0 时也算锁），领取用不到，没有实现。
 - 游戏俱乐部走 `UpCmdGameClubGain`，不在领取范围内。

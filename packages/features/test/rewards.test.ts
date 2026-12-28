@@ -17,6 +17,8 @@ test('the tables name the bundle they were read from', () => {
   assert.equal(Object.keys(GAME_TABLES.stages.normal.subStages).length, GAME_TABLES.stages.normal.ids.length);
   assert.equal(GAME_TABLES.systemUnlock['5700']?.min, 112);
   assert.equal(GAME_TABLES.actionAwards['14']?.typeName, 'CoopCardBattleDailyFuel');
+  assert.equal(GAME_TABLES.soloTower.ticketLimit, 100);
+  assert.deepEqual(GAME_TABLES.soloTower.ticket, { type: 14, id: 131, star: 500, level: 0 });
   assert.equal(GAME_TABLES.rewards.achievement['8']?.max, 1000);
 });
 
@@ -110,10 +112,32 @@ test('judgeActionAward: only what the console can verify is claimable', () => {
   assert.deepEqual(judgeActionAward(GAME_TABLES, { actionId: 12, status: 1 }, veteran, NOW), { verdict: 'claimed' });
   assert.deepEqual(
     judgeActionAward(GAME_TABLES, { actionId: 7, status: 0 }, rookie, NOW),
-    { verdict: 'locked', reason: '单人塔每日票：通过关卡112后开启' },
+    { verdict: 'locked', reason: '逐星信标：通过关卡112后开启' },
   );
-  const tower = judgeActionAward(GAME_TABLES, { actionId: 7, status: 0 }, veteran, NOW);
-  assert.equal(tower.verdict, 'unknown', 'unlocked, but the ticket limit is SoloTowerInfo\'s to say');
+  assert.deepEqual(
+    judgeActionAward(GAME_TABLES, { actionId: 7, status: 0 }, veteran, NOW),
+    { verdict: 'claimable' },
+    '逐星长阶 unlocked and no beacon held: the daily claim goes out',
+  );
+  const ticket = (count: number | string, extra: Record<string, unknown> = {}) => ({
+    items: [{ id: 1, type: 14, sd_id: 131, quality: 500, level: 0, ...extra, count }],
+  });
+  assert.deepEqual(
+    judgeActionAward(GAME_TABLES, { actionId: 7, status: 0 }, veteran, NOW, ticket(100)),
+    { verdict: 'claimable' },
+    'the client blocks only when the held count is strictly above ticketLimit (100)',
+  );
+  assert.deepEqual(
+    judgeActionAward(GAME_TABLES, { actionId: 7, status: 0 }, veteran, NOW, ticket('101')),
+    { verdict: 'limit', reason: '逐星信标持有数超过上限（101/100）' },
+  );
+  assert.deepEqual(
+    judgeActionAward(GAME_TABLES, { actionId: 7, status: 0 }, veteran, NOW, {
+      items: [{ id: 1, type: 14, sd_id: 131, quality: 100, level: 0, count: 200 }],
+    }),
+    { verdict: 'claimable' },
+    'a different quality is not the 逐星信标 item',
+  );
   for (const actionId of [6, 8, 9, 10, 11, 13, 14, 16]) {
     const verdict = judgeActionAward(GAME_TABLES, { actionId, status: 0 }, rookie, NOW).verdict;
     assert.ok(verdict === 'locked' || verdict === 'unknown', `#${actionId}: ${verdict}`);

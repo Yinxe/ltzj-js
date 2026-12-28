@@ -28,6 +28,7 @@
  *                 `fundMonthlyValue` (fund phases), `multiTowerFundActivity`
  *   guild         战队 boss / contribution tables (`cfg_guild_constant`, `cfg_guild_contribute`,
  *                 `cfg_guild_boss*`, `cfg_guild_level`) and the sweep card from `cfg_client_init_data`
+ *   soloTower     `cfg_solo-tower_constant`: the daily ticket item and its hold limit
  *
  * Nothing here talks to any server. After a hot update run it again (see `scripts/hotupdate/apply.mjs`).
  */
@@ -246,6 +247,7 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
     'multiTowerFundLevelData', 'multiTowerFundRewardData',
     'guildConstantConfig', 'guildContributeConfigData', 'guildBossDailyRewardConfigData',
     'guildBossStageRewardConfigData', 'guildBossConfigData', 'guildLevelConfig', 'rawClientInitData',
+    'soloTowerConstant',
   ];
   const wanted = new Set(tableNames);
   const tables = Object.fromEntries(tableNames.map((name) => [name, undefined]));
@@ -402,6 +404,20 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
         sweepCard,
       };
     })(),
+    soloTower: (() => {
+      const constants = rows(tables.soloTowerConstant)[0] ?? {};
+      const ticketRow = rows(constants.ticket)[0];
+      return {
+        ticketLimit: constants.ticketLimit ?? 0,
+        sweepUnlockLevel: constants.sweepUnLockLevel ?? 0,
+        ticket: ticketRow === undefined ? null : {
+          type: ticketRow.type,
+          id: ticketRow.id,
+          star: ticketRow.star ?? 0,
+          level: ticketRow.level ?? 0,
+        },
+      };
+    })(),
     dailyTasks: {
       tasks: rows(tables.dailyTaskData).map((row) => ({
         type: row.type,
@@ -518,7 +534,8 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
     `fundMonthly ${data.fundMonthlyValue.length} multiTowerFund ${data.multiTowerFundActivity.length} ` +
     `dailyTasks ${data.dailyTasks.tasks.length}/${data.dailyTasks.stages.length} fuel ${data.passes.fuel.activities.length} ` +
     `catchUp ${data.passes.catchUp.funds.length}/${data.passes.catchUp.nodes.length}/${Object.keys(data.passes.catchUp.tasks).length} ` +
-    `guild contributes ${Object.keys(data.guild.contributes).length} daily ${data.guild.dailyRewards.length} stage ${data.guild.stageRewards.length} sweepCard ${data.guild.sweepCard ? 'yes' : 'no'}`);
+    `guild contributes ${Object.keys(data.guild.contributes).length} daily ${data.guild.dailyRewards.length} stage ${data.guild.stageRewards.length} sweepCard ${data.guild.sweepCard ? 'yes' : 'no'} ` +
+    `soloTower ticketLimit ${data.soloTower.ticketLimit} ticket ${data.soloTower.ticket ? 'yes' : 'no'}`);
 };
 
 main();

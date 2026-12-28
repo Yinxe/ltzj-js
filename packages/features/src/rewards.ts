@@ -29,6 +29,8 @@ export type ClaimVerdict =
   | 'claimed'
   /** Tied to something only the real client on its platform can do (add to desktop, a survey, …). */
   | 'unsupported'
+  /** The item is already at its hold limit, so the client's own button refuses to send (`isTicketOverLimit`). */
+  | 'limit'
   /** The console has no way to tell; not claimed. */
   | 'unknown';
 
@@ -235,6 +237,18 @@ export interface ActionAwardState {
   status: unknown;
 }
 
+/** How many of a bag item the index holds (`TowerModelData.getTicketNum` reads the item's num). */
+function bagItemCount(index: unknown, item: { type: number; id: number; star: number; level: number }): number {
+  if (!isRecord(index) || !Array.isArray(index.items)) return 0;
+  for (const raw of index.items) {
+    if (!isRecord(raw)) continue;
+    if (num(raw.type) !== item.type || num(raw.sd_id) !== item.id) continue;
+    if (num(raw.quality) !== item.star || num(raw.level) !== item.level) continue;
+    return Math.max(0, num(raw.count) ?? num(raw.num) ?? 0);
+  }
+  return 0;
+}
+
 const ACTIVITY_DATA_NEEDED = '是否可领取取决于活动是否开放，而活动状态要进入对应界面才会拉取，控制台没有这些数据';
 
 /** A gift's stage lock, or `undefined` when the function is open. */
@@ -250,7 +264,7 @@ function lockedReason(system: number, counts: StageCounts, tables: GameTables, l
  * can check itself is `claimable`.
  */
 export function judgeActionAward(
-  tables: GameTables, award: ActionAwardState, counts: StageCounts, now: number,
+  tables: GameTables, award: ActionAwardState, counts: StageCounts, now: number, index?: unknown,
 ): ClaimJudgement {
   const row = tables.actionAwards[String(award.actionId)];
   if (row === undefined) return { verdict: 'unknown', reason: '配置表里没有这个行动奖励，客户端不认识它' };
@@ -262,9 +276,20 @@ export function judgeActionAward(
       const endAt = convertStringToTimestamp(row.params) * 1000;
       return endAt > 0 && now >= endAt ? { verdict: 'ended', reason: `活动已于 ${row.params} 结束` } : CLAIMABLE;
     }
-    case ACTION_AWARD_TYPE.SoloTowerDailyTicket:
-      return lockedReason(SYSTEM_UNLOCK.SoloTower, counts, tables, '单人塔每日票')
-        ?? { verdict: 'unknown', reason: '单人塔每日票要先核对票数上限，控制台没有单人塔数据' };
+    case ACTION_AWARD_TYPE.SoloTowerDailyTicket: {
+      const locked = lockedReason(SYSTEM_UNLOCK.SoloTower, counts, tables, '逐星信标');
+      if (locked !== undefined) return locked;
+      const ticket = tables.soloTower.ticket;
+      if (ticket === null) return { verdict: 'unknown', reason: '配置表里没有逐星信标的物品信息' };
+      const held = bagItemCount(index, ticket);
+      if (held > tables.soloTower.ticketLimit) {
+        return {
+          verdict: 'limit',
+          reason: `逐星信标持有数超过上限（${held}/${tables.soloTower.ticketLimit}）`,
+        };
+      }
+      return CLAIMABLE;
+    }
     case ACTION_AWARD_TYPE.MoonGift:
       return lockedReason(SYSTEM_UNLOCK.MoonGift, counts, tables, '圆月礼包')
         ?? { verdict: 'unknown', reason: `圆月礼包${ACTIVITY_DATA_NEEDED}` };

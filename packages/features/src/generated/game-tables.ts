@@ -3333,6 +3333,16 @@ export const GENERATED_GAME_TABLES: GameTables = {
    "level": 0
   }
  },
+ "soloTower": {
+  "ticketLimit": 100,
+  "sweepUnlockLevel": 30,
+  "ticket": {
+   "type": 14,
+   "id": 131,
+   "star": 500,
+   "level": 0
+  }
+ },
  "dailyTasks": {
   "tasks": [
    {

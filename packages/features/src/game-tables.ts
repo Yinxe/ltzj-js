@@ -306,6 +306,15 @@ export interface GuildTables {
   sweepCard: { sortId: number; itemId: number; star: number; level: number } | null;
 }
 
+/** 逐星长阶 (solo tower): `cfg_solo-tower_constant` and its daily ticket item. */
+export interface SoloTowerTables {
+  /** `ticketLimit`: `TowerModelData.isTicketOverLimit` blocks a claim once the held count is above this. */
+  ticketLimit: number;
+  sweepUnlockLevel: number;
+  /** `ticket[0]`: the 逐星信标 item (type 14, id 131, star 500, level 0). */
+  ticket: { type: number; id: number; star: number; level: number } | null;
+}
+
 export interface GameTables {
   source: {
     clientVersion: string;
@@ -344,6 +353,8 @@ export interface GameTables {
   dailyTasks: { tasks: DailyTaskRow[]; stages: DailyTaskStageRow[] };
   /** 战队: boss damage / stage rewards, boss constants, contribution rows and the sweep card. */
   guild: GuildTables;
+  /** 逐星长阶: the daily 逐星信标 ticket and its hold limit. */
+  soloTower: SoloTowerTables;
   /** The funds / battle passes shown in the rewards module, by their config tables. */
   passes: {
     monthly: Record<string, PassLevelRow[]>;

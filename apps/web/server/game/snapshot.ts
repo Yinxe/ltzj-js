@@ -36,7 +36,7 @@ const ACTION_AWARD_NAMES: Record<number, string> = {
   4: '问卷新奖励',
   5: '关注',
   6: '月卡礼包',
-  7: '单人塔每日票',
+  7: '逐星信标',
   8: '时光赠礼每日奖励',
   9: '联邦采购站回归奖励',
   10: '联邦采购站每日奖励',
@@ -295,7 +295,7 @@ export function accountRewards(index: unknown, sysMsgs: readonly unknown[], now:
         actionId,
         name: ACTION_AWARD_NAMES[actionId] ?? `行动奖励 #${actionId}`,
         status: 0,
-        judgment: judgeActionAward(GAME_TABLES, { actionId, status: entry.status }, counts, now),
+        judgment: judgeActionAward(GAME_TABLES, { actionId, status: entry.status }, counts, now, root),
       };
     })
     .filter((entry) => entry.actionId >= 0)
