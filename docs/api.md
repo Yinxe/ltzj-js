@@ -347,7 +347,7 @@ game.telemetry.calls;                             // { ga, fp, gs }，默认全�
 | `packages/features/` | `@ltzj/features`：功能层与日志；`rewards.ts` / `unlock.ts` 是领取判定（真机 `RewardMgr` / `SystemUnlockMgr` 的规则），`src/generated/game-tables.ts` 是它读的配置表 | 跟踪 |
 | `packages/wechat-qr/` | `@ltzj/wechat-qr`：扫码登录 | 跟踪 |
 | `packages/cdkey/` | `@ltzj/cdkey`：最新兑换码，取自 RunJS 上的公开列表；`test/fixtures/project.json` 是 2026-12-26 的一份真实响应 | 跟踪 |
-| `apps/web/` | `@ltzj/web`：Web 控制台（Hono API + React 单进程）：账号（注册/登录/长期会话）与 `admin`/`user` 角色，游戏接入（扫码登录、完整真机后登录序列、游戏账号上线/下线/移除、玩家快照与奖励查看/按判定领取、账号级 CDKEY 模块与服务端每 10 分钟维护的兑换码目录、CDN 公告、版本），概览页兑换码卡片（浏览器直连 RunJS + `localStorage`）；66 个 `node --test` 测试；README 的「Web 服务」 | 跟踪 |
+| `apps/web/` | `@ltzj/web`：Web 控制台（Hono API + React 单进程）：账号（注册/登录/长期会话）与 `admin`/`user` 角色，游戏接入（扫码登录、完整真机后登录序列、游戏账号上线/下线/移除、玩家快照与奖励查看/按判定领取、账号级 CDKEY 模块与服务端每 10 分钟维护的兑换码目录、账号战队模块：战队 BOSS 扫荡/每日与阶段奖励/捐献、CDN 公告、版本），概览页兑换码卡片（浏览器直连 RunJS + `localStorage`）；69 个 `node --test` 测试；README 的「Web 服务」 | 跟踪 |
 | `scripts/net/catalog.py` | 从主包和 `config/auto` 生成目录（JSON、TS 类型、表格） | 跟踪 |
 | `scripts/config/` | 解码游戏的二进制配置表，提取领取判定要用的表，见 [claims.md](claims.md) | 跟踪 |
 | `scripts/hotupdate/` | 应用线上热更（下载、校验、解包、解密），见 [hotupdate.md](hotupdate.md) | 跟踪 |

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { noopLogger, type HeartbeatOptions, type XsdkLoginResult } from '@ltzj/features';
+import { GAME_TABLES, noopLogger, type HeartbeatOptions, type XsdkLoginResult } from '@ltzj/features';
 import type { Ns } from '@ltzj/ns';
 import { HTTP_COMMAND_COUNT, loadCatalogSync, WS_COMMAND_COUNT, type Fetch } from '@ltzj/protocol';
 import { QrLoginError, type QrCodeEvent, type WeChatQrLoginOptions } from '@ltzj/wechat-qr';
@@ -18,9 +18,9 @@ import { GameError, type GameService } from '../server/game/service.ts';
 import { createApp } from '../server/index.ts';
 import { Store } from '../server/store.ts';
 import type {
-  AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, AccountEventData, ApiError, AuthResult, GameAccount,
-  GameAccountsResult, GameLogEntry, GameLogsResult, GameNotices, GameVersion, QrResult, QrState, RequestCodeResult,
-  ServerEvent, User,
+  AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, AccountEventData, AccountGuild, ApiError, AuthResult,
+  GameAccount, GameAccountsResult, GameLogEntry, GameLogsResult, GameNotices, GameVersion, GuildActionOutcome,
+  QrResult, QrState, RequestCodeResult, ServerEvent, User,
 } from '../shared/schemas.ts';
 
 const catalog = loadCatalogSync();
@@ -90,6 +90,82 @@ function cdkeyEnvelope(rows = CDKEY_ROWS): string {
   return JSON.stringify({ code: 0, data: { js: { source } } });
 }
 
+/** The fake server's guild state (in one guild, boss active, sweep cards in the bag). */
+interface FakeGuildState {
+  guildId: string;
+  name: string;
+  shortName: string;
+  level: number;
+  exp: number;
+  coin: number;
+  memberNum: number;
+  declaration: string;
+  notice: string;
+  contributeData: Array<{ type: number; count: number }>;
+  bossId: number;
+  activityId: string;
+  bossBattleOverTime: number;
+  bossRefreshTime: number;
+  canChallengeTime: number;
+  chosenEquipIds: number[];
+  bossDamage: number;
+  dailyDmgMax: number;
+  weekDmgMax: number;
+  bossChallengeTimes: number;
+  bossCurStage: number;
+  bossCurHpPercent: number;
+  dailyRewardGainedIds: number[];
+  stageRewardGainedIds: number[];
+  sweepCardCount: number;
+  sweepFail: boolean;
+  contributeFailState: number | undefined;
+}
+
+function guildFixture(): FakeGuildState {
+  return {
+    guildId: '30470',
+    name: '测试战队',
+    shortName: 'TEST',
+    level: 3,
+    exp: 1000,
+    coin: 3160,
+    memberNum: 5,
+    declaration: '欢迎加入',
+    notice: '战队公告',
+    contributeData: [{ type: 1, count: 0 }, { type: 2, count: 0 }],
+    bossId: 1,
+    activityId: 'guild-boss-1',
+    bossBattleOverTime: SERVER_NOW + 86_400_000,
+    bossRefreshTime: SERVER_NOW + 3_600_000,
+    canChallengeTime: SERVER_NOW - 1000,
+    chosenEquipIds: [],
+    bossDamage: 20_000_000,
+    dailyDmgMax: 20_000_000,
+    weekDmgMax: 20_000_000,
+    bossChallengeTimes: 0,
+    bossCurStage: 2,
+    bossCurHpPercent: 50,
+    dailyRewardGainedIds: [],
+    stageRewardGainedIds: [],
+    sweepCardCount: 10,
+    sweepFail: false,
+    contributeFailState: undefined,
+  };
+}
+
+function guildPlayerInfo(guild: FakeGuildState): Record<string, unknown> {
+  return {
+    bossDamage: String(guild.bossDamage),
+    dailyDmgMax: String(guild.dailyDmgMax),
+    weekDmgMax: String(guild.weekDmgMax),
+    bossChallengeTimes: guild.bossChallengeTimes,
+    bossCurStage: guild.bossCurStage,
+    bossCurHpPercent: guild.bossCurHpPercent,
+    dailyRewardGainedIds: [...guild.dailyRewardGainedIds],
+    stageRewardGainedIds: [...guild.stageRewardGainedIds],
+  };
+}
+
 /** The mutable game state the fake server answers from: one index, one mail list, the panels' answers. */
 interface FakeState {
   index: Record<string, unknown>;
@@ -108,6 +184,8 @@ interface FakeState {
   cdkeyUsed: Set<string>;
   /** Codes the fake server refuses, with the state and message it answers. */
   cdkeyRejects: Map<string, { state: number; msg: string }>;
+  /** The guild the account is in and its boss state. */
+  guild: FakeGuildState;
 }
 
 /** Every daily item still to take, and no privilege card: the ad-gated ones are claimable here, marked 广告. */
@@ -154,7 +232,8 @@ function indexFixture(): Record<string, unknown> {
     maxBatchSplit: 0,
     equipSkins: [],
     equips: [{ id: 1 }, { id: 2 }],
-    items: [{ id: 1 }, { id: 2 }, { id: 3 }],
+    // the sweep card (`stageWipOutStr` "14,1,100,0"): sortID 14, itemID 1, star 100, level 0
+    items: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 999001, sd_id: 1, type: 14, quality: 100, level: 0, count: 10 }],
     moduleMap: {},
     allMixLuckys: [],
     payTest: false,
@@ -225,6 +304,7 @@ function makeNet(): FakeNet {
   const state: FakeState = {
     index: indexFixture(), sysMsgs: systemMessages(), panels: panelsFixture(), failPanels: new Set(), failCommands: new Set(),
     uid: '', heartbeats: 0, heartbeatExpired: false, cdkeyUsed: new Set(), cdkeyRejects: new Map(),
+    guild: guildFixture(),
   };
   const net: FakeNet = {
     calls,
@@ -366,6 +446,105 @@ function makeNet(): FakeNet {
           if (state.cdkeyUsed.has(code)) return { failed: true, reply: {}, state: 198, msg: '兑换码已使用' };
           state.cdkeyUsed.add(code);
           Object.assign(reply, { items: [{ id: 1, num: 1 }] });
+        } else if (commandName === 'UpCmdGuildInfo') {
+          const g = state.guild;
+          Object.assign(reply, {
+            info: {
+              guildId: g.guildId, joinCd: 0, transferCd: 0, coin: g.coin, title: 0, version: 1,
+              invitations: [], shopItems: [],
+              contributeData: g.contributeData.map((entry) => ({ ...entry })),
+              bossInfo: guildPlayerInfo(g),
+            },
+          });
+        } else if (commandName === 'UpCmdGuildDetail') {
+          const g = state.guild;
+          Object.assign(reply, {
+            info: {
+              guildInfo: {
+                guildId: g.guildId, name: g.name, shortName: g.shortName, exp: g.exp, level: g.level,
+                leaderInfo: null, badge: '[]', autoJoin: false, requireCombatPower: 0, combatPower: 100000,
+                memberNum: g.memberNum, declaration: g.declaration, notice: g.notice, showShortName: false, tag: 0,
+              },
+              appliers: [], members: [], bossInfo: guildPlayerInfo(g), modifyCdList: [],
+            },
+          });
+        } else if (commandName === 'UpCmdGuildBossInfo') {
+          const g = state.guild;
+          Object.assign(reply, {
+            bossInfo: {
+              bossId: g.bossId, activityId: g.activityId, bossBattleOverTime: g.bossBattleOverTime,
+              bossRefreshTime: g.bossRefreshTime, canChallengeTime: g.canChallengeTime,
+              chosenEquipIds: [...g.chosenEquipIds],
+            },
+            bossPlayerInfo: guildPlayerInfo(g),
+          });
+        } else if (commandName === 'UpCmdGuildBossSweep') {
+          const g = state.guild;
+          if (g.sweepFail) return { failed: true, reply: {}, state: 172, msg: '功能尚未解锁' };
+          const percent = GAME_TABLES.guild.constants.guildBossSweepPercent;
+          const estimate = Math.max(Math.floor((g.weekDmgMax * percent) / 100), g.dailyDmgMax);
+          g.bossDamage += estimate;
+          g.dailyDmgMax = Math.max(g.dailyDmgMax, estimate);
+          g.weekDmgMax = Math.max(g.weekDmgMax, estimate);
+          g.bossChallengeTimes += 1;
+          g.sweepCardCount = Math.max(0, g.sweepCardCount - GAME_TABLES.guild.constants.sweepConsumptionNum);
+          for (const rawItem of state.index.items as Array<Record<string, unknown>>) {
+            if (rawItem.id === 999001) rawItem.count = g.sweepCardCount;
+          }
+          Object.assign(reply, {
+            bossDamage: String(g.bossDamage),
+            bossChallengeTimes: g.bossChallengeTimes,
+            bossCurStage: g.bossCurStage,
+            bossCurHpPercent: g.bossCurHpPercent,
+            dailyDmgMax: String(g.dailyDmgMax),
+            weekDmgMax: String(g.weekDmgMax),
+          });
+        } else if (commandName === 'UpCmdGainGuildBossReward') {
+          const g = state.guild;
+          const type = Number(requestBody.type);
+          const ids: number[] = [];
+          if (type === 1) {
+            for (const row of GAME_TABLES.guild.dailyRewards) {
+              if (!g.dailyRewardGainedIds.includes(row.id) && g.bossDamage >= row.damage) ids.push(row.id);
+            }
+            g.dailyRewardGainedIds.push(...ids);
+          } else {
+            const maxStage = GAME_TABLES.guild.stageRewards.reduce((max, row) => Math.max(max, row.stage), 0);
+            const stageMax = g.bossCurStage > maxStage
+              || (g.bossCurStage === maxStage && g.bossCurHpPercent >= 100);
+            for (const row of GAME_TABLES.guild.stageRewards) {
+              if (!g.stageRewardGainedIds.includes(row.stage) && (g.bossCurStage > row.stage || stageMax)) ids.push(row.stage);
+            }
+            g.stageRewardGainedIds.push(...ids);
+          }
+          Object.assign(reply, { gainRewardIds: ids });
+        } else if (commandName === 'UpCmdGuildContribute') {
+          const g = state.guild;
+          if (g.contributeFailState !== undefined) {
+            Object.assign(reply, { state: g.contributeFailState });
+          } else {
+            const type = Number(requestBody.type);
+            const num = Number(requestBody.num);
+            const row = GAME_TABLES.guild.contributes[String(type)];
+            const entry = g.contributeData.find((item) => item.type === type);
+            if (row !== undefined && entry !== undefined && num > 0 && entry.count + num <= row.limitNum) {
+              entry.count += num;
+              const cost = row.costNum * num;
+              const po = state.index.playerPo as Record<string, unknown>;
+              if (type === 1) po.m1 = Math.max(0, Number(po.m1) - cost);
+              if (type === 2) po.m2 = Math.max(0, Number(po.m2) - cost);
+              g.exp += row.addGuildExp;
+              for (const ref of row.rewards) {
+                if (ref[0] === 13 && ref[1] === 11) g.coin += ref[2] * num;
+              }
+              Object.assign(reply, {
+                state: 0, count: entry.count, level: g.level, exp: g.exp, coin: g.coin,
+                weeklyContribute: entry.count, totalContribute: entry.count,
+              });
+            } else {
+              Object.assign(reply, { state: 10 });
+            }
+          }
         } else if (panel !== undefined) {
           Object.assign(reply, panel);
         } else if (commandName === 'UpCmdBuyStorePeriod') {
@@ -716,6 +895,9 @@ test('anonymous callers are refused on the account and QR routes', async () => {
     ['GET', '/api/game/accounts/1/logs'],
     ['GET', '/api/game/accounts/1/cdkeys'],
     ['POST', '/api/game/accounts/1/cdkeys/redeem'],
+    ['GET', '/api/game/accounts/1/guild'],
+    ['POST', '/api/game/accounts/1/guild/refresh'],
+    ['POST', '/api/game/accounts/1/guild/action'],
   ];
   for (const [method, url] of endpoints) {
     const reply = await h.call<ApiError>(method, url);
@@ -1088,6 +1270,15 @@ test('route errors from any GameService become their status and message', async 
     redeemCdkeys: async () => {
       throw new GameError(409, '账号不在线，先上线再兑换');
     },
+    accountGuild: () => {
+      throw new GameError(404, 'missing');
+    },
+    refreshGuild: async () => {
+      throw new GameError(409, '账号不在线，先上线再刷新战队');
+    },
+    guildAction: async () => {
+      throw new GameError(409, '账号不在线，先上线再操作战队');
+    },
     notices: async () => {
       throw new GameError(502, '公告获取失败：x');
     },
@@ -1113,6 +1304,9 @@ test('route errors from any GameService become their status and message', async 
   assert.equal((await call<ApiError>('GET', '/api/game/accounts/1/logs', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('GET', '/api/game/accounts/1/cdkeys', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/cdkeys/redeem', user.cookie)).status, 400, 'no body is a 400');
+  assert.equal((await call<ApiError>('GET', '/api/game/accounts/1/guild', user.cookie)).status, 404);
+  assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/guild/refresh', user.cookie)).status, 409);
+  assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/guild/action', user.cookie)).status, 400, 'no body is a 400');
   assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/refresh', user.cookie)).status, 409);
   assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/claim', user.cookie)).status, 400, 'no body is a 400');
   assert.equal((await call<ApiError>('GET', '/api/game/qr/x', user.cookie)).status, 404);
@@ -1261,7 +1455,7 @@ test('account detail after login: player summary, reward center, action awards a
   assert.equal(player.packCapacity, 200);
   assert.equal(player.pilots, 1);
   assert.equal(player.equips, 2);
-  assert.equal(player.items, 3);
+  assert.equal(player.items, 4);
   assert.equal(player.friends, 1);
   assert.equal(player.endlessWeekScore, 7777);
   assert.deepEqual(player.aidGold, { gained: 100, limit: 500 });
@@ -1555,6 +1749,281 @@ test('account CDKEY: server-declared already-used or invalid codes are recorded 
   assert.equal(transient.body.results[0]?.usedAt, undefined);
   assert.ok(transient.body.cdkeys.valid.some((entry) => entry.code === 'PERMCODE'));
   assert.equal(transient.body.cdkeys.used.some((entry) => entry.code === 'PERMCODE'), false);
+});
+
+test('account guild: refresh, boss sweep, boss rewards and contributions follow the client rules', async () => {
+  const h = setup();
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
+
+  const initial = await h.call<AccountGuild>('GET', `/api/game/accounts/${accountId}/guild`, owner.cookie);
+  assert.equal(initial.status, 200);
+  assert.equal(initial.body.unlocked, true);
+  assert.equal(initial.body.inGuild, true);
+  assert.equal(initial.body.guild?.id, '30470');
+  assert.equal(initial.body.guild?.name, '', 'the guild detail has not been fetched yet');
+  assert.equal(initial.body.boss?.loaded, false);
+  assert.equal(initial.body.boss?.sweep.available, false);
+  assert.match(initial.body.boss?.sweep.reason ?? '', /拉取战队BOSS信息/);
+  assert.deepEqual(initial.body.contributes.map((option) => [option.type, option.used, option.remainTimes]), [
+    [1, 0, 3],
+    [2, 0, 3],
+  ]);
+
+  const beforeRefresh = h.net.requests.length;
+  const refreshed = await h.call<AccountGuild>('POST', `/api/game/accounts/${accountId}/guild/refresh`, owner.cookie);
+  assert.equal(refreshed.status, 200);
+  assert.deepEqual(
+    h.net.requests.slice(beforeRefresh).map((request) => request.name).filter((name) => name !== 'UpCmdHeartbeat'),
+    ['UpCmdGuildInfo', 'UpCmdGuildDetail', 'UpCmdGuildBossInfo'],
+    'the guild screens send GuildInfo, GuildDetail and GuildBossInfo in order',
+  );
+  const infoRequest = h.net.requests.slice(beforeRefresh).find((request) => request.name === 'UpCmdGuildInfo');
+  assert.equal(infoRequest?.body.isWaitJumpGuildHome, false);
+  const detailRequest = h.net.requests.slice(beforeRefresh).find((request) => request.name === 'UpCmdGuildDetail');
+  assert.equal(detailRequest?.body.guildId, '30470');
+
+  assert.equal(refreshed.body.guild?.name, '测试战队');
+  assert.equal(refreshed.body.guild?.shortName, 'TEST');
+  assert.equal(refreshed.body.guild?.level, 3);
+  assert.equal(refreshed.body.guild?.maxExp, GAME_TABLES.guild.levels['3']?.exp);
+  const boss = refreshed.body.boss;
+  assert.ok(boss);
+  assert.equal(boss.loaded, true);
+  assert.equal(boss.bossId, 1);
+  assert.equal(boss.activityId, 'guild-boss-1');
+  assert.equal(boss.sweep.available, true);
+  assert.deepEqual([boss.sweep.cardCount, boss.sweep.cardNeed, boss.sweep.cardItemId], [10, 5, 999001]);
+  assert.deepEqual(
+    [boss.sweep.weekEstimate, boss.sweep.todayEstimate, boss.sweep.estimate, boss.sweep.isWeekHigher],
+    [16_000_000, 20_000_000, 20_000_000, false],
+  );
+  assert.deepEqual(boss.dailyRewards.map((row) => [row.id, row.judgment.verdict]), [
+    [1, 'claimable'],
+    [2, 'incomplete'],
+    [3, 'incomplete'],
+  ]);
+  assert.deepEqual(boss.stageRewards.slice(0, 3).map((row) => [row.stage, row.judgment.verdict]), [
+    [1, 'claimable'],
+    [2, 'incomplete'],
+    [3, 'incomplete'],
+  ]);
+  assert.equal(boss.dailyRewardAction.available, true);
+  assert.equal(boss.stageRewardAction.available, true);
+
+  // the client only offers 1 or all remaining contributions; anything else is refused unsent
+  const callsBeforeRefusal = h.net.requests.length;
+  const tooMany = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
+    kind: 'contribute', type: 1, num: 2,
+  });
+  assert.equal(tooMany.status, 409);
+  assert.match(tooMany.body.error, /只能捐献 1 次或剩余 3 次/);
+  assert.equal(h.net.requests.length, callsBeforeRefusal);
+
+  const beforeSweep = h.net.requests.length;
+  const sweep = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
+    kind: 'sweep',
+  });
+  assert.equal(sweep.status, 200);
+  assert.equal(sweep.body.ok, true);
+  const sweepRequest = h.net.requests.slice(beforeSweep).find((request) => request.name === 'UpCmdGuildBossSweep');
+  assert.ok(sweepRequest);
+  assert.equal(sweepRequest.body.sweepCardId, 999001);
+  assert.equal(sweep.body.guild.boss?.bossDamage, 40_000_000);
+  assert.equal(sweep.body.guild.boss?.challengeRemainTimes, 2);
+  assert.equal(sweep.body.guild.boss?.sweep.cardCount, 5);
+  assert.equal(sweep.body.guild.boss?.dailyRewards[1]?.judgment.verdict, 'claimable');
+  const snapshotIndex = JSON.parse(h.store.snapshot(accountId)?.indexJson ?? '{}') as {
+    items: Array<{ id: number; count?: number }>;
+  };
+  assert.equal(snapshotIndex.items.find((item) => item.id === 999001)?.count, 5, 'five sweep cards were spent');
+
+  const beforeDaily = h.net.requests.length;
+  const daily = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
+    kind: 'reward', type: 1,
+  });
+  assert.equal(daily.status, 200);
+  assert.equal(daily.body.ok, true);
+  const dailyRequest = h.net.requests.slice(beforeDaily).find((request) => request.name === 'UpCmdGainGuildBossReward');
+  assert.ok(dailyRequest);
+  assert.deepEqual(
+    { activityId: dailyRequest.body.activityId, type: dailyRequest.body.type },
+    { activityId: 'guild-boss-1', type: 1 },
+  );
+  assert.deepEqual(daily.body.gainRewardIds, [1, 2]);
+  assert.deepEqual(daily.body.guild.boss?.dailyRewards.map((row) => [row.id, row.judgment.verdict]), [
+    [1, 'claimed'],
+    [2, 'claimed'],
+    [3, 'incomplete'],
+  ]);
+  const callsBeforeRepeat = h.net.requests.length;
+  const repeatDaily = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
+    kind: 'reward', type: 1,
+  });
+  assert.equal(repeatDaily.status, 409);
+  assert.match(repeatDaily.body.error, /伤害档位|每日/);
+  assert.equal(h.net.requests.length, callsBeforeRepeat, 'a reward with nothing claimable sends nothing');
+
+  const beforeStage = h.net.requests.length;
+  const stage = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
+    kind: 'reward', type: 2,
+  });
+  assert.equal(stage.status, 200);
+  assert.equal(stage.body.ok, true);
+  const stageRequest = h.net.requests.slice(beforeStage).find((request) => request.name === 'UpCmdGainGuildBossReward');
+  assert.equal(stageRequest?.body.type, 2);
+  assert.deepEqual(stage.body.gainRewardIds, [1]);
+  assert.equal(stage.body.guild.boss?.stageRewards.find((row) => row.stage === 1)?.judgment.verdict, 'claimed');
+  const stageAgain = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
+    kind: 'reward', type: 2,
+  });
+  assert.equal(stageAgain.status, 409);
+
+  const beforeSingle = h.net.requests.length;
+  const single = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
+    kind: 'contribute', type: 1, num: 1,
+  });
+  assert.equal(single.status, 200);
+  assert.equal(single.body.ok, true);
+  const singleRequest = h.net.requests.slice(beforeSingle).find((request) => request.name === 'UpCmdGuildContribute');
+  assert.ok(singleRequest);
+  assert.deepEqual({ type: singleRequest.body.type, num: singleRequest.body.num }, { type: 1, num: 1 });
+  assert.deepEqual(single.body.guild.contributes.map((option) => [option.type, option.used, option.remainTimes]), [
+    [1, 1, 2],
+    [2, 0, 3],
+  ]);
+  assert.equal(single.body.guild.guild?.coin, 3180);
+  assert.equal(single.body.guild.guild?.exp, 1020);
+  const detailAfterSingle = await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie);
+  assert.equal(detailAfterSingle.body.player?.coin, 121456, '2000 gold was paid for the coin contribution');
+
+  const all = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
+    kind: 'contribute', type: 1, num: 2,
+  });
+  assert.equal(all.status, 200);
+  assert.equal(all.body.ok, true);
+  const allRequest = h.net.requests.filter((request) => request.name === 'UpCmdGuildContribute').at(-1);
+  assert.equal(allRequest?.body.num, 2);
+  assert.deepEqual(all.body.guild.contributes.map((option) => [option.type, option.used, option.remainTimes]), [
+    [1, 3, 0],
+    [2, 0, 3],
+  ]);
+  const detailAfterAll = await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie);
+  assert.equal(detailAfterAll.body.player?.coin, 117456);
+  const callsBeforeLimit = h.net.requests.length;
+  const limit = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
+    kind: 'contribute', type: 1, num: 1,
+  });
+  assert.equal(limit.status, 409);
+  assert.match(limit.body.error, /上限/);
+  assert.equal(h.net.requests.length, callsBeforeLimit);
+
+  const diamond = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
+    kind: 'contribute', type: 2, num: 1,
+  });
+  assert.equal(diamond.status, 200);
+  assert.equal(diamond.body.ok, true);
+  assert.equal(diamond.body.guild.contributes.find((option) => option.type === 2)?.used, 1);
+  const detailAfterDiamond = await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie);
+  assert.equal(detailAfterDiamond.body.player?.diamond, 6739);
+
+  // a guild-level refusal (`state: 16 NotInGuild`) is returned as ok: false, not applied
+  h.net.state.guild.contributeFailState = 16;
+  const serverRefused = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
+    kind: 'contribute', type: 2, num: 1,
+  });
+  assert.equal(serverRefused.status, 200);
+  assert.equal(serverRefused.body.ok, false);
+  assert.equal(serverRefused.body.state, 16);
+  assert.equal(serverRefused.body.message, '未加入战队');
+  assert.equal(serverRefused.body.guild.contributes.find((option) => option.type === 2)?.used, 1);
+  h.net.state.guild.contributeFailState = undefined;
+
+  // the normal main-page refresh keeps the guild boss panel
+  assert.equal((await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/refresh`, owner.cookie)).status, 200);
+  const afterRefresh = await h.call<AccountGuild>('GET', `/api/game/accounts/${accountId}/guild`, owner.cookie);
+  assert.equal(afterRefresh.body.boss?.loaded, true);
+  assert.equal(afterRefresh.body.boss?.bossId, 1);
+
+  // offline, ownership and validation
+  assert.equal((await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${accountId}/offline`, owner.cookie)).status, 200);
+  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/refresh`, owner.cookie)).status, 409);
+  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, { kind: 'sweep' })).status, 409);
+  const bob = await h.register('bob@qq.com');
+  assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}/guild`, bob.cookie)).status, 403);
+  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/refresh`, bob.cookie)).status, 403);
+  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, bob.cookie, { kind: 'sweep' })).status, 403);
+  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, { kind: 'nope' })).status, 400);
+});
+
+test('account guild: resource, membership and stage locks gate the actions', async () => {
+  // not enough diamonds for a diamond contribution: judged unaffordable, nothing sent
+  const poor = setup();
+  (poor.net.state.index.playerPo as Record<string, unknown>).m2 = 10;
+  const owner1 = await poor.register('owner1@qq.com');
+  const account1 = await poor.qrLogin(owner1.cookie, 'a');
+  await waitFor(() => (poor.net.state.heartbeats > 0 ? true : undefined));
+  assert.equal((await poor.call<AccountGuild>('POST', `/api/game/accounts/${account1}/guild/refresh`, owner1.cookie)).status, 200);
+  const viewPoor = await poor.call<AccountGuild>('GET', `/api/game/accounts/${account1}/guild`, owner1.cookie);
+  const diamondOption = viewPoor.body.contributes.find((option) => option.type === 2);
+  assert.equal(diamondOption?.single.available, false);
+  assert.match(diamondOption?.single.reason ?? '', /钻石不足/);
+  const poorCalls = poor.net.requests.length;
+  const poorRefused = await poor.call<ApiError>('POST', `/api/game/accounts/${account1}/guild/action`, owner1.cookie, {
+    kind: 'contribute', type: 2, num: 1,
+  });
+  assert.equal(poorRefused.status, 409);
+  assert.match(poorRefused.body.error, /钻石不足/);
+  assert.equal(poor.net.requests.length, poorCalls);
+
+  // not in a guild: only GuildInfo is asked, there is no guild/boss view and no action
+  const guildless = setup();
+  guildless.net.state.guild.guildId = '0';
+  const owner2 = await guildless.register('owner2@qq.com');
+  const account2 = await guildless.qrLogin(owner2.cookie, 'b');
+  await waitFor(() => (guildless.net.state.heartbeats > 0 ? true : undefined));
+  const guildlessBefore = guildless.net.requests.length;
+  const guildlessRefresh = await guildless.call<AccountGuild>('POST', `/api/game/accounts/${account2}/guild/refresh`, owner2.cookie);
+  assert.equal(guildlessRefresh.status, 200);
+  assert.deepEqual(
+    guildless.net.requests.slice(guildlessBefore).map((request) => request.name).filter((name) => name !== 'UpCmdHeartbeat'),
+    ['UpCmdGuildInfo'],
+    'not in a guild: no GuildDetail or GuildBossInfo',
+  );
+  assert.equal(guildlessRefresh.body.inGuild, false);
+  assert.equal(guildlessRefresh.body.guild, null);
+  assert.equal(guildlessRefresh.body.boss, null);
+  const guildlessCalls = guildless.net.requests.length;
+  const guildlessRefused = await guildless.call<ApiError>('POST', `/api/game/accounts/${account2}/guild/action`, owner2.cookie, {
+    kind: 'contribute', type: 1, num: 1,
+  });
+  assert.equal(guildlessRefused.status, 409);
+  assert.match(guildlessRefused.body.error, /未加入战队/);
+  assert.equal(guildless.net.requests.length, guildlessCalls);
+
+  // stage progress below 关卡48: the guild entrance is locked, no guild request goes out
+  const locked = setup();
+  (locked.net.state.index.playerPo as Record<string, unknown>).stageState = '5-0';
+  const owner3 = await locked.register('owner3@qq.com');
+  const account3 = await locked.qrLogin(owner3.cookie, 'c');
+  await waitFor(() => (locked.net.state.heartbeats > 0 ? true : undefined));
+  const lockedView = await locked.call<AccountGuild>('GET', `/api/game/accounts/${account3}/guild`, owner3.cookie);
+  assert.equal(lockedView.body.unlocked, false);
+  assert.match(lockedView.body.lockReason ?? '', /关卡48/);
+  const lockedBefore = locked.net.requests.length;
+  const lockedRefresh = await locked.call<AccountGuild>('POST', `/api/game/accounts/${account3}/guild/refresh`, owner3.cookie);
+  assert.equal(lockedRefresh.status, 200);
+  assert.deepEqual(
+    locked.net.requests.slice(lockedBefore).map((request) => request.name).filter((name) => name !== 'UpCmdHeartbeat'),
+    [],
+    'a locked guild entrance sends nothing',
+  );
+  const lockedAction = await locked.call<ApiError>('POST', `/api/game/accounts/${account3}/guild/action`, owner3.cookie, {
+    kind: 'contribute', type: 1, num: 1,
+  });
+  assert.equal(lockedAction.status, 409);
+  assert.match(lockedAction.body.error, /关卡48|尚未解锁/);
 });
 
 test('protocol logs: account-scoped history, redaction and live game-log events', async () => {

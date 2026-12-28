@@ -119,7 +119,7 @@ node scripts/config/extract.mjs            # 从 hot-update/current.json 指的�
 node scripts/config/extract.mjs --bundle 主包.js --resources 某个/assets/resources
 ```
 
-产出 `packages/features/src/generated/game-tables.ts`（随 `@ltzj/features` 编译，不需要运行时读文件）：`systemUnlock`（144 行）、`actionAwards`（16 行）、`rewards.task` / `achievement` / `activity`、`stages`（普通与英雄模式每个大关的小关数）、`util.MarsFunctionAvaliable`，活跃度与战令用的 `dailyTasks`、`passes.{monthly,daily,fuel,catchUp,multiTower}`，每日免费用的 `store.{free,period,goods}`、`funds`、`treasureAd`、`starShop`、`idle`、`privilege.{cards,privileges}`、`decade.{danmaku,minInviteNum}`，以及主界面活动请求判断时间窗用的 `moonBonusActivity`、`festivalSignBonusData`、`fundMonthlyValue`、`multiTowerFundActivity`。热更新只会带上它改过的文件，所以目录按顺序找，APK 的 `apk-extract/assets/assets/resources` 永远是最后一个。`scripts/hotupdate/apply.mjs` 应用热更后会自动重跑它。解码库是 `scripts/config/decode.mjs`（类的槽位布局直接从主包的 `Config.ts` 里解析，不用手抄）。
+产出 `packages/features/src/generated/game-tables.ts`（随 `@ltzj/features` 编译，不需要运行时读文件）：`systemUnlock`（144 行）、`actionAwards`（16 行）、`rewards.task` / `achievement` / `activity`、`stages`（普通与英雄模式每个大关的小关数）、`util.MarsFunctionAvaliable`，活跃度与战令用的 `dailyTasks`、`passes.{monthly,daily,fuel,catchUp,multiTower}`，每日免费用的 `store.{free,period,goods}`、`funds`、`treasureAd`、`starShop`、`idle`、`privilege.{cards,privileges}`、`decade.{danmaku,minInviteNum}`，主界面活动请求判断时间窗用的 `moonBonusActivity`、`festivalSignBonusData`、`fundMonthlyValue`、`multiTowerFundActivity`，以及战队模块用的 `guild.{constants,contributes,dailyRewards,stageRewards,bosses,levels,sweepCard}`（扫荡卡取自 `cfg_client_init_data` 第 64 行的 `stageWipOutStr`）。热更新只会带上它改过的文件，所以目录按顺序找，APK 的 `apk-extract/assets/assets/resources` 永远是最后一个。`scripts/hotupdate/apply.mjs` 应用热更后会自动重跑它。解码库是 `scripts/config/decode.mjs`（类的槽位布局直接从主包的 `Config.ts` 里解析，不用手抄）。
 
 读主包里某个模块、某个枚举时用 `scripts/decrypt/bundle_module.mjs <主包> --list [正则]` / `--out DIR 模块名…`（用 babel 把 SystemJS 模块还原成可读的 JS）和 `scripts/decrypt/bundle_enum.py <主包> 枚举名…`。
 
@@ -134,9 +134,19 @@ node scripts/config/extract.mjs --bundle 主包.js --resources 某个/assets/res
 
 实测（2026-12-27，对库里两份快照跑判定，与日志里服务器的回答一致）：关卡 128 的账号，奖励中心全是 `incomplete`（VIP 专属每日任务 0/1、首杀 15-7 BOSS 0/1、无尽模式IV 805/1000）；关卡 5 的账号，月卡礼包 / 时光赠礼 / 单人塔每日票 / 联邦采购站 / 活力礼包都是 `locked`。
 
+## 战队（战队 BOSS / 战队捐献）
+
+战队模块的数据来自 `DownCmdGuildInfo`（主界面批次；`info.bossInfo` 带玩家 BOSS 数据）、`DownCmdGuildDetail`（`info.guildInfo` 里的名称/等级/经验/成员数）和 `UpCmdGuildBossInfo { bossInfo, bossPlayerInfo }`；详情和 BOSS 信息不在主界面批次里，由「刷新战队」按真机打开界面的顺序补发（`UpCmdGuildInfo` → 在战队中时 `UpCmdGuildDetail { guildId }` → 战队 BOSS 解锁时 `UpCmdGuildBossInfo`）。判定规则与请求：
+
+- **战队 BOSS 扫荡**（`GuildBossMgr.sweepBattle`）：`SystemUnlock.GuildBoss` 解锁（通过关卡 64）、`now < bossBattleOverTime`、`now >= canChallengeTime`、`weekDmgMax > 0`、`dailyChallengeTotalTimes - bossChallengeTimes > 0`、背包里扫荡卡数量 >= `sweepConsumptionNum`（5）。扫荡卡是 `stageWipOutStr = "14,1,100,0"` 对应的背包物品（`type` 14、`sd_id` 1、`quality` 100、`level` 0），请求 `UpCmdGuildBossSweep { sweepCardId: 该物品的 id }`；扫荡预计伤害 `max(floor(weekDmgMax × guildBossSweepPercent / 100), dailyDmgMax)`，成功后扣掉 5 张扫荡卡并应用应答的 `bossDamage / bossChallengeTimes / bossCurStage / bossCurHpPercent`。
+- **每日伤害奖励**（`cfg_guild_bossDailyReward`，`type = 1`）：按 `id` 顺序累计上一个档位的伤害 `lastDamage`，进度 `(bossDamage - lastDamage) / (damage - lastDamage)`；`!gain && bossDamage >= damage` 可领取，发 `UpCmdGainGuildBossReward { activityId, type: 1 }`，应答 `gainRewardIds` 写回 `dailyRewardGainedIds`。
+- **阶段奖励**（`cfg_guild_bossStageReward`，`type = 2`）：客户端列表按钮条件为 `!gain && (bossCurStage > stage || stageMax)`（`stageMax` 是达到最后一阶段且血量 >= 100%），可领取时发 `UpCmdGainGuildBossReward { activityId, type: 2 }`，应答 `gainRewardIds` 写回 `stageRewardGainedIds`；展示顺序与客户端一致（可领取 → 进行中 → 已领取 → 阶段升序）。
+- **战队捐献**（`cfg_guild_contribute`，`GuildMgr` / `PopupGuildContribute`）：type 1 金币每次 2000、type 2 钻石每次 50，每日各 3 次；`contributeData[{ type, count }]` 记录已捐次数。客户端按钮只有 `num = 1` 和 `num = remainTimes` 两种；请求 `UpCmdGuildContribute { type, num }`，成功后按应答更新 `contributeData.count`、战队币 `coin`、战队等级/经验（`DownCmdGuildDetail.info.guildInfo`）、玩家金币/钻石；应答 `state !== 0` 视为失败（`state` 是 `GuildNetResultState`，如 16 未加入战队）。
+- 服务端模块：`packages/features/src/guild.ts` 的 `guildView`（解析、判定、预计伤害、奖励列表）与 `applyGuildBossReward` / `applyGuildBossSweep` / `applyGuildContribute`（把应答应用到快照）；`apps/web/server/game/manager.ts` 的 `accountGuild` / `refreshGuild` / `guildAction` 负责在线校验、发送客户端请求、更新快照并返回视图。
+
 ## 还没有覆盖的
 
-- 主界面 `UpCmdMultiRequest` 已按真机的 82 个调用点和条件复刻，应答整体存进快照；详情页目前只用其中每日免费相关的面板（外加特权卡，决定 `UpCmdBuyStoreFree` 的 `num` 与快速探索免费次数），公会、活动、排行榜、商店等其余面板的应答已存下但没有展示。
+- 主界面 `UpCmdMultiRequest` 已按真机的 82 个调用点和条件复刻，应答整体存进快照；详情页目前只用其中每日免费相关的面板、特权卡和战队面板（`DownCmdGuildInfo`，外加战队模块单独刷新得到的 `DownCmdGuildDetail` / `DownCmdGuildBossInfo`），活动、排行榜、商店等其余面板的应答已存下但没有展示。
 - 活动类行动奖励（燃料、礼包、采购站）的判定还没接上主界面批次里的活动面板应答（月卡、节日签到、每月基金、多塔基金、回归、采购站等），所以仍一律 `unknown`，不领。要领就得按客户端对应界面的条件解析这些面板；其中每月基金、每日基金、追赶基金和裂隙远征令已经按各自面板接入了奖励模块。
 - 战令 / 基金里带自选奖励（`*OptionReward`）的档位需要在客户端选择，控制台无法确认选择，判 `unknown` 不领；裂隙远征令的任务只展示奖励，不能单独领取。
 - 客户端还有一些不在主界面批次里的请求没有复刻（如聊天心跳的定时器、`UpCmdBestHistory`、每周优势装备刷新、抖音端专属请求），控制台只发登录管线、主界面批次、刷新和领取所需的请求。

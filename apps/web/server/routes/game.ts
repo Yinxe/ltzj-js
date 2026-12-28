@@ -3,9 +3,10 @@
 
 import { Hono, type Context } from 'hono';
 import {
-  claimInput, redeemCdkeysInput,
-  type AccountCdkeyRedeemResult, type AccountCdkeys, type AccountDetail, type ApiError, type GameAccount,
-  type GameAccountsResult, type GameLogsResult, type GameNotices, type GameVersion, type QrResult,
+  claimInput, guildActionInput, redeemCdkeysInput,
+  type AccountCdkeyRedeemResult, type AccountCdkeys, type AccountDetail, type AccountGuild, type ApiError,
+  type GameAccount, type GameAccountsResult, type GameLogsResult, type GameNotices, type GameVersion,
+  type GuildActionOutcome, type QrResult,
 } from '../../shared/schemas.ts';
 import { GameError, type GameActor, type GameService } from '../game/service.ts';
 import type { AppEnv } from '../middleware.ts';
@@ -122,6 +123,49 @@ export function gameRoute(game: GameService): Hono<AppEnv> {
       }
       try {
         return c.json<AccountCdkeyRedeemResult>(await game.redeemCdkeys(id, actor, parsed.data));
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .get('/accounts/:id/guild', (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      try {
+        return c.json<AccountGuild>(game.accountGuild(id, actor));
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .post('/accounts/:id/guild/refresh', async (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      try {
+        return c.json<AccountGuild>(await game.refreshGuild(id, actor));
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .post('/accounts/:id/guild/action', async (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      let raw: unknown;
+      try {
+        raw = await c.req.json();
+      } catch {
+        return c.json<ApiError>({ error: 'invalid JSON body' }, 400);
+      }
+      const parsed = guildActionInput.safeParse(raw);
+      if (!parsed.success) {
+        return c.json<ApiError>({ error: 'invalid request body', issues: parsed.error.issues }, 400);
+      }
+      try {
+        return c.json<GuildActionOutcome>(await game.guildAction(id, actor, parsed.data));
       } catch (err) {
         return handleError(c, err);
       }

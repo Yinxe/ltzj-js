@@ -49,6 +49,8 @@ export const SYSTEM_UNLOCK = {
   GuildShow: 5600,
   GuildOpen: 5601,
   GuildCreate: 5602,
+  /** 战队BOSS征讨. */
+  GuildBoss: 5603,
   UltimateWeaponShow: 5710,
   UltimateWeapon: 5711,
   SlotMachineTreasure: 5810,

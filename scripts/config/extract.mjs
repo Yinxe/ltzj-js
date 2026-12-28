@@ -26,6 +26,8 @@
  *   decade        十年集结: the preset danmaku and the invite counts (`decadeUniteInviteData`)
  *   activities    the main-page request time windows: `moonBonusActivity`, `festivalSignBonusData`,
  *                 `fundMonthlyValue` (fund phases), `multiTowerFundActivity`
+ *   guild         战队 boss / contribution tables (`cfg_guild_constant`, `cfg_guild_contribute`,
+ *                 `cfg_guild_boss*`, `cfg_guild_level`) and the sweep card from `cfg_client_init_data`
  *
  * Nothing here talks to any server. After a hot update run it again (see `scripts/hotupdate/apply.mjs`).
  */
@@ -242,6 +244,8 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
     'threeBodyFuelFundConfig', 'threeBodyFuelFundLevel',
     'catchUpFundValue', 'catchUpFundData', 'catchUpFundRewardData',
     'multiTowerFundLevelData', 'multiTowerFundRewardData',
+    'guildConstantConfig', 'guildContributeConfigData', 'guildBossDailyRewardConfigData',
+    'guildBossStageRewardConfigData', 'guildBossConfigData', 'guildLevelConfig', 'rawClientInitData',
   ];
   const wanted = new Set(tableNames);
   const tables = Object.fromEntries(tableNames.map((name) => [name, undefined]));
@@ -351,6 +355,53 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
       levelsId: row.levelsId ?? 0,
       taskIds: row.taskIds ?? [],
     })),
+    guild: (() => {
+      const constants = rows(tables.guildConstantConfig)[0] ?? {};
+      const wipe = String(rows(tables.rawClientInitData).find((row) => row.type === 64)?.value ?? '')
+        .split(',').map((part) => Number.parseInt(part, 10));
+      const sweepCard = wipe.length >= 4 && wipe.every(Number.isFinite)
+        ? { sortId: wipe[0], itemId: wipe[1], star: wipe[2], level: wipe[3] }
+        : null;
+      return {
+        constants: {
+          dailyChallengeTotalTimes: constants.dailyChallengeTotalTimes ?? 0,
+          sweepConsumptionNum: constants.sweepConsumptionNum || 1,
+          guildBossSweepPercent: constants.guildBossSweepPercent ?? 0,
+          bossBattleEquipNum: constants.bossBattleEquipNum ?? 0,
+        },
+        contributes: Object.fromEntries(rows(tables.guildContributeConfigData).map((row) => [String(row.type ?? row.id), {
+          type: row.type ?? row.id,
+          name: stripTags(row.name),
+          costNum: row.costNum ?? 0,
+          limitNum: row.limitNum ?? 0,
+          addGuildExp: row.addGuildExp ?? 0,
+          rewards: itemRefs(row.rewards),
+        }])),
+        dailyRewards: rows(tables.guildBossDailyRewardConfigData).map((row) => ({
+          id: row.id,
+          damage: Number(row.damage) || 0,
+          rewards: itemRefs(row.rewards),
+        })).sort((left, right) => left.id - right.id),
+        stageRewards: rows(tables.guildBossStageRewardConfigData).map((row) => ({
+          stage: row.stage,
+          damage: Number(row.damage) || 0,
+          stageName: stripTags(row.stageName),
+          rewards: itemRefs(row.rewards),
+        })).sort((left, right) => left.stage - right.stage),
+        bosses: Object.fromEntries(rows(tables.guildBossConfigData).map((row) => [String(row.id), {
+          id: row.id,
+          stageId: row.stageId,
+          subStageId: row.subStageId,
+        }])),
+        levels: Object.fromEntries(rows(tables.guildLevelConfig).map((row) => [String(row.level), {
+          level: row.level,
+          exp: row.exp ?? 0,
+          dailyMaxExp: row.dailyMaxExp ?? 0,
+          memberMaxNum: row.memberMaxNum ?? 0,
+        }])),
+        sweepCard,
+      };
+    })(),
     dailyTasks: {
       tasks: rows(tables.dailyTaskData).map((row) => ({
         type: row.type,
@@ -466,7 +517,8 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
     `activities moon ${data.moonBonusActivity.length} sign ${data.festivalSignBonusData.length} ` +
     `fundMonthly ${data.fundMonthlyValue.length} multiTowerFund ${data.multiTowerFundActivity.length} ` +
     `dailyTasks ${data.dailyTasks.tasks.length}/${data.dailyTasks.stages.length} fuel ${data.passes.fuel.activities.length} ` +
-    `catchUp ${data.passes.catchUp.funds.length}/${data.passes.catchUp.nodes.length}/${Object.keys(data.passes.catchUp.tasks).length}`);
+    `catchUp ${data.passes.catchUp.funds.length}/${data.passes.catchUp.nodes.length}/${Object.keys(data.passes.catchUp.tasks).length} ` +
+    `guild contributes ${Object.keys(data.guild.contributes).length} daily ${data.guild.dailyRewards.length} stage ${data.guild.stageRewards.length} sweepCard ${data.guild.sweepCard ? 'yes' : 'no'}`);
 };
 
 main();

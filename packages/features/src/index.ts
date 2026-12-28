@@ -27,10 +27,16 @@ export type {
 } from './pipeline.ts';
 export { GAME_TABLES } from './game-tables.ts';
 export type {
-  ActionAwardRow, FestivalSignBonusRow, FundMonthlyValueRow, FundPhaseRow, GameTables, ItemRef,
+  ActionAwardRow, FestivalSignBonusRow, FundMonthlyValueRow, FundPhaseRow, GameTables, GuildBossDailyRewardRow,
+  GuildBossRow, GuildBossStageRewardRow, GuildContributeRow, GuildLevelRow, GuildTables, ItemRef,
   MoonBonusActivityRow, MultiTowerFundActivityRow, RewardRow, RewardTable, StageMode, StarShopProductRow,
   StoreFreeRow, StoreGoodsRow, StorePeriodRow, SystemUnlockRow, TreasureAdRow,
 } from './game-tables.ts';
+export { applyGuildBossReward, applyGuildBossSweep, applyGuildContribute, guildView } from './guild.ts';
+export type {
+  AccountGuild, AccountGuildBoss, AccountGuildBossDailyReward, AccountGuildBossStageReward,
+  AccountGuildBossSweep, AccountGuildContributeOption, AccountGuildInfo, GuildActionCheck,
+} from './guild.ts';
 export {
   applyDailyClaim, claimDaily, DAILY_GROUP_NAME, dailyEntries, FUND_TYPE, IDLE_QUICK_TYPE, IDLE_VALUE,
   itemText, PRIVILEGE_TYPE, privilegeOf,

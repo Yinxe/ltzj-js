@@ -5,6 +5,7 @@ import type {
   AccountCdkeyRedeemResult,
   AccountCdkeys,
   AccountDetail,
+  AccountGuild,
   AuthResult,
   ClaimInput,
   EchoEventData,
@@ -15,6 +16,8 @@ import type {
   GameLogsResult,
   GameNotices,
   GameVersion,
+  GuildActionInput,
+  GuildActionOutcome,
   Health,
   LoginInput,
   MeResult,
@@ -116,5 +119,10 @@ export const api = {
       request<AccountCdkeys>(`/api/game/accounts/${id}/cdkeys`),
     redeemCdkeys: (id: number, input: RedeemCdkeysInput): Promise<AccountCdkeyRedeemResult> =>
       postJson<AccountCdkeyRedeemResult>(`/api/game/accounts/${id}/cdkeys/redeem`, input),
+    accountGuild: (id: number): Promise<AccountGuild> => request<AccountGuild>(`/api/game/accounts/${id}/guild`),
+    refreshGuild: (id: number): Promise<AccountGuild> =>
+      postJson<AccountGuild>(`/api/game/accounts/${id}/guild/refresh`, undefined),
+    guildAction: (id: number, input: GuildActionInput): Promise<GuildActionOutcome> =>
+      postJson<GuildActionOutcome>(`/api/game/accounts/${id}/guild/action`, input),
   },
 };

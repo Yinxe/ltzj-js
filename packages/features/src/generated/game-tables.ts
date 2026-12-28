@@ -2888,6 +2888,451 @@ export const GENERATED_GAME_TABLES: GameTables = {
    "taskIds": [26001, 26002, 26003, 26004, 26005, 26006]
   }
  ],
+ "guild": {
+  "constants": {
+   "dailyChallengeTotalTimes": 3,
+   "sweepConsumptionNum": 5,
+   "guildBossSweepPercent": 80,
+   "bossBattleEquipNum": 3
+  },
+  "contributes": {
+   "1": {
+    "type": 1,
+    "name": "金币捐献",
+    "costNum": 2000,
+    "limitNum": 3,
+    "addGuildExp": 20,
+    "rewards": [
+     [13, 11, 20, 0, 100]
+    ]
+   },
+   "2": {
+    "type": 2,
+    "name": "钻石捐献",
+    "costNum": 50,
+    "limitNum": 3,
+    "addGuildExp": 50,
+    "rewards": [
+     [13, 11, 100, 0, 100]
+    ]
+   }
+  },
+  "dailyRewards": [
+   {
+    "id": 1,
+    "damage": 15000000,
+    "rewards": [
+     [14, 2, 3, 0, 100]
+    ]
+   },
+   {
+    "id": 2,
+    "damage": 30000000,
+    "rewards": [
+     [14, 3, 1, 0, 100]
+    ]
+   },
+   {
+    "id": 3,
+    "damage": 50000000,
+    "rewards": [
+     [13, 1, 20, 0, 100]
+    ]
+   }
+  ],
+  "stageRewards": [
+   {
+    "stage": 1,
+    "damage": 1100000000,
+    "stageName": "第1阶段",
+    "rewards": [
+     [13, 11, 50, 0, 100],
+     [13, 0, 8000, 0, 100]
+    ]
+   },
+   {
+    "stage": 2,
+    "damage": 2200000000,
+    "stageName": "第2阶段",
+    "rewards": [
+     [13, 11, 50, 0, 100],
+     [13, 0, 8000, 0, 100]
+    ]
+   },
+   {
+    "stage": 3,
+    "damage": 3800000000,
+    "stageName": "第3阶段",
+    "rewards": [
+     [13, 11, 50, 0, 100],
+     [13, 0, 8000, 0, 100]
+    ]
+   },
+   {
+    "stage": 4,
+    "damage": 5000000000,
+    "stageName": "第4阶段",
+    "rewards": [
+     [13, 11, 60, 0, 100],
+     [13, 0, 10000, 0, 100]
+    ]
+   },
+   {
+    "stage": 5,
+    "damage": 7300000000,
+    "stageName": "第5阶段",
+    "rewards": [
+     [13, 11, 60, 0, 100],
+     [13, 0, 10000, 0, 100]
+    ]
+   },
+   {
+    "stage": 6,
+    "damage": 8900000000,
+    "stageName": "第6阶段",
+    "rewards": [
+     [13, 11, 60, 0, 100],
+     [13, 0, 10000, 0, 100]
+    ]
+   },
+   {
+    "stage": 7,
+    "damage": 12000000000,
+    "stageName": "第7阶段",
+    "rewards": [
+     [13, 11, 70, 0, 100],
+     [13, 1, 30, 0, 100]
+    ]
+   },
+   {
+    "stage": 8,
+    "damage": 18200000000,
+    "stageName": "第8阶段",
+    "rewards": [
+     [13, 11, 70, 0, 100],
+     [13, 1, 30, 0, 100]
+    ]
+   },
+   {
+    "stage": 9,
+    "damage": 27800000000,
+    "stageName": "第9阶段",
+    "rewards": [
+     [13, 11, 70, 0, 100],
+     [13, 1, 40, 0, 100]
+    ]
+   },
+   {
+    "stage": 10,
+    "damage": 41200000000,
+    "stageName": "第10阶段",
+    "rewards": [
+     [13, 11, 80, 0, 100],
+     [13, 1, 40, 0, 100]
+    ]
+   },
+   {
+    "stage": 11,
+    "damage": 65600000000,
+    "stageName": "第11阶段",
+    "rewards": [
+     [13, 11, 80, 0, 100],
+     [14, 18, 1, 0, 500]
+    ]
+   },
+   {
+    "stage": 12,
+    "damage": 97200000000,
+    "stageName": "第12阶段",
+    "rewards": [
+     [13, 11, 90, 0, 100],
+     [14, 18, 2, 0, 500]
+    ]
+   },
+   {
+    "stage": 13,
+    "damage": 151000000000,
+    "stageName": "第13阶段",
+    "rewards": [
+     [13, 11, 90, 0, 100],
+     [14, 18, 3, 0, 500]
+    ]
+   },
+   {
+    "stage": 14,
+    "damage": 202000000000,
+    "stageName": "第14阶段",
+    "rewards": [
+     [13, 11, 100, 0, 100],
+     [12, 106, 1, 0, 4]
+    ]
+   },
+   {
+    "stage": 15,
+    "damage": 288000000000,
+    "stageName": "第15阶段",
+    "rewards": [
+     [13, 11, 100, 0, 100],
+     [12, 106, 2, 0, 4]
+    ]
+   }
+  ],
+  "bosses": {
+   "1": {
+    "id": 1,
+    "stageId": 0,
+    "subStageId": 0
+   },
+   "2": {
+    "id": 2,
+    "stageId": 0,
+    "subStageId": 1
+   },
+   "3": {
+    "id": 3,
+    "stageId": 0,
+    "subStageId": 2
+   },
+   "4": {
+    "id": 4,
+    "stageId": 0,
+    "subStageId": 3
+   },
+   "5": {
+    "id": 5,
+    "stageId": 0,
+    "subStageId": 4
+   },
+   "6": {
+    "id": 6,
+    "stageId": 0,
+    "subStageId": 5
+   },
+   "7": {
+    "id": 7,
+    "stageId": 0,
+    "subStageId": 6
+   },
+   "8": {
+    "id": 8,
+    "stageId": 0,
+    "subStageId": 0
+   },
+   "9": {
+    "id": 9,
+    "stageId": 0,
+    "subStageId": 2
+   },
+   "10": {
+    "id": 10,
+    "stageId": 0,
+    "subStageId": 10
+   },
+   "11": {
+    "id": 11,
+    "stageId": 0,
+    "subStageId": 1
+   },
+   "12": {
+    "id": 12,
+    "stageId": 0,
+    "subStageId": 12
+   },
+   "13": {
+    "id": 13,
+    "stageId": 0,
+    "subStageId": 9
+   },
+   "14": {
+    "id": 14,
+    "stageId": 0,
+    "subStageId": 4
+   },
+   "15": {
+    "id": 15,
+    "stageId": 0,
+    "subStageId": 11
+   },
+   "16": {
+    "id": 16,
+    "stageId": 0,
+    "subStageId": 7
+   },
+   "17": {
+    "id": 17,
+    "stageId": 0,
+    "subStageId": 3
+   },
+   "18": {
+    "id": 18,
+    "stageId": 0,
+    "subStageId": 13
+   },
+   "19": {
+    "id": 19,
+    "stageId": 0,
+    "subStageId": 5
+   },
+   "20": {
+    "id": 20,
+    "stageId": 0,
+    "subStageId": 6
+   },
+   "21": {
+    "id": 21,
+    "stageId": 0,
+    "subStageId": 14
+   },
+   "22": {
+    "id": 22,
+    "stageId": 0,
+    "subStageId": 8
+   },
+   "23": {
+    "id": 23,
+    "stageId": 0,
+    "subStageId": 1
+   },
+   "24": {
+    "id": 24,
+    "stageId": 0,
+    "subStageId": 7
+   },
+   "25": {
+    "id": 25,
+    "stageId": 0,
+    "subStageId": 5
+   },
+   "26": {
+    "id": 26,
+    "stageId": 0,
+    "subStageId": 11
+   },
+   "27": {
+    "id": 27,
+    "stageId": 0,
+    "subStageId": 8
+   },
+   "28": {
+    "id": 28,
+    "stageId": 0,
+    "subStageId": 4
+   },
+   "29": {
+    "id": 29,
+    "stageId": 0,
+    "subStageId": 13
+   },
+   "30": {
+    "id": 30,
+    "stageId": 0,
+    "subStageId": 2
+   },
+   "31": {
+    "id": 31,
+    "stageId": 0,
+    "subStageId": 9
+   },
+   "32": {
+    "id": 32,
+    "stageId": 0,
+    "subStageId": 0
+   },
+   "33": {
+    "id": 33,
+    "stageId": 0,
+    "subStageId": 12
+   },
+   "34": {
+    "id": 34,
+    "stageId": 0,
+    "subStageId": 3
+   },
+   "35": {
+    "id": 35,
+    "stageId": 0,
+    "subStageId": 14
+   },
+   "36": {
+    "id": 36,
+    "stageId": 0,
+    "subStageId": 10
+   },
+   "37": {
+    "id": 37,
+    "stageId": 0,
+    "subStageId": 6
+   }
+  },
+  "levels": {
+   "1": {
+    "level": 1,
+    "exp": 7000,
+    "dailyMaxExp": 6300,
+    "memberMaxNum": 30
+   },
+   "2": {
+    "level": 2,
+    "exp": 15000,
+    "dailyMaxExp": 7350,
+    "memberMaxNum": 35
+   },
+   "3": {
+    "level": 3,
+    "exp": 34000,
+    "dailyMaxExp": 8400,
+    "memberMaxNum": 40
+   },
+   "4": {
+    "level": 4,
+    "exp": 66000,
+    "dailyMaxExp": 9450,
+    "memberMaxNum": 45
+   },
+   "5": {
+    "level": 5,
+    "exp": 158000,
+    "dailyMaxExp": 10500,
+    "memberMaxNum": 50
+   },
+   "6": {
+    "level": 6,
+    "exp": 252000,
+    "dailyMaxExp": 12600,
+    "memberMaxNum": 60
+   },
+   "7": {
+    "level": 7,
+    "exp": 368000,
+    "dailyMaxExp": 14700,
+    "memberMaxNum": 70
+   },
+   "8": {
+    "level": 8,
+    "exp": 840000,
+    "dailyMaxExp": 16800,
+    "memberMaxNum": 80
+   },
+   "9": {
+    "level": 9,
+    "exp": 1134000,
+    "dailyMaxExp": 18900,
+    "memberMaxNum": 90
+   },
+   "10": {
+    "level": 10,
+    "exp": 1260000,
+    "dailyMaxExp": 21000,
+    "memberMaxNum": 100
+   }
+  },
+  "sweepCard": {
+   "sortId": 14,
+   "itemId": 1,
+   "star": 100,
+   "level": 0
+  }
+ },
  "dailyTasks": {
   "tasks": [
    {

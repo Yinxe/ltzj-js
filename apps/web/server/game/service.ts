@@ -1,8 +1,8 @@
 // What the game routes need from the game layer, and the error that carries an HTTP status.
 
 import type {
-  AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, ClaimInput, GameAccount, GameLogEntry, GameNotices,
-  GameVersion, QrState, RedeemCdkeysInput,
+  AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, AccountGuild, ClaimInput, GameAccount, GameLogEntry,
+  GameNotices, GameVersion, GuildActionInput, GuildActionOutcome, QrState, RedeemCdkeysInput,
 } from '../../shared/schemas.ts';
 
 /** The console user making the call. Every account and QR login is visible and controllable only by its owner. */
@@ -45,6 +45,12 @@ export interface GameService {
   accountCdkeys(accountId: number, actor: GameActor): AccountCdkeys;
   /** Redeems one code or all valid unused ones as individual UpCmdCdKey requests; records only successes. */
   redeemCdkeys(accountId: number, actor: GameActor, input: RedeemCdkeysInput): Promise<AccountCdkeyRedeemResult>;
+  /** The account's 战队 view: guild info, boss state/rewards, sweep conditions and contribution options. */
+  accountGuild(accountId: number, actor: GameActor): AccountGuild;
+  /** Refreshes guild info/detail and the guild boss info for an online account. */
+  refreshGuild(accountId: number, actor: GameActor): Promise<AccountGuild>;
+  /** Sweeps the guild boss, claims a boss reward, or contributes to the guild. */
+  guildAction(accountId: number, actor: GameActor, input: GuildActionInput): Promise<GuildActionOutcome>;
   /** The CDN announcements; no login involved. */
   notices(): Promise<GameNotices>;
   version(): GameVersion;

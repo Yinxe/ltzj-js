@@ -141,7 +141,8 @@ function freeStarProduct(
 /** `[type, id, num, level, star]` as text: the currencies by name, the rest by what they are. */
 export function itemText(ref: ItemRef): string {
   const [type, id, amount] = ref;
-  const name = type === 13 ? (id === 0 ? '金币' : id === 1 ? '钻石' : id === 7 ? '星辉' : `资源#${id}`)
+  const name = type === 13
+    ? (id === 0 ? '金币' : id === 1 ? '钻石' : id === 7 ? '星辉' : id === 11 ? '战队币' : id === 12 ? '战队经验' : `资源#${id}`)
     : type === 14 ? `道具#${id}` : `物品${type}#${id}`;
   return `${name}×${amount}`;
 }

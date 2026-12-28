@@ -30,7 +30,7 @@ docs/                          笔记：decrypt.md、api.md、hotupdate.md、cla
 ```bash
 pnpm install                 # 装所有包的依赖：库的运行时第三方依赖只有 wechat-qr 的 3 个纯 JS 库，web 另有 hono / @hono/node-server / zod / nodemailer
 pnpm build                   # 构建所有包（含 apps/web 的前后端）
-pnpm test                    # 229 个测试，不依赖网络和 wasm
+pnpm test                    # 235 个测试，不依赖网络和 wasm
 pnpm typecheck
 
 pnpm web                     # http://127.0.0.1:3000：Web 控制台（API + 页面）
@@ -53,6 +53,11 @@ pnpm web                     # http://127.0.0.1:3000：Web 控制台（API + 页
 **兑换码。** 概览页（`/`）有一张「兑换码」卡片：浏览器直接用 `@ltzj/cdkey` 的 `fetchCdkeys()` 请求 RunJS 公开列表（接口允许跨域，不经过本服务的 API）。本机 `localStorage['ltzj-cdkeys']` 按 `code` 去重保存所有见过的码（含已过期/下架的历史码，`version: 1`）；每次刷新把新列表合并进去，`firstSeenAt` 与 `usedAt` 保留不变。复制一次就记 `usedAt`（显示「已使用」，可再次复制）；卡片里用「可用」「历史」两个页签（shadcn Tabs）：「可用」是最新列表里的限时未过期码，源数据标新的（`n`）置顶，其余按到期时间从晚到早排（快到期的在下面），距到期 24 小时内的带「即将过期」徽章；「历史」是永久码、已过期和已下架的码（新的同样置顶）。「新」徽章来自源数据的 `n` 标记（`cdkey.isNew`）；某个码在本机第一次出现的时间记在 `firstSeenAt`（按 `code` 去重，同一个码只有一条）。来源是第三方手工维护的列表，不保证可用。
 
 **账号 CDKEY。** 账号详情里的 CDKEY 模块使用服务端维护的兑换码目录：`CdkeyService`（`apps/web/server/cdkeys.ts`）在服务启动后立即从 RunJS 拉取一次，之后每 10 分钟拉取一次；`cdkeys` 表按 `code` 保存所有见过的码（`listed` 标明是否仍在最新列表，`first_seen_at`/`last_seen_at` 记录出现时间，下架的码留作历史），`cdkey_catalog` 表存最近一次成功抓取时间、源更新日期和最近一次失败原因；抓取失败不清空旧数据。`GET /api/game/accounts/:id/cdkeys` 返回该账号的 `valid`（最新列表里、未过期、且该账号还没用过的码；新的置顶，其余按到期时间从晚到早，永久码在最后）和 `used`（该账号成功兑换过的码，含元数据，按使用时间倒序）。`POST /api/game/accounts/:id/cdkeys/redeem` 接受 `{ code }` 或 `{ all: true }`，需账号在线：先用服务端列表和账号已使用记录校验，已使用/已过期/已下架/不在列表的码直接 409 且不发请求；每个码单独发客户端自己的 `UpCmdCdKey { cdkeyCode }`，**不走**游戏只在主界面使用的 `UpCmdMultiRequest`；一键全部由 `apps/web/server/game/cdkey-batch.ts` 的并发抖动池发出（默认 3 路并发、每码 80–260 ms 随机延迟，底层仍按协议层的串行前台连接逐条发送）；同一账号同一时间只允许一个兑换操作。响应逐个 `{ code, ok, message, state, recorded?, usedAt? }`；服务端应答成功（`head.success` 且 `state: 0`）会写入 `game_account_cdkeys` 记为该账号已使用；如果服务端明确拒绝表示这个码已经被使用、无法重复使用、失效、无效、过期或不存在（终态 `DataExpired` 15 / `DataAlreadyHandled` 18 / `ParamError` 1000 / `ParamInvalid` 1001，或消息里含「已使用 / 重复使用 / 失效 / 无效 / 过期 / 不存在」等），也如实记为该账号已使用并保留服务端原文消息，之后不再发送；网络错误、会话失效、服务器繁忙这类临时失败不记录，仍留在可兑换列表里可重试。已使用记录随账号删除级联删除。账号详情的 CDKEY 模块分「可用」「已使用」两页签，显示奖励、期限、新/即将过期徽章、服务端拉取时间和错误；离线时禁用兑换；支持单个兑换与「一键使用全部有效码」，逐个结果和失败原因留在列表里。
+
+**账号战队。** 账号详情的「战队」模块展示当前战队的 `DownCmdGuildInfo` / `DownCmdGuildDetail` 与 `DownCmdGuildBossInfo`：`GET /api/game/accounts/:id/guild` 只读快照，`POST /api/game/accounts/:id/guild/refresh`（需在线）按真机打开战队界面的顺序发 `UpCmdGuildInfo { isWaitJumpGuildHome: false }`，在战队中再发 `UpCmdGuildDetail { guildId }`，战队 BOSS 解锁（`SystemUnlock.GuildBoss`，通过关卡 64）再发 `UpCmdGuildBossInfo {}`，应答存进快照的 `panels_json`（主界面刷新保留 BOSS 面板，并把新的玩家 BOSS 数据合并进去）。`POST /api/game/accounts/:id/guild/action` 接受 `{ kind: "sweep" }`、`{ kind: "reward", type: 1 | 2 }`（1 每日伤害奖励、2 阶段奖励）、`{ kind: "contribute", type: 1 | 2, num }`，所有动作都要在线并先按客户端规则判定，判不了的直接 409 不发请求：
+- **扫荡战队 BOSS**：解锁战队 BOSS、在挑战时间内（`now < bossBattleOverTime`）、已过可挑战时间、本周最高伤害 `weekDmgMax > 0`、今日剩余挑战次数 > 0、背包里扫荡卡数量不少于 `guildConstantConfig.sweepConsumptionNum`（5，`stageWipOutStr` 从 `cfg_client_init_data` 读出为 `14,1,100,0`，即 sortID 14 / itemID 1 / 星级 100 / 等级 0）；发 `UpCmdGuildBossSweep { sweepCardId: 背包物品 id }`，成功后像客户端一样扣掉背包里的扫荡卡并应用应答里的 `bossDamage` / `bossChallengeTimes` / `bossCurStage` / `bossCurHpPercent`，扫荡伤害按 `max(floor(weekDmgMax × guildBossSweepPercent / 100), dailyDmgMax)` 展示（配置百分比 80）。
+- **领取战队 BOSS 奖励**：`UpCmdGainGuildBossReward { activityId, type }`。每日伤害奖励（`type = 1`）按累计伤害档位（`cfg_guild_bossDailyReward`）判定，`!gain && bossDamage >= damage` 可领；阶段奖励（`type = 2`，`cfg_guild_bossStageReward`）在 `!gain && (bossCurStage > stage || stageMax)` 时可领（与客户端列表按钮条件一致）；成功后把应答的 `gainRewardIds` 写回每日/阶段已领取列表。
+- **战队捐献**：`UpCmdGuildContribute { type, num }`（type 1 金币捐献每次 2000 金币、type 2 钻石捐献每次 50 钻石，每日各 3 次，来自 `cfg_guild_contribute`）。客户端只有「捐献 1 次」和「全部捐献（剩余次数）」两个按钮，控制台只接受 `num = 1` 或 `num = 剩余次数`；先校验在战队、次数未满、金币/钻石足够，成功后按 `DownCmdGuildContribute` 的 `state === 0` 更新捐献次数、战队币、战队经验/等级和玩家金币/钻石，非 0 的 `GuildNetResultState` 以 `ok: false` 返回并带上状态说明。战队模块会在首次打开且快照缺少详情/BOSS 信息时自动刷新一次，离线时禁用刷新和所有动作。
 
 **账号与权限。** 有注册、登录、退出和两种角色（`admin` / `user`），账号存在 SQLite 里（Node 自带的 `node:sqlite`，默认 `apps/web/data/web.sqlite3`，不进 git）。规则：
 
@@ -158,7 +163,7 @@ python3 -I scripts/net/catalog.py                                         # 只�
 
 ## 已知边界
 
-- 登录之后的链路（`appLogin → login → lateLogin → index`）和扫码登录已在 2026-12-26 用真实账号扫码走通过一次，只有那一次。登录后完整请求序列（`ClientPipeline`：`UpCmdGetClientVars` ×4、`UpCmdFriendList`、`UpCmdSoloTowerInfo`、`UpCmdPVPMatchCheck`、`UpCmdGetClientData`）、主界面 `UpCmdMultiRequest` 批次（按真机 82 个调用点和条件）以及领取命令（`UpCmdGainReward` / `UpCmdGainActionAward` / `UpCmdSysmsgItem` 与每日免费的 10 条）和账号 CDKEY 兑换（`UpCmdCdKey`）按真机代码实现、只有桩测试，**没有**在线上逐一验证；Web 控制台的扫码登录与上线默认走这条完整序列。
+- 登录之后的链路（`appLogin → login → lateLogin → index`）和扫码登录已在 2026-12-26 用真实账号扫码走通过一次，只有那一次。登录后完整请求序列（`ClientPipeline`：`UpCmdGetClientVars` ×4、`UpCmdFriendList`、`UpCmdSoloTowerInfo`、`UpCmdPVPMatchCheck`、`UpCmdGetClientData`）、主界面 `UpCmdMultiRequest` 批次（按真机 82 个调用点和条件）以及领取命令（`UpCmdGainReward` / `UpCmdGainActionAward` / `UpCmdSysmsgItem` 与每日免费的 10 条）、账号 CDKEY 兑换（`UpCmdCdKey`）和战队相关命令（`UpCmdGuildInfo` / `UpCmdGuildDetail` / `UpCmdGuildBossInfo` / `UpCmdGuildBossSweep` / `UpCmdGainGuildBossReward` / `UpCmdGuildContribute`）按真机代码实现、只有桩测试，**没有**在线上逐一验证；Web 控制台的扫码登录与上线默认走这条完整序列。
 - 默认的指纹传输只验证过一次：2026-12-26 发 `UpCmdXsdkConfig`，TLS 握手通过、服务器回 `success: true`。请求头的顺序是推断的，JA3 不一致（Node 改不了 ClientHello 的扩展顺序），详见 [docs/api.md](docs/api.md)「指纹与节奏」。
 - 线上心跳没有长时间验证过：Web 控制台账号上线后每 10 秒发一次心跳，超时（30 秒无应答）自动掉线。
 - 没做：重连/重发、WebSocket 通道，以及不在登录管线与主界面批次里的客户端请求（如聊天心跳的定时器、`UpCmdBestHistory`、每周优势装备刷新、抖音端专属请求）。主界面批次里除每日免费外的面板应答已存进快照但没有在详情页展示。

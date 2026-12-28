@@ -3,7 +3,7 @@
 
 import type { Expiry, Reward } from '@ltzj/cdkey';
 import type {
-  ActivityRewardData, BattlePassView, ClaimJudgement, ClaimVerdict, DailyGroup, PassCellView, PassLevelView,
+  AccountGuild, ActivityRewardData, BattlePassView, ClaimJudgement, ClaimVerdict, DailyGroup, PassCellView, PassLevelView,
 } from '@ltzj/features';
 import { z } from 'zod';
 
@@ -322,6 +322,10 @@ export interface PlayerSummary {
 }
 
 export type { ActivityRewardData, BattlePassView, ClaimJudgement, ClaimVerdict, DailyGroup, PassCellView, PassLevelView };
+export type {
+  AccountGuild, AccountGuildBoss, AccountGuildBossDailyReward, AccountGuildBossStageReward, AccountGuildBossSweep,
+  AccountGuildContributeOption, AccountGuildInfo, GuildActionCheck,
+} from '@ltzj/features';
 
 /**
  * One daily free item — a 商城 free good or pack, a store fund, a 寻宝 free draw, a 转盘 free
@@ -481,4 +485,30 @@ export interface CdkeyRedeemResult {
 export interface AccountCdkeyRedeemResult {
   results: CdkeyRedeemResult[];
   cdkeys: AccountCdkeys;
+}
+
+// ── account guild (战队) ─────────────────────────────────────────────────────
+
+/** `POST /api/game/accounts/:id/guild/action`. */
+export const guildActionInput = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('sweep') }),
+  z.object({ kind: z.literal('reward'), type: z.union([z.literal(1), z.literal(2)]) }),
+  z.object({
+    kind: z.literal('contribute'),
+    type: z.union([z.literal(1), z.literal(2)]),
+    num: z.number().int().min(1).max(100),
+  }),
+]);
+export type GuildActionInput = z.infer<typeof guildActionInput>;
+
+/** `POST /api/game/accounts/:id/guild/action`, and what one guild action answered. */
+export interface GuildActionOutcome {
+  ok: boolean;
+  message?: string;
+  /** The server's state field for a refusal, when it answered one. */
+  state?: number;
+  /** `DownCmdGainGuildBossReward.gainRewardIds` when a boss reward was claimed. */
+  gainRewardIds?: number[];
+  /** The guild view after the action (unchanged on a refusal). */
+  guild: AccountGuild;
 }

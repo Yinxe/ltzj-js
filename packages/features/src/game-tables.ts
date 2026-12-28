@@ -246,6 +246,66 @@ export interface MultiTowerTaskRow {
   daily: boolean;
 }
 
+/** One `cfg_guild_contribute` row: a way to contribute to the guild. */
+export interface GuildContributeRow {
+  /** `GuildContributeType`: 1 coin, 2 diamond. */
+  type: number;
+  name: string;
+  /** Cost per contribution (coin or diamond). */
+  costNum: number;
+  /** How many times a day this type can be used. */
+  limitNum: number;
+  addGuildExp: number;
+  rewards: ItemRef[];
+}
+
+/** One `cfg_guild_bossDailyReward` row: daily damage milestone. */
+export interface GuildBossDailyRewardRow {
+  id: number;
+  damage: number;
+  rewards: ItemRef[];
+}
+
+/** One `cfg_guild_bossStageReward` row: boss stage clear reward. */
+export interface GuildBossStageRewardRow {
+  stage: number;
+  damage: number;
+  stageName: string;
+  rewards: ItemRef[];
+}
+
+/** One `cfg_guild_boss` row: the boss id to the stage it fights in. */
+export interface GuildBossRow {
+  id: number;
+  stageId: number;
+  subStageId: number;
+}
+
+/** One `cfg_guild_level` row. */
+export interface GuildLevelRow {
+  level: number;
+  exp: number;
+  dailyMaxExp: number;
+  memberMaxNum: number;
+}
+
+/** The guild constants and the sweep card item (`cfg_client_init_data` row 64). */
+export interface GuildTables {
+  constants: {
+    dailyChallengeTotalTimes: number;
+    sweepConsumptionNum: number;
+    guildBossSweepPercent: number;
+    bossBattleEquipNum: number;
+  };
+  contributes: Record<string, GuildContributeRow>;
+  dailyRewards: GuildBossDailyRewardRow[];
+  stageRewards: GuildBossStageRewardRow[];
+  bosses: Record<string, GuildBossRow>;
+  levels: Record<string, GuildLevelRow>;
+  /** `stageWipOutStr` `"<sortID>,<itemID>,<star>,<level>"`, the item a guild boss sweep spends. */
+  sweepCard: { sortId: number; itemId: number; star: number; level: number } | null;
+}
+
 export interface GameTables {
   source: {
     clientVersion: string;
@@ -282,6 +342,8 @@ export interface GameTables {
   multiTowerFundActivity: MultiTowerFundActivityRow[];
   /** 活跃度: the daily tasks and their activity-value stage rewards. */
   dailyTasks: { tasks: DailyTaskRow[]; stages: DailyTaskStageRow[] };
+  /** 战队: boss damage / stage rewards, boss constants, contribution rows and the sweep card. */
+  guild: GuildTables;
   /** The funds / battle passes shown in the rewards module, by their config tables. */
   passes: {
     monthly: Record<string, PassLevelRow[]>;

@@ -6,8 +6,9 @@
 import { randomBytes } from 'node:crypto';
 import { isExpired } from '@ltzj/cdkey';
 import {
-  applyDailyClaim, applyPassClaim, claimDaily, claimPass, consoleSink, createLogger, Features, GAME_TABLES, LoginLimitError,
-  NoPacing, Notices, Pacing, redact, type BattlePassView, type ClaimJudgement, type HeartbeatOptions, type Logger,
+  applyDailyClaim, applyGuildBossReward, applyGuildBossSweep, applyGuildContribute, applyPassClaim, bodyOf, claimDaily,
+  claimPass, consoleSink, createLogger, Features, GAME_TABLES, guildView, LoginLimitError, NoPacing, Notices, Pacing, redact,
+  SYSTEM_UNLOCK, systemLock, type BattlePassView, type ClaimJudgement, type HeartbeatOptions, type Logger,
   type LoginOutcome, type XsdkLoginResult,
 } from '@ltzj/features';
 import { loadNs, type Ns } from '@ltzj/ns';
@@ -20,8 +21,9 @@ import {
   type WeChatQrLoginOptions,
 } from '@ltzj/wechat-qr';
 import type {
-  AccountCdkey, AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, AccountEventData, CdkeyRedeemResult,
-  ClaimInput, GameAccount, GameLogEntry, GameNotices, GameVersion, QrState, RedeemCdkeysInput,
+  AccountCdkey, AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, AccountEventData, AccountGuild, CdkeyRedeemResult,
+  ClaimInput, GameAccount, GameLogEntry, GameNotices, GameVersion, GuildActionInput, GuildActionOutcome, QrState,
+  RedeemCdkeysInput,
 } from '../../shared/schemas.ts';
 import { CdkeyService, type CdkeyCatalogEntry } from '../cdkeys.ts';
 import type { EventBus } from '../events.ts';
@@ -204,6 +206,33 @@ function compareCdkeys(left: AccountCdkey, right: AccountCdkey): number {
   return left.code.localeCompare(right.code);
 }
 
+/** A response's body without `head`: what the client's handlers read as `e.data`. */
+function responseBody(response: GameResponse): Record<string, unknown> {
+  return bodyOf(response as unknown as Record<string, unknown>) as Record<string, unknown>;
+}
+
+/** `GuildNetResultState` (`GuildEnum.ts`) messages the console can meet on a guild request. */
+const GUILD_STATE_MESSAGES: Readonly<Record<number, string>> = {
+  1: '战队名称不合法',
+  2: '战队名称重复',
+  3: '战队简称不合法',
+  4: '战队简称重复',
+  5: '战队宣言不合法',
+  7: '战队人数已满',
+  8: '已申请过该战队',
+  9: '战队已解散',
+  10: '条件不满足',
+  15: '权限不足',
+  16: '未加入战队',
+  18: '已加入其他战队',
+  20: '申请不存在',
+  22: '公告不合法',
+};
+
+function guildResultMessage(state: number): string {
+  return GUILD_STATE_MESSAGES[state] ?? `战队返回状态 ${state}`;
+}
+
 export class GameManager implements GameService {
   readonly #store: Store;
   readonly #bus: EventBus;
@@ -221,6 +250,8 @@ export class GameManager implements GameService {
   readonly #cdkeys: CdkeyService;
   /** Accounts with a redemption call in progress; one batch at a time per account. */
   readonly #redeemLocks = new Set<number>();
+  /** Accounts with a guild operation in progress; one at a time per account. */
+  readonly #guildLocks = new Set<number>();
 
   #nsPromise: Promise<Ns> | undefined;
   #catalog: ReturnType<typeof loadCatalogSync> | undefined;
@@ -421,6 +452,141 @@ export class GameManager implements GameService {
       return { results, cdkeys: this.#accountCdkeysView(row) };
     } finally {
       this.#redeemLocks.delete(row.id);
+    }
+  }
+
+  // ── 战队 (guild) ─────────────────────────────────────────────────────────────
+
+  accountGuild(accountId: number, actor: GameActor): AccountGuild {
+    const row = this.#rowFor(accountId, actor);
+    this.#touch(row.id);
+    return this.#accountGuildView(row);
+  }
+
+  /** Opening the guild screens on the real client: GuildInfo → GuildDetail → GuildBossInfo. */
+  async refreshGuild(accountId: number, actor: GameActor): Promise<AccountGuild> {
+    const row = this.#rowFor(accountId, actor);
+    const runtime = this.#online.get(row.id);
+    if (runtime === undefined) throw new GameError(409, '账号不在线，先上线再刷新战队');
+    this.#touch(row.id);
+    if (this.#guildLocks.has(row.id)) throw new GameError(409, '这个账号正在操作战队，请稍候');
+    this.#guildLocks.add(row.id);
+    try {
+      await this.#reloadGuild(row, runtime);
+      return this.#accountGuildView(row);
+    } finally {
+      this.#guildLocks.delete(row.id);
+    }
+  }
+
+  async guildAction(accountId: number, actor: GameActor, input: GuildActionInput): Promise<GuildActionOutcome> {
+    const row = this.#rowFor(accountId, actor);
+    const runtime = this.#online.get(row.id);
+    if (runtime === undefined) throw new GameError(409, '账号不在线，先上线再操作战队');
+    this.#touch(row.id);
+    if (this.#guildLocks.has(row.id)) throw new GameError(409, '这个账号正在操作战队，请稍候');
+    this.#guildLocks.add(row.id);
+    try {
+      const view = this.#accountGuildView(row);
+      const snapshot = this.#store.snapshot(row.id);
+      if (snapshot === undefined || snapshot.indexJson === '') throw new GameError(409, '还没有玩家数据，先刷新');
+      const index = parseJson(snapshot.indexJson);
+      const panels = parsePanels(parseJson(snapshot.panelsJson));
+      if (input.kind === 'sweep') {
+        const check = view.boss?.sweep;
+        if (view.boss === undefined || view.boss === null || check === undefined || !check.available || check.cardItemId === undefined) {
+          throw new GameError(409, check?.reason ?? '当前不能扫荡战队BOSS');
+        }
+        let response: GameResponse;
+        try {
+          response = await runtime.protocol.front.send('UpCmdGuildBossSweep', { sweepCardId: check.cardItemId }, { allowFailure: true });
+        } catch (err) {
+          throw new GameError(502, `扫荡失败：${describeFailure(err)}`);
+        }
+        if (!isOk(response)) {
+          return {
+            ok: false,
+            message: response.head?.msg || '扫荡失败',
+            ...(typeof response.head?.state === 'number' ? { state: response.head.state } : {}),
+            guild: view,
+          };
+        }
+        const body = responseBody(response);
+        applyGuildBossSweep(GAME_TABLES, index, panels, body);
+        this.#saveGuildSnapshot(row, index, panels);
+        return { ok: true, guild: this.#accountGuildView(row) };
+      }
+      if (input.kind === 'reward') {
+        const boss = view.boss;
+        if (boss === undefined || boss === null || !boss.loaded) {
+          throw new GameError(409, boss?.lockReason ?? '还没有拉取战队BOSS信息，请刷新');
+        }
+        const action = input.type === 1 ? boss.dailyRewardAction : boss.stageRewardAction;
+        if (!action.available) throw new GameError(409, action.reason ?? '当前没有可领取的战队BOSS奖励');
+        let response: GameResponse;
+        try {
+          response = await runtime.protocol.front.send(
+            'UpCmdGainGuildBossReward',
+            { activityId: boss.activityId, type: input.type },
+            { allowFailure: true },
+          );
+        } catch (err) {
+          throw new GameError(502, `领取失败：${describeFailure(err)}`);
+        }
+        if (!isOk(response)) {
+          return {
+            ok: false,
+            message: response.head?.msg || '领取失败',
+            ...(typeof response.head?.state === 'number' ? { state: response.head.state } : {}),
+            guild: view,
+          };
+        }
+        const body = responseBody(response);
+        const ids = Array.isArray(body.gainRewardIds)
+          ? body.gainRewardIds.map((id) => Number(id)).filter((id) => Number.isFinite(id))
+          : [];
+        applyGuildBossReward(panels, input.type, ids);
+        this.#saveGuildSnapshot(row, index, panels);
+        return { ok: true, gainRewardIds: ids, guild: this.#accountGuildView(row) };
+      }
+      const option = view.contributes.find((entry) => entry.type === input.type);
+      if (option === undefined) throw new GameError(409, '没有这种战队捐献方式');
+      // The client only offers two buttons: one contribution, or all remaining ones.
+      if (input.num === 1) {
+        if (!option.single.available) throw new GameError(409, option.single.reason ?? '当前不能捐献');
+      } else if (input.num === option.remainTimes && option.remainTimes > 0) {
+        if (!option.all.available) throw new GameError(409, option.all.reason ?? '当前不能捐献');
+      } else {
+        throw new GameError(409, `客户端不会发送这个捐献次数（只能捐献 1 次或剩余 ${option.remainTimes} 次）`);
+      }
+      let response: GameResponse;
+      try {
+        response = await runtime.protocol.front.send(
+          'UpCmdGuildContribute',
+          { type: input.type, num: input.num },
+          { allowFailure: true },
+        );
+      } catch (err) {
+        throw new GameError(502, `捐献失败：${describeFailure(err)}`);
+      }
+      if (!isOk(response)) {
+        return {
+          ok: false,
+          message: response.head?.msg || '捐献失败',
+          ...(typeof response.head?.state === 'number' ? { state: response.head.state } : {}),
+          guild: view,
+        };
+      }
+      const body = responseBody(response);
+      const state = typeof body.state === 'number' ? body.state : Number(body.state ?? 0);
+      if (state !== 0) {
+        return { ok: false, state, message: guildResultMessage(state), guild: view };
+      }
+      applyGuildContribute(GAME_TABLES, index, panels, input.type, input.num, body);
+      this.#saveGuildSnapshot(row, index, panels);
+      return { ok: true, guild: this.#accountGuildView(row) };
+    } finally {
+      this.#guildLocks.delete(row.id);
     }
   }
 
@@ -1095,7 +1261,98 @@ export class GameManager implements GameService {
     const guild = recordOf(panels.DownCmdGuildInfo?.info);
     if (typeof guild.guildId === 'string') runtime.guildId = guild.guildId;
     else if (typeof guild.guildId === 'number') runtime.guildId = String(guild.guildId);
-    this.#store.saveSnapshotPanels(accountId, JSON.stringify(panels), this.#now());
+    // The main-page batch has no UpCmdGuildBossInfo; keep the last guild boss panel across refreshes,
+    // refreshing its player half from the fresh DownCmdGuildInfo when that carries one.
+    const previous = parsePanels(parseJson(snapshot?.panelsJson ?? ''));
+    let stored = panels;
+    if (previous.DownCmdGuildBossInfo !== undefined) {
+      const freshPlayer = recordOf(guild.bossInfo);
+      const oldBoss = previous.DownCmdGuildBossInfo;
+      stored = {
+        ...panels,
+        DownCmdGuildBossInfo: Object.keys(freshPlayer).length > 0
+          ? { ...oldBoss, bossPlayerInfo: { ...recordOf(oldBoss.bossPlayerInfo), ...freshPlayer } }
+          : oldBoss,
+      };
+    }
+    this.#store.saveSnapshotPanels(accountId, JSON.stringify(stored), this.#now());
+  }
+
+  /** The 战队 view from the stored snapshot (guild panel, detail panel, boss panel). */
+  #accountGuildView(row: GameAccountRow): AccountGuild {
+    const now = this.#online.get(row.id)?.protocol.clock.currentTime ?? this.#now();
+    const snapshot = this.#store.snapshot(row.id);
+    const view = guildView(
+      GAME_TABLES,
+      parseJson(snapshot?.indexJson ?? ''),
+      parsePanels(parseJson(snapshot?.panelsJson ?? '')),
+      now,
+    );
+    return { ...view, ...(snapshot === undefined ? {} : { snapshotAt: snapshot.updatedAt }) };
+  }
+
+  /** Saves the guild action's changes to the index and panels in one snapshot write. */
+  #saveGuildSnapshot(row: GameAccountRow, index: unknown, panels: Record<string, Record<string, unknown>>): void {
+    const snapshot = this.#store.snapshot(row.id);
+    if (snapshot === undefined) throw new GameError(409, '还没有玩家数据，先刷新');
+    this.#store.saveSnapshot({
+      accountId: row.id,
+      indexJson: JSON.stringify(index),
+      friendJson: snapshot.friendJson,
+      messagesJson: snapshot.messagesJson,
+      panelsJson: JSON.stringify(panels),
+      updatedAt: this.#now(),
+    });
+  }
+
+  /**
+   * The real client's guild read chain: `UpCmdGuildInfo` while the guild entrance is unlocked, then
+   * `UpCmdGuildDetail` when in a guild, then `UpCmdGuildBossInfo` when the guild boss is unlocked.
+   */
+  async #reloadGuild(row: GameAccountRow, runtime: OnlineAccount): Promise<void> {
+    const snapshot = this.#store.snapshot(row.id);
+    const index = parseJson(snapshot?.indexJson ?? '');
+    const counts = stageCountsOf(index);
+    if (systemLock(GAME_TABLES, SYSTEM_UNLOCK.GuildShow, counts).locked
+      || systemLock(GAME_TABLES, SYSTEM_UNLOCK.GuildOpen, counts).locked) {
+      return;
+    }
+    const panels = parsePanels(parseJson(snapshot?.panelsJson ?? ''));
+    let info: GameResponse;
+    try {
+      info = await runtime.protocol.front.send('UpCmdGuildInfo', { isWaitJumpGuildHome: false });
+    } catch (err) {
+      throw new GameError(502, `战队信息刷新失败：${describeFailure(err)}`);
+    }
+    panels.DownCmdGuildInfo = responseBody(info);
+    const infoBody = recordOf(panels.DownCmdGuildInfo.info);
+    const guildId = typeof infoBody.guildId === 'string'
+      ? infoBody.guildId
+      : typeof infoBody.guildId === 'number' ? String(infoBody.guildId) : '';
+    if (guildId === '' || guildId === '0') {
+      delete panels.DownCmdGuildDetail;
+      delete panels.DownCmdGuildBossInfo;
+      this.#store.saveSnapshotPanels(row.id, JSON.stringify(panels), this.#now());
+      return;
+    }
+    runtime.guildId = guildId;
+    try {
+      const detail = await runtime.protocol.front.send('UpCmdGuildDetail', { guildId });
+      panels.DownCmdGuildDetail = responseBody(detail);
+    } catch (err) {
+      this.#store.saveSnapshotPanels(row.id, JSON.stringify(panels), this.#now());
+      throw new GameError(502, `战队详情刷新失败：${describeFailure(err)}`);
+    }
+    if (!systemLock(GAME_TABLES, SYSTEM_UNLOCK.GuildBoss, counts).locked) {
+      try {
+        const boss = await runtime.protocol.front.send('UpCmdGuildBossInfo', {});
+        panels.DownCmdGuildBossInfo = responseBody(boss);
+      } catch (err) {
+        this.#store.saveSnapshotPanels(row.id, JSON.stringify(panels), this.#now());
+        throw new GameError(502, `战队BOSS信息刷新失败：${describeFailure(err)}`);
+      }
+    }
+    this.#store.saveSnapshotPanels(row.id, JSON.stringify(panels), this.#now());
   }
 
   /** The CDKEY view: valid codes from the server catalog plus what this account already used. */

@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChartColumn, CircleAlert, Gamepad2, Gift, KeyRound, LoaderCircle, LogIn, Power, PowerOff, QrCode, RefreshCw,
-  ScrollText, ShoppingCart, Trash2, UserRound, type LucideIcon,
+  ScrollText, Shield, ShoppingCart, Trash2, UserRound, type LucideIcon,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { QrPanel } from '@/components/game/QrPanel';
@@ -30,6 +30,7 @@ const QUICK_MODULES: ReadonlyArray<{ id: string; label: string; icon: LucideIcon
   { id: 'player', label: '玩家数据', icon: ChartColumn, className: 'text-emerald-600 hover:border-emerald-500/35 hover:bg-emerald-500/[0.06] dark:text-emerald-300' },
   { id: 'rewards', label: '奖励', icon: Gift, className: 'text-rose-600 hover:border-rose-500/35 hover:bg-rose-500/[0.06] dark:text-rose-300' },
   { id: 'shop', label: '商店', icon: ShoppingCart, className: 'text-amber-600 hover:border-amber-500/35 hover:bg-amber-500/[0.06] dark:text-amber-300' },
+  { id: 'guild', label: '战队', icon: Shield, className: 'text-rose-600 hover:border-rose-500/35 hover:bg-rose-500/[0.06] dark:text-rose-300' },
   { id: 'cdkey', label: 'CDKEY', icon: KeyRound, className: 'text-violet-600 hover:border-violet-500/35 hover:bg-violet-500/[0.06] dark:text-violet-300' },
   { id: 'logs', label: '日志', icon: ScrollText, className: 'text-sky-600 hover:border-sky-500/35 hover:bg-sky-500/[0.06] dark:text-sky-300' },
 ];

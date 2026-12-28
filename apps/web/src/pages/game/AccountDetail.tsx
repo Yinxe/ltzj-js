@@ -7,7 +7,7 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft, Boxes, ChartColumn, ChevronDown, CircleAlert, Clock, Gem, Gift, Hash, KeyRound, LogIn, Power, PowerOff,
-  QrCode, RefreshCw, ScrollText, Server, ShoppingCart, Swords, UserRound, X, type LucideIcon,
+  QrCode, RefreshCw, ScrollText, Server, Shield, ShoppingCart, Swords, UserRound, X, type LucideIcon,
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -27,6 +27,7 @@ import { cn } from 'cn';
 import { AccountInfoModule } from './account/AccountInfoModule';
 import { accountCdkeysKey, CdkeyModule } from './account/CdkeyModule';
 import { isShopDaily } from './account/dailySplit';
+import { accountGuildKey, claimableGuildCount, GuildModule } from './account/GuildModule';
 import { fmt, time } from './account/format';
 import { LogsModule } from './account/LogsModule';
 import { PlaceholderModule } from './account/PlaceholderModule';
@@ -34,9 +35,9 @@ import { PlayerDataModule } from './account/PlayerDataModule';
 import { claimableRewardCount, RewardsModule } from './account/RewardsModule';
 import { claimableShopCount, ShopModule } from './account/ShopModule';
 
-type ModuleId = 'account' | 'player' | 'rewards' | 'shop' | 'cdkey' | 'sweep' | 'logs' | 'more';
+type ModuleId = 'account' | 'player' | 'rewards' | 'shop' | 'guild' | 'cdkey' | 'sweep' | 'logs' | 'more';
 
-const MODULE_IDS: readonly ModuleId[] = ['account', 'player', 'rewards', 'shop', 'cdkey', 'sweep', 'logs', 'more'];
+const MODULE_IDS: readonly ModuleId[] = ['account', 'player', 'rewards', 'shop', 'guild', 'cdkey', 'sweep', 'logs', 'more'];
 const MODULE_DEFAULT: ModuleId = 'account';
 
 /** `?module=` of the route: the module a link (the overview shortcuts) opens; unknown values fall back. */
@@ -59,6 +60,7 @@ const MODULES: readonly ModuleDef[] = [
   { id: 'player', label: '玩家数据', icon: ChartColumn, tone: 'emerald' },
   { id: 'rewards', label: '奖励信息', icon: Gift, tone: 'rose' },
   { id: 'shop', label: '商店', icon: ShoppingCart, tone: 'amber' },
+  { id: 'guild', label: '战队', icon: Shield, tone: 'rose' },
   { id: 'cdkey', label: 'CDKEY', icon: KeyRound, tone: 'violet' },
   {
     id: 'sweep',
@@ -290,6 +292,13 @@ export function AccountDetail() {
     retry: false,
     refetchInterval: 60_000,
   });
+  const guild = useQuery({
+    queryKey: accountGuildKey(id),
+    queryFn: () => api.game.accountGuild(id),
+    enabled: validId && detail.isSuccess,
+    retry: false,
+    refetchInterval: 60_000,
+  });
   const status = detail.error instanceof ApiError ? detail.error.status : undefined;
   // the ticking server clock for the daily items' countdowns, ticking only while something counts down;
   // a hook, so it has to run before the early returns below, whatever the query's state
@@ -513,6 +522,7 @@ export function AccountDetail() {
     rewards: claimableRewardCount(rewardOnly),
     shop: claimableShopCount(shopDaily),
     cdkey: cdkeys.data?.valid.length ?? 0,
+    guild: claimableGuildCount(guild.data),
   };
   const claimable = (badges.rewards ?? 0) + (badges.shop ?? 0);
   const activeDef = MODULES.find((module) => module.id === activeModule) ?? MODULES[0]!;
@@ -558,6 +568,11 @@ export function AccountDetail() {
           claimError={claimError}
           onClaim={(input) => claim.mutate(input)}
         />
+      );
+    }
+    if (activeModule === 'guild') {
+      return (
+        <GuildModule key={account.id} accountId={account.id} online={account.online} player={player} />
       );
     }
     if (activeModule === 'cdkey') {
