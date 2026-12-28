@@ -1,0 +1,34 @@
+{
+  "name": "@ltzj/cdkey-web",
+  "version": "0.1.0",
+  "description": "Standalone pure-frontend React page for 雷霆战机：集结 兑换码: fetch from the community list via @ltzj/cdkey, show only valid codes split into limited-time and permanent tabs, and mark copied codes locally",
+  "type": "module",
+  "private": true,
+  "license": "ISC",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ltzj/cdkey": "workspace:*",
+    "@tanstack/react-query": "^5.108.9",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}
