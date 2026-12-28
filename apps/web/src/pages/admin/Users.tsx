@@ -1,5 +1,5 @@
-// The admin-only user list: the example of a page whose API answers 401/403. It shows why the
-// request was refused, and only admins ever get past the loading state.
+// 仅管理员可见的用户列表：一个 API 会返回 401/403 的页面示例。它会展示
+// 请求为何被拒绝，并且只有管理员才能越过加载状态。
 
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, LogIn, ShieldAlert, ShieldCheck, UserRound, UsersRound } from 'lucide-react';

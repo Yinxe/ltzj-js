@@ -1,13 +1,12 @@
 #!/usr/bin/env node
-// Pretty-print single modules of the decrypted SystemJS bundle (one minified module per line) so
-// they can be read like source. Each output file starts with a comment that says which local
-// variable each dependency's export is bound to (`r ← ./X.ts.Y`).
+// 将解密后的 SystemJS bundle（每行一个压缩模块）中的单个模块美化打印，以便
+// 像源码一样阅读。每个输出文件开头的注释会说明各依赖的导出绑定到哪个局部
+// 变量（`r ← ./X.ts.Y`）。
 //
 //   node scripts/decrypt/bundle_module.mjs BUNDLE --list [REGEX]
 //   node scripts/decrypt/bundle_module.mjs BUNDLE --out DIR Name.ts [Name.ts ...]
 //
-// Uses whatever @babel/parser and @babel/generator the workspace already has (they come with the
-// frontend toolchain); nothing is downloaded.
+// 使用工作区已有的 @babel/parser 和 @babel/generator（来自前端工具链）；不下载任何内容。
 
 import { createReadStream, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -24,7 +23,7 @@ function babel(name) {
   try {
     return createRequire(import.meta.url)(name);
   } catch {
-    // pnpm keeps the packages' own dependencies in node_modules/.pnpm/node_modules
+    // pnpm 会把包自身的依赖放在 node_modules/.pnpm/node_modules
     return createRequire(import.meta.url)(path.join(here, '../../node_modules/.pnpm/node_modules', name));
   }
 }
@@ -46,7 +45,7 @@ function parseArgs(argv) {
   return out;
 }
 
-/** Every node below `root`, depth first. */
+/** `root` 之下的每个节点，深度优先。 */
 function* walk(root) {
   const stack = [root];
   while (stack.length > 0) {
@@ -65,8 +64,8 @@ function* walk(root) {
 }
 
 /**
- * `function (t) { e = t.cclegacy; n = t.Tracer }` → which local each of the module's imports is
- * bound to. Returns one line per dependency.
+ * `function (t) { e = t.cclegacy; n = t.Tracer }` → 模块的各个导入绑定到哪个
+ * 局部变量。每个依赖返回一行。
  */
 function importBindings(deps, registerFunction, generate) {
   const returned = registerFunction.body.body.find((statement) => statement.type === 'ReturnStatement');

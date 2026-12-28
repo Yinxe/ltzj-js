@@ -1,8 +1,8 @@
-// The reward module's activity (活跃度) and fund / battle-pass views and claims: the daily task
-// activity value and its stage rewards, and the passes whose state the main-page batch already
-// carries (monthly fund, daily fund, 三体战令, catch-up fund, multi-tower fund). Each row is judged
-// from what the server said and the config tables; only the requests the real client's own
-// buttons send are issued.
+// 奖励模块的活跃度以及基金 / 战令视图与领取：每日任务
+// 活跃度及其阶段奖励，以及主页批处理已经带有状态的战令
+// （月度基金、每日基金、三体战令、追赶基金、多塔基金）。
+// 每一行都根据服务器下发的数据和配置表判定；
+// 只发出真实客户端自身按钮会发出的请求。
 
 import type { GameResponse } from '@ltzj/protocol';
 import type { GameTables, ItemRef } from './game-tables.ts';
@@ -67,29 +67,29 @@ export interface ActivityTaskView {
   desc: string;
   progress: number;
   max: number;
-  /** Activity value per completion. */
+  /** 每次完成获得的活跃度。 */
   value: number;
 }
 
 export interface ActivityStageView {
-  /** The stage map key; what `UpCmdGainDailyTaskReward.index` takes. */
+  /** 阶段映射的键；即 `UpCmdGainDailyTaskReward.index` 的取值。 */
   index: number;
   threshold: number;
   rewards: string;
-  /** `DailyTaskStageState`: 0 CanGet, 1 HasGet, -1 unknown. */
+  /** `DailyTaskStageState`：0 可领取，1 已领取，-1 未知。 */
   state: number;
   judgment: ClaimJudgement;
 }
 
 export interface ActivityRewardData {
-  /** Current activity value: the sum of every task's `curNum * valuePerTime`. */
+  /** 当前活跃度：所有任务的 `curNum * valuePerTime` 之和。 */
   value: number;
   max: number;
   tasks: ActivityTaskView[];
   stages: ActivityStageView[];
 }
 
-/** `DailyTaskMgr`: the daily activity tasks from `dailyTaskPo.nums` and the stage states from `flags`. */
+/** `DailyTaskMgr`：每日活跃度任务来自 `dailyTaskPo.nums`，阶段状态来自 `flags`。 */
 export function activityRewards(tables: GameTables, index: unknown): ActivityRewardData {
   const root = isRecord(index) ? index : {};
   const po = isRecord(root.dailyTaskPo) ? root.dailyTaskPo : undefined;
@@ -135,7 +135,7 @@ export function activityRewards(tables: GameTables, index: unknown): ActivityRew
   return { value, max, tasks, stages };
 }
 
-// ── funds / battle passes ─────────────────────────────────────────────────────
+// ── 基金 / 战令 ──────────────────────────────────────────────────────────────
 
 export interface PassCellView {
   /** `free` / `ordinary` / `advanced` / `paid`. */
@@ -143,7 +143,7 @@ export interface PassCellView {
   tierName: string;
   rewards: string;
   judgment: ClaimJudgement;
-  /** A claim key when this cell can be claimed by itself (the monthly fund's per-node click). */
+  /** 当该单元格可单独领取时的领取键（月度基金的逐节点点击）。 */
   key?: string;
 }
 
@@ -162,7 +162,7 @@ export interface PassTaskView {
   max?: number;
   rewards: string;
   judgment: ClaimJudgement;
-  /** Shared quick-claim key when the client claims every claimable task at once. */
+  /** 客户端一次性领取所有可领任务时共用的快速领取键。 */
   key?: string;
 }
 
@@ -183,7 +183,7 @@ export interface BattlePassView {
   claims: PassClaimView[];
 }
 
-/** A cell's judgment helper: `reasonFor` builds a `locked` / `ended` / `notStarted` verdict. */
+/** 单元格判定的辅助函数：`reasonFor` 构造 `locked` / `ended` / `notStarted` 判定。 */
 function gateReason(
   tables: GameTables,
   counts: StageCounts,
@@ -575,7 +575,7 @@ function multiTowerPass(tables: GameTables, data: DailyData): BattlePassView | u
   };
 }
 
-/** Every activity / pass view the rewards module shows for the account's current snapshot. */
+/** 奖励模块针对账号当前快照显示的所有活跃度 / 战令视图。 */
 export function passRewards(tables: GameTables, data: DailyData): BattlePassView[] {
   const out: BattlePassView[] = [...fuelPasses(tables, data)];
   const monthly = monthlyPass(tables, data);
@@ -588,9 +588,9 @@ export function passRewards(tables: GameTables, data: DailyData): BattlePassView
   return out;
 }
 
-// ── claiming ──────────────────────────────────────────────────────────────────
+// ── 领取 ──────────────────────────────────────────────────────────────────────
 
-/** The client requests for one pass claim key, in order (the caller checked the gate first). */
+/** 某个战令领取键对应的客户端请求，按顺序排列（调用方已先检查门控）。 */
 export async function claimPass(
   tables: GameTables,
   key: string,
@@ -612,8 +612,8 @@ export async function claimPass(
       const id = Number(parts[1]);
       const panel = data.panels.DownCmdFuelFundInfo;
       if (panel === undefined || num(panel.activityId, -1) !== id) throw new Error('战令活动未开启');
-      // `PopupFuelFund.onBtnClaimClick` → `FuelFundMgr.claimRewards`: fixed tiers are granted by the
-      // request itself; only option tiers need a selection in `nodes`.
+      // `PopupFuelFund.onBtnClaimClick` → `FuelFundMgr.claimRewards`：固定档位由请求本身发放；
+      // 只有自选档位需要在 `nodes` 中选择。
       const rows = tables.passes.fuel.levels[String(id)] ?? [];
       const level = num(panel.level);
       const freeGain = num(panel.freeGainLevel);
@@ -729,7 +729,7 @@ export async function claimPass(
   return results;
 }
 
-/** Applies what the client's handlers do with those answers to the stored panels/index, in place. */
+/** 将客户端处理器对这些响应的处理应用到保存的 panels/index 上，原地修改。 */
 export function applyPassClaim(
   _tables: GameTables,
   key: string,
@@ -743,7 +743,7 @@ export function applyPassClaim(
   const parts = key.split(':');
   switch (parts[0]) {
     case 'fuel': {
-      // `FuelFundMgr.handleResponse(DownCmdFuelFundGain)`: `applyFundUpdate(t.data)`
+      // `FuelFundMgr.handleResponse(DownCmdFuelFundGain)`：`applyFundUpdate(t.data)`
       panels.DownCmdFuelFundInfo = body;
       break;
     }
@@ -760,7 +760,7 @@ export function applyPassClaim(
       break;
     }
     case 'daily': {
-      // `FundDailyMgr.handleResponse(DownCmdFundDailyGain)`: `refreshFundItemData(e.fundDaily)`
+      // `FundDailyMgr.handleResponse(DownCmdFundDailyGain)`：`refreshFundItemData(e.fundDaily)`
       if (isRecord(body.fundDaily)) panels.DownCmdFundDailyInfo = { fundDaily: body.fundDaily };
       break;
     }
@@ -772,7 +772,7 @@ export function applyPassClaim(
         .find((entry) => num(entry.type, -1) === type && num(entry.phaseId, -1) === phaseId);
       if (fund === undefined) break;
       if (what === 'nodes') {
-        // `CatchUpFundMgr.handleResponse(DownCmdCatchUpFundGain)`: `refreshNodesState(request.data.nodes)`
+        // `CatchUpFundMgr.handleResponse(DownCmdCatchUpFundGain)`：`refreshNodesState(request.data.nodes)`
         const sentNodes = Array.isArray(last.input.nodes) ? last.input.nodes.map(recordOf) : [];
         for (const sent of sentNodes) {
           const node = listOf(fund.nodes).find((entry) => num(entry.id, -1) === num(sent.id, -1));
@@ -781,7 +781,7 @@ export function applyPassClaim(
           if (flag(sent.bonus)) node.status = 1;
         }
       } else if (what === 'tasks') {
-        // `DownCmdCatchUpFundGainTask`: the response's tasks carry the new progress/status.
+        // `DownCmdCatchUpFundGainTask`：响应中的任务携带新的进度/状态。
         if (Array.isArray(body.tasks)) {
           for (const got of listOf(body.tasks)) {
             const taskId = num(got.taskId ?? got.id, -1);

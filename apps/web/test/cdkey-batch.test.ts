@@ -1,5 +1,5 @@
-// Our own jittered concurrent pool for cdkey redemption: order kept, throws turned into results,
-// delays drawn inside the requested range.
+// 我们自己的带抖动并发池，用于兑换码兑换：保持顺序，把抛出的异常转为结果，
+// 延迟在请求的范围内随机抽取。
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

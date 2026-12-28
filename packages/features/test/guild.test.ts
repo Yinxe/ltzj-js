@@ -1,5 +1,5 @@
-// 战队 view and application helpers: guild/boss state parsing, sweep/reward/contribute gating and
-// local snapshot updates after the server's answers.
+// 战队视图与应用辅助函数：解析战队/BOSS 状态、扫荡/奖励/捐献的前置判断，
+// 以及在服务器应答后更新本地快照。
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -179,7 +179,7 @@ test('guildView: locked entrance, not in a guild, and boss sweep blockers', () =
   assert.equal(notLoaded?.dailyRewards.every((row) => row.judgment.verdict === 'unknown'), true);
   assert.equal(notLoaded?.dailyRewardAction.available, false);
 
-  // at the last stage with full HP, every unclaimed stage reward is claimable
+  // 在最后一关且满血时，所有未领取的阶段奖励都可领取
   const maxed = panelsFixture();
   (maxed.DownCmdGuildBossInfo!.bossPlayerInfo as Record<string, unknown>).bossCurStage = 15;
   (maxed.DownCmdGuildBossInfo!.bossPlayerInfo as Record<string, unknown>).bossCurHpPercent = 100;

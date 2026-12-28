@@ -1,5 +1,5 @@
-// A slot for a module whose backend/UI has not been wired yet. It gives the account detail shell
-// a real destination for planned modules without pretending the feature works.
+// 为后端/UI 尚未接入的模块提供的占位槽位。它让账号详情外壳
+// 为规划中的模块提供真实的目的地，同时不假装该功能已可用。
 
 import type { LucideIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';

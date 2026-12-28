@@ -1,4 +1,4 @@
-// The account info module: the UG SDK identity saved at QR login and the current game session.
+// 账号信息模块：扫码登录时保存的 UG SDK 身份以及当前游戏会话。
 
 import type { ReactNode } from 'react';
 import { UserRound } from 'lucide-react';

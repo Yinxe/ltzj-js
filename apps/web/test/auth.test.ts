@@ -1,5 +1,5 @@
-// The account system end to end through app.request(): registration with a code from the dev
-// mailer, login, the session cookie, and who may call the admin route. No port, no network.
+// 通过 app.request() 端到端测试账号系统：使用开发邮件器发出的验证码注册、
+// 登录、会话 cookie，以及谁可以调用管理接口。不占端口，不走网络。
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -11,7 +11,7 @@ import type { ApiError, AuthResult, MeResult, RequestCodeResult, UsersResult } f
 
 type Reply<T> = { status: number; body: T; cookie?: string };
 
-/** The app with a dev mailer (codes come back as devCode) and a log collector. */
+/** 带开发邮件器（验证码以 devCode 返回）和日志收集器的应用。 */
 function setup(options: Partial<AppOptions> = {}) {
   const bus = new EventBus();
   const lines: string[] = [];
@@ -32,17 +32,17 @@ function setup(options: Partial<AppOptions> = {}) {
   return { app, bus, lines, post, get };
 }
 
-/** The `ltzj_session=…` part of what the server told the browser to store, if any. */
+/** 服务器告知浏览器存储的内容中的 `ltzj_session=…` 部分（如有）。 */
 function sessionCookie(response: Response): string | undefined {
   return response.headers.get('set-cookie')?.split(';')[0];
 }
 
-/** A code that surely differs from the one the dev mailer handed out. */
+/** 与开发邮件器发出的验证码肯定不同的验证码。 */
 const wrongCode = (code: string): string => (code === '999999' ? '000000' : '999999');
 
 type Post = <T>(url: string, body?: unknown, cookie?: string) => Promise<Reply<T>>;
 
-/** request-code + register, the happy path; returns the register answer and the session cookie. */
+/** 正常路径下的 request-code + register；返回到注册应答和会话 cookie。 */
 async function registerUser(
   post: Post,
   email: string,
@@ -190,8 +190,8 @@ test('me: anonymous is a 401; several sessions live next to each other; logout e
 
 test('admin/users: anonymous 401, plain user 403, admin sees the list without hashes', async () => {
   const { get, post } = setup();
-  const admin = await registerUser(post, 'admin@qq.com'); // first user → admin
-  const plain = await registerUser(post, 'plain@qq.com'); // second → user
+  const admin = await registerUser(post, 'admin@qq.com'); // 第一个用户 → admin
+  const plain = await registerUser(post, 'plain@qq.com'); // 第二个 → user
   assert.ok(admin.cookie !== undefined && plain.cookie !== undefined);
 
   const anonymous = await get<ApiError>('/api/admin/users');

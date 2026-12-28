@@ -1,6 +1,6 @@
-// Route guards: the game pages need a signed-in user, and the event stream and user management
-// pages are for admins only. The API enforces the same rules; these keep the page from starting
-// requests a visitor has no permission to make and say why.
+// 路由守卫：游戏页面需要已登录用户，事件流和用户管理
+// 页面仅限管理员。API 强制执行相同的规则；这些守卫防止页面发起
+// 访客无权发起的请求，并说明原因。
 
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, Lock, LogIn, RefreshCw } from 'lucide-react';
@@ -63,12 +63,12 @@ function MeState({ children, admin }: { children: ReactNode; admin: boolean }) {
   return <>{children}</>;
 }
 
-/** Signed-in users only (the game module). */
+/** 仅限已登录用户（游戏模块）。 */
 export function RequireLogin({ children }: { children: ReactNode }) {
   return <MeState admin={false}>{children}</MeState>;
 }
 
-/** Admins only (the event stream and user management). */
+/** 仅限管理员（事件流和用户管理）。 */
 export function RequireAdmin({ children }: { children: ReactNode }) {
   return <MeState admin>{children}</MeState>;
 }

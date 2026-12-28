@@ -1,5 +1,5 @@
-// `POST /api/echo`: the example of a request body that is validated before anything is done with it.
-// What arrives is told to admins on `/api/events`, and given back to the one that sent it.
+// `POST /api/echo`：请求体在使用前先经校验的示例。收到的内容会通过 `/api/events`
+// 告知管理员，并原样回给发送者。
 
 import { Hono } from 'hono';
 import { echoInput, type ApiError, type EchoEventData, type ServerEvent } from '../../shared/schemas.ts';
@@ -15,7 +15,7 @@ export function echoRoute(bus: EventBus): Hono<AppEnv> {
     try {
       raw = await c.req.json();
     } catch {
-      // a body that is not JSON at all is the client's mistake, not an internal error
+      // 完全不是 JSON 的请求体是客户端的错误，不是内部错误
       return c.json<ApiError>({ error: 'invalid JSON body' }, 400);
     }
     const parsed = echoInput.safeParse(raw);

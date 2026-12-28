@@ -32,7 +32,7 @@ test('activityRewards: the active value is the sum of task counts times valuePer
     'claimed', 'claimable', 'claimable', 'claimable', 'incomplete',
   ]);
   assert.equal(ready.stages[0]?.rewards.includes('金币') || ready.stages[0]?.rewards.includes('×'), true);
-  // without the index's dailyTaskPo no stage is claimed or claimable
+  // 没有 index 的 dailyTaskPo 时，没有任何阶段会显示已领取或可领取
   const bare = activityRewards(GAME_TABLES, {});
   assert.equal(bare.value, 0);
   assert.equal(bare.stages.every((stage) => stage.judgment.verdict === 'unknown'), true);
@@ -94,7 +94,7 @@ test('passRewards: 三体战令 has 免费 / 普通 / 高级 tiers and one quick
   });
   assert.equal(results.length, 1);
   assert.deepEqual(sent, [['UpCmdFuelFundGain', { nodes: [] }]]);
-  // the ended pass can no longer be claimed
+  // 已结束的战令无法再领取
   const ended = passRewards(GAME_TABLES, data({}, panels, NOW)).find((entry) => entry.key === 'fuel:1');
   assert.equal(ended?.active, false);
   assert.equal(ended?.claims[0]?.judgment.verdict, 'ended');
@@ -147,7 +147,7 @@ test('passRewards: catch-up fund nodes and tasks judge from server status and se
 });
 
 test('passRewards: every pass stays within its unlock / activity window', () => {
-  // a rookie sees the catch-up fund locked; 5900 opens at 关卡 1 but 5910 at 关卡 40
+  // 新手看到追赶基金处于锁定状态；5900 在 关卡 1 开启，而 5910 在 关卡 40 开启
   const rookiePanels: PanelData = {
     DownCmdCatchUpFundInfo: { funds: [{
       type: 0, phaseId: 2, progress: 0, status: 0, nodes: [{ id: 1, freeStatus: 0, status: 0 }], tasks: [],

@@ -1,9 +1,9 @@
-// A `Transport` that sends the request over `node:https` with the Android client's headers and TLS
-// settings (see `fingerprint.ts`), instead of the platform `fetch`.
+// 通过 `node:https` 发送请求的 `Transport`，使用 Android 客户端的请求头和 TLS 设置
+// （见 `fingerprint.ts`），而非平台 `fetch`。
 //
-// Why not `fetch`: undici chooses the header order, adds `accept`/`accept-encoding`/`user-agent` of
-// its own, negotiates HTTP/2 over ALPN and offers its own cipher list. None of that can be pushed
-// aside from the outside, and all of it shows up in an HTTP or TLS fingerprint.
+// 为什么不用 `fetch`：undici 决定请求头顺序，自行添加 `accept`/`accept-encoding`/`user-agent`，
+// 通过 ALPN 协商 HTTP/2，并提供自己的密码套件列表。这些都无法从外部绕开，
+// 且都会体现在 HTTP 或 TLS 指纹中。
 
 import http from 'node:http';
 import https from 'node:https';
@@ -14,20 +14,20 @@ import {
 import type { PostResult, Transport } from './transport.ts';
 
 export interface Http1TransportOptions {
-  /** Headers and their order; default `ANDROID_COCOS_HTTP`. `false` sends only `content-type`. */
+  /** 请求头及其顺序；默认为 `ANDROID_COCOS_HTTP`。设为 `false` 时只发送 `content-type`。 */
   http?: HttpFingerprint | false;
-  /** TLS settings; default `ANDROID_CONSCRYPT_TLS`. */
+  /** TLS 设置；默认为 `ANDROID_CONSCRYPT_TLS`。 */
   tls?: TlsFingerprint;
   /**
-   * Reuse one socket, as the client's single `HttpURLConnection` does. Default true; with it the
-   * requests of one connection go down one TCP/TLS session in order, as on the phone.
+   * 复用一个 socket，与客户端的单个 `HttpURLConnection` 行为一致。默认为 true；启用后，
+   * 一条连接的请求会按顺序经由同一个 TCP/TLS 会话发出，与手机上相同。
    */
   keepAlive?: boolean;
-  /** For tests: the `https.Agent` to use instead of one built from `tls`. */
+  /** 用于测试：替代根据 `tls` 构建的 `https.Agent`。 */
   agent?: https.Agent;
 }
 
-/** The flat `[name, value, name, value, …]` list `node:http` takes to keep the header order. */
+/** `node:http` 用来保持请求头顺序的扁平 `[name, value, name, value, …]` 列表。 */
 export function wireHeaders(profile: HttpFingerprint, ctx: HeaderContext): string[] {
   const out: string[] = [];
   for (const header of profile.headers) {
@@ -37,7 +37,7 @@ export function wireHeaders(profile: HttpFingerprint, ctx: HeaderContext): strin
   return out;
 }
 
-/** What `tls.connect` / `https.Agent` are given for a profile. */
+/** 根据 `profile` 提供给 `tls.connect` / `https.Agent` 的参数。 */
 export function tlsAgentOptions(profile: TlsFingerprint): https.AgentOptions {
   return {
     minVersion: profile.minVersion,

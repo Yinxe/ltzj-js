@@ -1,7 +1,7 @@
-// The server-sent event streams. `GET /api/events` is the full server stream for admins (every API
-// request, echo, QR progress, account change and game log). `GET /api/game/events` is the stream a
-// signed-in console user's game pages hold open: only events owned by that user's accounts, and
-// its connection is what keeps their online accounts alive (presence).
+// 服务器发送事件流。`GET /api/events` 是管理员的完整服务端流（每次 API 请求、
+// echo、扫码进度、账号变化和游戏日志）。`GET /api/game/events` 是已登录控制台用户
+// 的游戏页面保持打开的流：只包含属于该用户账号的事件，并且其连接是保持
+// 这些在线账号存活（在线状态）的依据。
 
 import { type Context, Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
@@ -9,16 +9,16 @@ import type { ApiError, ServerEvent } from '../../shared/schemas.ts';
 import type { EventBus } from '../events.ts';
 import type { AppEnv } from '../middleware.ts';
 
-/** A comment every this many ms, so that proxies do not close an idle stream. */
+/** 每隔这么多毫秒发送一条注释，避免代理关闭空闲流。 */
 export const KEEPALIVE_MS = 15_000;
 
-/** What the browser last received; 0 for a first connection. */
+/** 浏览器最后收到的内容；首次连接为 0。 */
 export function lastEventId(c: Context): number {
   const id = Number(c.req.header('Last-Event-ID'));
   return Number.isSafeInteger(id) && id > 0 ? id : 0;
 }
 
-/** Like `stream.sleep`, but a keep-alive that is waiting does not hold a process up by itself. */
+/** 类似 `stream.sleep`，但等待中的 keep-alive 不会独自拖住进程。 */
 function idle(ms: number): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
@@ -27,13 +27,13 @@ function idle(ms: number): Promise<void> {
 }
 
 /**
- * Opens the SSE stream for `user`, keeping their presence; `ownerId` set limits the events to the
- * ones that belong to that user (the game stream), otherwise every event goes out (admin stream).
+ * 为用户 `user` 打开 SSE 流并维护其在线状态；设置 `ownerId` 时只发送属于该用户的事件
+ * （游戏流），否则发送所有事件（管理员流）。
  */
 function streamEvents(c: Context<AppEnv>, bus: EventBus, userId: number, ownerId?: number) {
   return streamSSE(c, async (stream) => {
     const send = (event: ServerEvent): void => {
-      // the listener is called synchronously; a closed stream only logs at most once
+      // listener 是同步调用的；已关闭的流最多只会记录一次日志
       stream.writeSSE({ event: event.kind, id: String(event.id), data: JSON.stringify(event) }).catch(() => undefined);
     };
     const filter = ownerId === undefined ? undefined : (event: ServerEvent) => event.ownerId === ownerId;
@@ -49,7 +49,7 @@ function streamEvents(c: Context<AppEnv>, bus: EventBus, userId: number, ownerId
   });
 }
 
-/** `GET /api/events`: the whole server stream, for admins only. */
+/** `GET /api/events`：完整的服务器流，仅管理员可用。 */
 export function eventsRoute(bus: EventBus): Hono<AppEnv> {
   return new Hono<AppEnv>().get('/', (c) => {
     const user = c.get('user');
@@ -59,7 +59,7 @@ export function eventsRoute(bus: EventBus): Hono<AppEnv> {
   });
 }
 
-/** `GET /api/game/events`: any signed-in user's own game events, and their presence stream. */
+/** `GET /api/game/events`：任意已登录用户自己的游戏事件及其在线状态流。 */
 export function gameEventsRoute(bus: EventBus): Hono<AppEnv> {
   return new Hono<AppEnv>().get('/', (c) => {
     const user = c.get('user');

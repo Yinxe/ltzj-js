@@ -14,7 +14,7 @@ test('signUg follows SignUtils.sign', () => {
     code: 'abc', channelID: 0, deviceID: 'dev', appID: '2', timestamp: '1700000000',
     empty: '', sign: 'not signed', missing: undefined,
   }, 'k3y');
-  // MD5 of `appID=2&channelID=0&code=abc&deviceID=dev&timestamp=1700000000&secretKey=k3y`
+  // `appID=2&channelID=0&code=abc&deviceID=dev&timestamp=1700000000&secretKey=k3y` 的 MD5
   assert.equal(sign, 'A88EC4EDF1D72BA47203CB0EA396AB19');
 });
 
@@ -28,11 +28,11 @@ test('request posts the signed form and resolves with data', async () => {
   assert.ok(call);
   assert.equal(calls.length, 1);
   assert.equal(call.method, 'POST');
-  // trailing slashes of the server URL are dropped
+  // 服务器 URL 末尾的斜杠会被去掉
   assert.equal(call.url.href, 'https://ugsrv.example/user/wxLoginTicket');
-  // `UrlEncodedFormEntity`: UTF-8 form data
+  // `UrlEncodedFormEntity`：UTF-8 表单数据
   assert.equal(call.headers.get('content-type'), 'application/x-www-form-urlencoded; charset=UTF-8');
-  // `ApiRequest.Builder.addParam` dropped the empty deviceID; channelID 0 stays
+  // `ApiRequest.Builder.addParam` 丢弃了空的 deviceID；channelID 0 则保留
   assert.deepEqual(Object.fromEntries(call.body ?? []), {
     channelID: '0', appID: '2', timestamp: '1700000000',
     sign: md5Upper('appID=2&channelID=0&timestamp=1700000000&secretKey=k3y'),
@@ -96,15 +96,15 @@ test('loginResultFrom is buildFromJSON followed by loginResult2Json', () => {
   }), {
     uid: 'u1', name: 'n1', loginName: 'l1', token: 'tok', newAccount: '1', accountType: 4, wxOpenID: 'wxo', age: 23,
   });
-  // `optInt` and `optString` fall back to 0 and ""; `put(key, null)` leaves `wxOpenID` out
+  // `optInt` 和 `optString` 分别回退为 0 和 ""；`put(key, null)` 不会放入 `wxOpenID`
   assert.deepEqual(loginResultFrom({ uid: 'u2', name: 'n2' }), {
     uid: 'u2', name: 'n2', loginName: '', token: '', newAccount: '0', accountType: 0, wxOpenID: undefined, age: 0,
   });
-  // numbers may arrive as strings
+  // 数字可能以字符串形式到达
   assert.deepEqual(loginResultFrom({ uid: 'u3', name: 'n3', newAccount: '1', accountType: '4', age: '20' }), {
     uid: 'u3', name: 'n3', loginName: '', token: '', newAccount: '1', accountType: 4, wxOpenID: undefined, age: 20,
   });
-  // `getString` throws on a missing uid or name
+  // 缺少 uid 或 name 时 `getString` 会抛出异常
   assert.throws(() => loginResultFrom({ name: 'no uid' }), UgApiError);
   assert.throws(() => loginResultFrom({ uid: 'no name' }), UgApiError);
 });

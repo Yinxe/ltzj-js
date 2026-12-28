@@ -1,6 +1,6 @@
-// The shop module: purchase-related daily entries (store free goods/packs, store fund, treasure
-// free draw and turn table free spin). Claiming still goes through the same daily gate and sends
-// only the requests the real client would send.
+// 商店模块：与购买相关的每日条目（商城免费商品/礼包、商店基金、寻宝
+// 免费抽奖和转盘免费旋转）。领取仍经过相同的每日校验，并只发送
+// 真实客户端会发送的请求。
 
 import { useState } from 'react';
 import { Dices, Gem, PiggyBank, ShoppingCart, Store, type LucideIcon } from 'lucide-react';
@@ -25,7 +25,7 @@ const GROUP_VISUAL: Record<string, { icon: LucideIcon; tone: IconTone }> = {
   wheel: { icon: Dices, tone: 'violet' },
 };
 
-/** How many shop daily entries can be claimed right now; used by the module nav badge. */
+/** 当前可领取的商店每日条目数量；用于模块导航徽章。 */
 export function claimableShopCount(items: readonly DailyItem[]): number {
   return items.filter(isClaimable).length;
 }

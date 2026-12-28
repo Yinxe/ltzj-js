@@ -1,4 +1,4 @@
-/** `head` of a response as `NetResponseClover` reads it. */
+/** 响应中 `head` 的形态，按 `NetResponseClover` 的读取方式。 */
 export interface ResponseHead {
   headVersion: number;
   cmdId: number;
@@ -17,7 +17,7 @@ export interface ResponseHead {
   extensions?: unknown;
 }
 
-/** A decrypted response: `head` plus the body fields at the same level (there is no `data` wrapper). */
+/** 解密后的响应：`head` 与正文字段处于同一层级（没有 `data` 包装层）。 */
 export type GameResponse<T = Record<string, unknown>> = T & { head: ResponseHead };
 
 export function parseResponse(text: string): GameResponse {
@@ -29,12 +29,12 @@ export function parseResponse(text: string): GameResponse {
   return json as GameResponse;
 }
 
-/** `head.success === true` and `head.state` is 0 or absent: what the client treats as a good response. */
+/** `head.success === true` 且 `head.state` 为 0 或缺失：客户端视为正常响应的情况。 */
 export function isOk(response: GameResponse): boolean {
   return response.head?.success === true && (response.head.state === undefined || response.head.state === 0);
 }
 
-/** The bits of `head.refresh` as `XTool.checkTenToTwo` + `NetResponseClover.handleRecvJsonData` read them. */
+/** `head.refresh` 各位的含义，按 `XTool.checkTenToTwo` + `NetResponseClover.handleRecvJsonData` 的读取方式。 */
 export function parseRefresh(refresh: number): { refreshDaily: number; refreshHighestEndlessValue: number } {
   const digits = refresh.toString(2).split('').reverse().map(Number);
   let refreshDaily = 0;
@@ -43,7 +43,7 @@ export function parseRefresh(refresh: number): { refreshDaily: number; refreshHi
   return { refreshDaily, refreshHighestEndlessValue: digits.length > 2 ? digits[2]! : 0 };
 }
 
-/** `head.properties`: comma separated `KEY:value` entries (`NetHandleCloverImpl.checkChangeValues`). */
+/** `head.properties`：以逗号分隔的 `KEY:value` 项（`NetHandleCloverImpl.checkChangeValues`）。 */
 export function parseProperties(properties: string | undefined | null): Record<string, string> {
   const out: Record<string, string> = {};
   for (const entry of (properties ?? '').split(',')) {

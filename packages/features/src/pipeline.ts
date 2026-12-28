@@ -1,7 +1,7 @@
-// The requests the Android client sends after `UpCmdLogin`, in the order `UILogin.ts` sends them.
+// Android 客户端在 `UpCmdLogin` 之后发送的请求，顺序与 `UILogin.ts` 中一致。
 //
-// `UILogin.startOwnAccountLogin` builds the loading pipeline as a list of steps, each one calling
-// `pipelineFlow()` when it is done:
+// `UILogin.startOwnAccountLogin` 将加载流水线构建为步骤列表，每一步完成时调用
+// `pipelineFlow()`：
 //
 //   loadConfig → loadRemoteConfig → clearSingletonData → checkReview → checkHotUpdate
 //   → xSdkInitAndLogin (UpCmdXsdkConfig, [UG SDK], UpCmdAppLogin)
@@ -9,53 +9,53 @@
 //   → fetchPlayerDatas → checkPvpMatch → lateLogin → doIndex → checkInvite
 //   → loadClientData → loadClientDataNew → loadNoticeData
 //
-// The two steps before `UpCmdLogin` are this library's `Auth.appLogin()`; the CDN and local ones
-// (`loadRemoteConfig`, `checkReview`, `checkHotUpdate`, `checkInvite`, `loadNoticeData`) are not
-// game protocol. What is left after the handshake is this file:
+// `UpCmdLogin` 之前的两步由本库的 `Auth.appLogin()` 完成；CDN 和本地步骤
+// （`loadRemoteConfig`、`checkReview`、`checkHotUpdate`、`checkInvite`、`loadNoticeData`）
+// 不是游戏协议。握手之后剩下的步骤就是本文件的内容：
 //
-//   fetchPlayerDatas  UpCmdGetClientVars RECOVER_BATTLE, UpCmdGetClientVars REPORT_CHEAT,
-//                     UpCmdFriendList, UpCmdSoloTowerInfo
-//   checkPvpMatch     UpCmdPVPMatchCheck — unless a saved battle came back in RECOVER_BATTLE
-//   lateLogin         UpCmdLateLogin (login connection)
-//   doIndex           UpCmdIndex (with `head.data2`)
-//   loadClientData    UpCmdGetClientVars CLIENT_DATA; UpCmdGetClientData when that is empty
+//   fetchPlayerDatas  UpCmdGetClientVars RECOVER_BATTLE、UpCmdGetClientVars REPORT_CHEAT、
+//                     UpCmdFriendList、UpCmdSoloTowerInfo
+//   checkPvpMatch     UpCmdPVPMatchCheck——除非 RECOVER_BATTLE 中返回了保存的战斗
+//   lateLogin         UpCmdLateLogin（登录连接）
+//   doIndex           UpCmdIndex（带 `head.data2`）
+//   loadClientData    UpCmdGetClientVars CLIENT_DATA；为空时发送 UpCmdGetClientData
 //   loadClientDataNew UpCmdGetClientVars CLIENT_DATA_KEY_NEW
 //
-// Each request waits for the answer before the next one leaves, as `SerialQueue` and the pipeline's
-// callbacks do on the phone. The pauses between them are `Pacing`.
+// 每个请求都会等待应答后再发下一个，正如手机上的 `SerialQueue` 和流水线回调那样。
+// 它们之间的停顿由 `Pacing` 控制。
 
 import type { ChannelName, GameResponse, ProtocolClient, SendOptions } from '@ltzj/protocol';
 import { NoPacing, Pacing } from './pacing.ts';
 import type { Logger } from './log/types.ts';
 
-/** The `key` of each `UpCmdGetClientVars` / `UpCmdSetClientVars` the client sends (`ClientData.ts`, `ClientDataNew.ts`, `RecoverBattleData.ts`, `ReportCheatData.ts`). */
+/** 客户端发送的每个 `UpCmdGetClientVars` / `UpCmdSetClientVars` 的 `key`（`ClientData.ts`、`ClientDataNew.ts`、`RecoverBattleData.ts`、`ReportCheatData.ts`）。 */
 export const CLIENT_VARS = {
-  /** `RecoverBattleData.ts`: `const b = "RECOVER_BATTLE"` */
+  /** `RecoverBattleData.ts` 中的 `const b = "RECOVER_BATTLE"`。 */
   recoverBattle: 'RECOVER_BATTLE',
-  /** `ReportCheatData.ts`: `const p = "REPORT_CHEAT"` */
+  /** `ReportCheatData.ts` 中的 `const p = "REPORT_CHEAT"`。 */
   reportCheat: 'REPORT_CHEAT',
-  /** `ClientData.ts`: `const P = "CLIENT_DATA"` */
+  /** `ClientData.ts` 中的 `const P = "CLIENT_DATA"`。 */
   clientData: 'CLIENT_DATA',
-  /** `ClientDataNew.ts`: `h.clientVarKey = "CLIENT_DATA_KEY_NEW"` */
+  /** `ClientDataNew.ts` 中的 `h.clientVarKey = "CLIENT_DATA_KEY_NEW"`。 */
   clientDataNew: 'CLIENT_DATA_KEY_NEW',
 } as const;
 
 export type ClientVarKey = (typeof CLIENT_VARS)[keyof typeof CLIENT_VARS];
 
-/** The pipeline step a request belongs to, named as in `UILogin.ts`. */
+/** 请求所属的流水线步骤，名称与 `UILogin.ts` 中一致。 */
 export type PipelineStepName =
   | 'fetchPlayerDatas' | 'checkPvpMatch' | 'lateLogin' | 'doIndex' | 'loadClientData' | 'loadClientDataNew';
 
 export interface ClientPipelineOptions {
-  /** Pause between requests; default `Pacing` with its own default range, `false` for none. */
+  /** 请求之间的停顿；默认使用 `Pacing` 及其默认范围，`false` 表示不等待。 */
   pacing?: Pacing | false;
-  /** `UpCmdGetClientData` when `CLIENT_DATA` is empty, as `ClientData.sendGetClientVarsRequest` does. Default true. */
+  /** `CLIENT_DATA` 为空时发送 `UpCmdGetClientData`，与 `ClientData.sendGetClientVarsRequest` 一致。默认 true。 */
   getClientData?: boolean;
-  /** Send `UpCmdPVPMatchCheck` even when a saved battle came back. Default false. */
+  /** 即使返回了保存的战斗也发送 `UpCmdPVPMatchCheck`。默认 false。 */
   forcePvpCheck?: boolean;
-  /** `head.data2` of `UpCmdIndex`; default `''`, which is what `Comp007.getData2()` returns without `D007`. */
+  /** `UpCmdIndex` 的 `head.data2`；默认 `''`，即没有 `D007` 时 `Comp007.getData2()` 的返回值。 */
   indexData2?: string;
-  /** Also send `UpCmdGetClientData` when `CLIENT_DATA` has a value; default false. */
+  /** 即使 `CLIENT_DATA` 有值也发送 `UpCmdGetClientData`；默认 false。 */
   alwaysGetClientData?: boolean;
 }
 
@@ -63,24 +63,24 @@ export interface PipelineStep {
   step: PipelineStepName;
   cmd: string;
   channel: ChannelName;
-  /** `head.cmdSequence` of the request. */
+  /** 请求的 `head.cmdSequence`。 */
   seq: number;
-  /** How long this library waited before sending it. */
+  /** 本库在发送该请求前等待了多久。 */
   delayMs: number;
   ok: boolean;
-  /** `DownCmdGetClientVars.value`, for the `UpCmdGetClientVars` steps. */
+  /** `UpCmdGetClientVars` 步骤的 `DownCmdGetClientVars.value`。 */
   value?: string;
 }
 
 export interface ClientPipelineReport {
   steps: PipelineStep[];
-  /** What each `UpCmdGetClientVars` returned, by key. */
+  /** 每个 `UpCmdGetClientVars` 返回的内容，按 key 索引。 */
   vars: Record<string, string>;
-  /** Requests the client would have skipped, and why. */
+  /** 客户端会跳过的请求及原因。 */
   skipped: { cmd: string; reason: string }[];
-  /** `DownCmdLateLogin.secret`, when it came back. */
+  /** 返回时的 `DownCmdLateLogin.secret`。 */
   secret?: string;
-  /** The `UpCmdIndex` response. */
+  /** `UpCmdIndex` 的响应。 */
   index?: GameResponse;
   durationMs: number;
 }
@@ -97,8 +97,8 @@ export class ClientPipeline {
   }
 
   /**
-   * Run the post-login sequence once. The front connection must already be open (`UpCmdLogin`), and
-   * the login connection is used for `UpCmdLateLogin` as on the phone.
+   * 执行一次登录后的序列。前置连接必须已经打开（`UpCmdLogin`），且 `UpCmdLateLogin` 与手机上一样
+   * 使用登录连接。
    */
   async run(options: ClientPipelineOptions = {}): Promise<ClientPipelineReport> {
     const settings = { ...this.defaultOptions, ...options };
@@ -136,7 +136,7 @@ export class ClientPipeline {
       return value;
     };
 
-    // fetchPlayerDatas: a four-step sub-pipeline, each step waiting for the one before
+    // fetchPlayerDatas：四步子流水线，每一步都等待前一步
     const recoverBattle = await getVar('fetchPlayerDatas', CLIENT_VARS.recoverBattle);
     await getVar('fetchPlayerDatas', CLIENT_VARS.reportCheat);
     await send('fetchPlayerDatas', 'front', 'UpCmdFriendList');
@@ -181,7 +181,7 @@ export class ClientPipeline {
   }
 }
 
-/** `RecoverBattleData.loadFromServer`: `savedData = JSON.parse(value)` when the value is longer than 2 characters. */
+/** `RecoverBattleData.loadFromServer`：值超过 2 个字符时 `savedData = JSON.parse(value)`。 */
 export function isSavedBattle(value: string): boolean {
   if (value.length <= 2) return false;
   try {

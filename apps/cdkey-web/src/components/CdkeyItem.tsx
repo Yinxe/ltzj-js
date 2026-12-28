@@ -1,5 +1,5 @@
-// One 兑换码 on the page: the code, its badges, rewards and expiry, and the compact copy button
-// on the right that is the main action on a phone.
+// 页面上的单个兑换码：兑换码本身、徽章、奖励和期限，以及右侧在手机上
+// 作为主要操作的紧凑复制按钮。
 
 import { CalendarDays, Check, Clock, Copy, Sparkles } from 'lucide-react';
 import type { Cdkey } from '@ltzj/cdkey';
@@ -15,7 +15,7 @@ export function CdkeyItem({
 }: {
   entry: Cdkey;
   used: boolean;
-  /** True for the 1.5 s right after this code was copied here. */
+  /** 该兑换码刚在此处被复制后的 1.5 秒内为 true。 */
   copied: boolean;
   now: number;
   onCopy: (code: string) => void;

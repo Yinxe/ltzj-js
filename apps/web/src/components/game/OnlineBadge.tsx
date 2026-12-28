@@ -1,4 +1,4 @@
-// The 在线 / 离线 pill shared by the account list, account detail header and account info card.
+// 账号列表、账号详情页头和账号信息卡片共用的 在线 / 离线 标签。
 
 import { Badge } from '@/components/ui/badge';
 import { cn } from 'cn';

@@ -1,7 +1,7 @@
-// The 「我的游戏账号」 card on the overview: the signed-in user's own game accounts with quick
-// links straight into each account module (玩家数据 / 奖励 / 商店 / CDKEY / 请求日志) and the quick
-// account actions (扫码登录, 上线 / 下线, 移除). Everything here needs a signed-in user; an anonymous
-// visitor only gets a login prompt, and no game account request is made.
+// 概览页上的「我的游戏账号」卡片：已登录用户自己的游戏账号，带有直接进入
+// 各账号模块（玩家数据 / 奖励 / 商店 / CDKEY / 请求日志）的快捷链接，以及快捷
+// 账号操作（扫码登录、上线 / 下线、移除）。这里的一切都需要已登录用户；匿名
+// 访客只会看到登录提示，不会发起任何游戏账号请求。
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,7 +25,7 @@ import { cn } from 'cn';
 
 const QR_PENDING: ReadonlySet<QrState['status']> = new Set(['starting', 'qrcode', 'scanned']);
 
-/** The modules an account shortcut can open directly (`/game/accounts/:id?module=…`). */
+/** 账号快捷方式可直接打开的模块（`/game/accounts/:id?module=…`）。 */
 const QUICK_MODULES: ReadonlyArray<{ id: string; label: string; icon: LucideIcon; className: string }> = [
   { id: 'player', label: '玩家数据', icon: ChartColumn, className: 'text-emerald-600 hover:border-emerald-500/35 hover:bg-emerald-500/[0.06] dark:text-emerald-300' },
   { id: 'rewards', label: '奖励', icon: Gift, className: 'text-rose-600 hover:border-rose-500/35 hover:bg-rose-500/[0.06] dark:text-rose-300' },

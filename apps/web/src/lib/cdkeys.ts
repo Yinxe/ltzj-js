@@ -1,5 +1,5 @@
-// What the browser remembers about 兑换码: every code it has ever seen from the community list,
-// deduplicated by code and kept in localStorage (no DOM here — the storage handle is passed in).
+// 浏览器关于兑换码所记住的内容：从社区列表中见过的每个兑换码，
+// 按兑换码去重并保存在 localStorage 中（此处不涉及 DOM —— 存储句柄由外部传入）。
 
 import { isExpired } from '@ltzj/cdkey';
 import type { CdkeyList, Expiry, Reward } from '@ltzj/cdkey';
@@ -8,41 +8,41 @@ export const CDKEYS_STORAGE_KEY = 'ltzj-cdkeys';
 export const CDKEYS_STORAGE_VERSION = 1 as const;
 
 export interface StoredCdkey {
-  /** The source's `c`: what players paste into the game. */
+  /** 来源中的 `c`：玩家粘贴到游戏里的内容。 */
   code: string;
   rewards: Reward[];
   expiry: Expiry;
   note?: string;
-  /** The source's `n` flag at the last time this code was in its list. */
+  /** 该兑换码最后一次出现在来源列表中时来源的 `n` 标记。 */
   isNew: boolean;
-  /** Unix ms: when this browser first saw the code. */
+  /** Unix 毫秒：浏览器首次看到该兑换码的时间。 */
   firstSeenAt: number;
-  /** Unix ms: when the source last listed it. */
+  /** Unix 毫秒：来源最后一次列出该兑换码的时间。 */
   lastSeenAt: number;
-  /** Unix ms: set the first time the code was copied here; stays for good. */
+  /** Unix 毫秒：该兑换码首次在此处被复制的时间；此后永久保留。 */
   usedAt?: number;
 }
 
 export interface CdkeyStore {
   version: 1;
-  /** Unix ms of the last merge, 0 before the first fetch. */
+  /** 上一次合并的 Unix 毫秒，首次获取前为 0。 */
   updatedAt: number;
-  /** The source's `updateTime` (`YYYY/MM/DD`), "" when unknown. */
+  /** 来源的 `updateTime`（`YYYY/MM/DD`），未知时为空字符串。 */
   updatedAtText: string;
-  /** Every code ever seen, in the order it was first seen. */
+  /** 所有见过的兑换码，按首次见到的顺序排列。 */
   codes: StoredCdkey[];
 }
 
-/** Just enough of the Web Storage API for `loadStore`/`saveStore`. */
+/** 仅包含 `loadStore`/`saveStore` 所需的 Web Storage API。 */
 export interface KeyValueStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
 }
 
 export interface CdkeyPartition {
-  /** Limited-time codes in the latest list that have not expired: new ones first, then latest expiry first. */
+  /** 最新列表中尚未过期的限时兑换码：新的在前，其次按过期时间从晚到早。 */
   active: StoredCdkey[];
-  /** Permanent codes, expired ones, and ones no longer in the latest list: new ones first, then newest seen. */
+  /** 永久码、已过期的码以及不在最新列表中的码：新的在前，其次按最近见到时间从新到旧。 */
   history: StoredCdkey[];
 }
 
@@ -89,7 +89,7 @@ function isStoredCdkey(value: unknown): value is StoredCdkey {
   );
 }
 
-/** Reads what `saveStore` wrote; anything unreadable is treated as an empty store. */
+/** 读取 `saveStore` 写入的内容；任何无法读取的内容都视为空存储。 */
 export function parseStore(raw: string | null): CdkeyStore {
   if (raw === null || raw === '') return emptyStore();
   let parsed: unknown;
@@ -138,9 +138,9 @@ export function saveStore(storage: KeyValueStorage, store: CdkeyStore): void {
 }
 
 /**
- * Folds a freshly fetched list into the store: a code already known is updated in place (keeping
- * when it was first seen and whether it was copied), a new code is appended, and codes the list
- * no longer carries are left alone — they stay as history.
+ * 将新获取的列表合并进存储：已知的兑换码就地更新（保留首次见到的时间
+ * 以及是否已复制），新的兑换码追加到末尾，列表中不再包含的兑换码
+ * 保持不变 —— 它们作为历史保留。
  */
 export function mergeCdkeys(store: CdkeyStore, list: Pick<CdkeyList, 'codes' | 'updatedAt'>, now: number): CdkeyStore {
   const byCode = new Map<string, StoredCdkey>();
@@ -161,7 +161,7 @@ export function mergeCdkeys(store: CdkeyStore, list: Pick<CdkeyList, 'codes' | '
   return { version: CDKEYS_STORAGE_VERSION, updatedAt: now, updatedAtText: list.updatedAt, codes: [...byCode.values()] };
 }
 
-/** Copying a code marks it used the first time; later copies leave that moment as it was. */
+/** 复制兑换码时首次将其标记为已使用；之后的复制不改变该时间点。 */
 export function markCdkeyUsed(store: CdkeyStore, code: string, now: number): CdkeyStore {
   const index = store.codes.findIndex((entry) => entry.code === code);
   if (index === -1) return store;
@@ -174,16 +174,16 @@ export function markCdkeyUsed(store: CdkeyStore, code: string, now: number): Cdk
 
 const byLastSeenDesc = (a: StoredCdkey, b: StoredCdkey): number => b.lastSeenAt - a.lastSeenAt;
 
-/** How close to expiry a code must be to get the 即将过期 badge: 24 hours. */
+/** 兑换码距离过期多近时会获得 即将过期 徽章：24 小时。 */
 export const EXPIRING_SOON_MS = 24 * 60 * 60 * 1000;
 
-/** True for a limited-time code that is still valid and ends within `EXPIRING_SOON_MS`. */
+/** 对于仍有效且在 `EXPIRING_SOON_MS` 内结束的限时兑换码返回 true。 */
 export function isExpiringSoon(entry: Pick<StoredCdkey, 'expiry'>, now: number): boolean {
   const endsAt = entry.expiry.endsAt;
   return !entry.expiry.permanent && endsAt !== undefined && endsAt > now && endsAt - now <= EXPIRING_SOON_MS;
 }
 
-/** Latest expiry first, so the soonest-expiring codes sit at the bottom; no readable date goes last. */
+/** 过期时间越晚越靠前，因此最快过期的兑换码位于底部；无可用日期者排最后。 */
 const byExpiryDesc = (a: StoredCdkey, b: StoredCdkey): number => {
   const first = a.expiry.endsAt;
   const second = b.expiry.endsAt;
@@ -193,15 +193,15 @@ const byExpiryDesc = (a: StoredCdkey, b: StoredCdkey): number => {
   return second - first;
 };
 
-/** Codes the source marks new come first in their section. */
+/** 来源标记为新的兑换码在其分组中排最前。 */
 const byNewFirst = (a: StoredCdkey, b: StoredCdkey): number => Number(b.isNew) - Number(a.isNew);
 
 /**
- * Splits the store for display. `active` is what is still worth copying: limited-time codes in
- * the latest list that have not expired, the source's new ones (`n`) pinned to the top, the rest
- * latest expiry first (the soonest to expire end up at the bottom). `history` holds permanent
- * codes, expired ones and ones no longer in the list, new ones first, then newest seen first.
- * Without a list (the refresh failed) the same rule applies, only membership is unknown.
+ * 为显示拆分存储。`active` 是仍值得复制的部分：最新列表中尚未过期的
+ * 限时兑换码，来源标记为新的（`n`）置顶，其余按过期时间从晚到早排列
+ * （最快过期的排在底部）。`history` 包含永久码、已过期的码和不再
+ * 在列表中的码，新的在前，其次按最近见到时间从新到旧排列。
+ * 没有列表时（刷新失败）适用同样的规则，只是成员未知。
  */
 export function partitionCdkeys(store: CdkeyStore, list: Pick<CdkeyList, 'codes'> | undefined, now: number): CdkeyPartition {
   const isActive = (entry: StoredCdkey): boolean => !entry.expiry.permanent && !isExpired(entry, now);
@@ -223,7 +223,7 @@ export function partitionCdkeys(store: CdkeyStore, list: Pick<CdkeyList, 'codes'
   return { active, history };
 }
 
-/** `钻石×20、金币×2000（6烈火,6圣光）`; empty for a code with neither rewards nor a note. */
+/** `钻石×20、金币×2000（6烈火,6圣光）`；既无奖励也无备注的兑换码返回空字符串。 */
 export function describeRewards(entry: Pick<StoredCdkey, 'rewards' | 'note'>): string {
   const parts = entry.rewards.map((reward) => `${reward.name}×${reward.text ?? reward.amount}`);
   const rewards = parts.join('、');
@@ -231,7 +231,7 @@ export function describeRewards(entry: Pick<StoredCdkey, 'rewards' | 'note'>): s
   return rewards === '' ? entry.note : `${rewards}（${entry.note}）`;
 }
 
-/** `永久`, or the source's expiry text as written, e.g. `2026/12/31`. */
+/** `永久`，或按原样显示来源的过期文本，例如 `2026/12/31`。 */
 export function describeExpiry(expiry: Expiry): string {
   if (expiry.permanent) return '永久';
   if (expiry.text !== '') return expiry.text;

@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Search tools for the decrypted SystemJS bundle (one module per line, lines up to several MB).
+"""搜索解密后的 SystemJS bundle 的工具（每行一个模块，行最长可达数 MB）。
 
     python3 -I scripts/decrypt/bundle_grep.py BUNDLE ctx REGEX [-w WIDTH] [-m MAX] [-l LINES]
     python3 -I scripts/decrypt/bundle_grep.py BUNDLE dep DEP [-w WIDTH] [-m MAX]
 
-ctx   print every regex hit with WIDTH characters of context on both sides
-dep   for every module importing DEP (e.g. "./ns.ts"), resolve which local names bind
-      to which of its exports and print each member access through those names
-"""
+ctx   打印每个正则命中，并在两侧各带 WIDTH 个字符的上下文
+dep   对每个导入了 DEP（如 "./ns.ts"）的模块，解析哪些局部变量绑定了它的哪些导出，
+      并打印通过这些变量进行的成员访问"""
 
 import argparse
 import re
@@ -17,7 +16,7 @@ HEADER = re.compile(r'^System\.register\("([^"]+)",\[')
 
 
 def split_top(s):
-    """Split on commas that sit outside brackets and strings."""
+    """按位于括号和字符串之外的逗号拆分。"""
     parts, depth, start, i, quote = [], 0, 0, 0, None
     while i < len(s):
         c = s[i]
@@ -42,7 +41,7 @@ def split_top(s):
 
 
 def closing(s, i, open_ch, close_ch):
-    """Index just past the bracket that closes the one at s[i], string aware."""
+    """返回越过 s[i] 处括号的索引，能识别字符串。"""
     depth, quote = 0, None
     while i < len(s):
         c = s[i]
@@ -99,7 +98,7 @@ def run_dep(lines, dep, width, limit):
         if not param:
             continue
         p = param.group(1)
-        # `local = PARAM.export` binds one export; `local = PARAM` binds the whole namespace
+        # `local = PARAM.export` 绑定一个导出；`local = PARAM` 绑定整个命名空间
         bound = {}
         whole = re.fullmatch(r"\s*(?:var\s+)?([A-Za-z_$][\w$]*)\s*=\s*%s\s*;?\s*" % re.escape(p), param.group(2))
         if whole:
@@ -109,11 +108,11 @@ def run_dep(lines, dep, width, limit):
         print("%d  %s  %s" % (lineno, m.group(1), ", ".join("%s<-%s.%s" % (v, p, "|".join(sorted(e))) for v, e in bound.items())))
         shown = 0
         for v, exports in bound.items():
-            # VAR.export(...) for a named binding, or VAR(...) when VAR holds the default export
+            # 命名绑定时为 VAR.export(...)，VAR 持有默认导出时为 VAR(...)
             rx = re.compile(r"(?<![\w$.])%s(?:\.([A-Za-z_$][\w$]*))?\s*\(" % re.escape(v))
             for b in rx.finditer(line):
                 member = b.group(1)
-                # a namespace object is only read through its members; a function binding is called directly
+                # 命名空间对象只通过其成员读取；函数绑定则直接调用
                 if "*" in exports and member is None:
                     continue
                 if "*" not in exports and member is not None and member not in exports:

@@ -1,6 +1,6 @@
-// The whole page: fetch the community 兑换码 list straight from RunJS through @ltzj/cdkey, keep
-// only the codes that can still be used, split them into 限时 / 永久 tabs, and remember locally
-// which ones this browser has copied.
+// 整个页面：通过 @ltzj/cdkey 直接从 RunJS 获取社区兑换码列表，只保留
+// 仍可使用的兑换码，将其分为 限时 / 永久 标签页，并在本地记住
+// 当前浏览器复制过哪些。
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -21,7 +21,7 @@ import {
 
 type TabKey = 'limited' | 'permanent';
 
-/** How long the copy button keeps saying 已复制 after a successful copy. */
+/** 成功复制后按钮保持显示 已复制 的时长。 */
 const COPIED_MS = 1500;
 const TICK_MS = 30_000;
 
@@ -29,7 +29,7 @@ function readUsed(): UsedMap {
   try {
     return loadUsed(window.localStorage);
   } catch {
-    return {}; // storage disabled (some private modes): still works for this visit
+    return {}; // 存储被禁用（某些隐私模式）：本次访问仍可使用
   }
 }
 
@@ -121,7 +121,7 @@ export function App() {
 
   const query = useQuery({
     queryKey: ['cdkeys'],
-    // straight from the browser to RunJS via the package: no API server involved
+    // 由浏览器通过该包直接请求 RunJS：不涉及 API 服务器
     queryFn: ({ signal }) => fetchCdkeys({ signal }),
     staleTime: 5 * 60_000,
     retry: 1,
@@ -129,14 +129,14 @@ export function App() {
 
   const list = query.data ?? cachedList;
 
-  // keep the last successful list for a phone with no signal
+  // 为没有信号的手机保留最近一次成功获取的列表
   useEffect(() => {
     if (query.data === undefined) return;
     const storage = storeLocal(() => window.localStorage);
     if (storage !== undefined) saveCachedList(storage, query.data);
   }, [query.data]);
 
-  // let the 即将过期 / 已过期 split follow the clock while the page stays open
+  // 页面保持打开时，让 即将过期 / 已过期 的划分跟随时钟变化
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS);
     return () => clearInterval(timer);
@@ -146,7 +146,7 @@ export function App() {
 
   const { limited, permanent } = useMemo(() => partitionValid(list?.codes ?? [], now), [list, now]);
 
-  // open the 永久 tab on its own when there is nothing limited-time to show
+  // 没有限时兑换码可展示时，自动打开 永久 标签页
   useEffect(() => {
     if (tabTouched.current) return;
     if (list === undefined) return;

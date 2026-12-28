@@ -1,5 +1,5 @@
-// The API as typed functions: one place that knows the paths, the shared types and what an error
-// answer looks like. Pages never call fetch() directly.
+// 以带类型函数形式提供的 API：集中了解路径、共享类型以及错误
+// 应答的结构。页面从不直接调用 fetch()。
 
 import type {
   AccountCdkeyRedeemResult,
@@ -31,7 +31,7 @@ import type {
   UsersResult,
 } from '@shared/schemas';
 
-/** What the server answers when a request is not OK: the `{ error, issues? }` of shared/schemas.ts. */
+/** 请求失败时服务器的应答：shared/schemas.ts 中的 `{ error, issues? }`。 */
 export class ApiError extends Error {
   readonly status: number;
   readonly issues?: unknown[];
@@ -75,7 +75,7 @@ export const api = {
     return body.event;
   },
   auth: {
-    /** `null` when there is no session — the 401 is an expected answer here, not a failure. */
+    /** 没有会话时为 `null` —— 此处的 401 是预期应答，而非失败。 */
     me: async (): Promise<User | null> => {
       try {
         return (await request<MeResult>('/api/auth/me')).user;

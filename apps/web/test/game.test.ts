@@ -1,5 +1,5 @@
-// The game layer end to end through app.request(): a fake ns (identity codec), a fake fetch that
-// answers the protocol commands and the notices CDN, and a fake QR provider. No network, no wasm.
+// 通过 app.request() 端到端测试游戏层：假的 ns（恒等编解码器）、应答协议命令和公告 CDN 的假 fetch，
+// 以及假的二维码提供方。不走网络，不用 wasm。
 
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -24,17 +24,17 @@ import type {
 } from '../shared/schemas.ts';
 
 const catalog = loadCatalogSync();
-/** The fake server's clock: 2026-06-01, while 三体飞行员预览 (ends 2026-10-31) is still running. */
+/** 假服务器的时钟：2026-06-01，此时 三体飞行员预览（2026-10-31 结束）仍在进行中。 */
 const SERVER_NOW = Date.UTC(2026, 5, 1);
 
-/** The client's post-login sequence as `ClientPipeline` sends it (GetClientVars ×4, FriendList, …). */
+/** 客户端登录后由 `ClientPipeline` 发送的序列（GetClientVars ×4、FriendList、……）。 */
 const PIPELINE_CALLS = [
   'UpCmdGetClientVars', 'UpCmdGetClientVars', 'UpCmdFriendList', 'UpCmdSoloTowerInfo', 'UpCmdPVPMatchCheck',
   'UpCmdLateLogin', 'UpCmdIndex', 'UpCmdGetClientVars', 'UpCmdGetClientData', 'UpCmdGetClientVars',
 ];
 /**
- * The panels whose answers the daily items and claim gate read, as children of the one main-page
- * `UpCmdMultiRequest` the console sends right after the pipeline.
+ * 每日项及其领取校验所读取应答的面板，它们作为控制台在 pipeline 之后
+ * 发送的单个主页 `UpCmdMultiRequest` 的子请求。
  */
 const PANEL_CALLS = [
   'UpCmdIdleBonusInfo', 'UpCmdFundInfo', 'UpCmdPrivilegeCardInfo', 'UpCmdTreasureHunt', 'UpCmdStorePeriodInfo',
@@ -42,10 +42,10 @@ const PANEL_CALLS = [
 ];
 const MAIN_PAGE_CALL = 'UpCmdMultiRequest';
 const LOGIN_CALLS = ['UpCmdAppLogin', 'UpCmdLogin', ...PIPELINE_CALLS, MAIN_PAGE_CALL];
-/** Going online fetches UpCmdXsdkConfig first to get the UG server credentials for /user/autoLogin. */
+/** 上线时先获取 UpCmdXsdkConfig，以拿到 /user/autoLogin 所需的 UG 服务器凭据。 */
 const ONLINE_CALLS = ['UpCmdXsdkConfig', ...LOGIN_CALLS];
 
-/** The identity codec: `e/ge/d` leave the bytes as they are, so the fake fetch reads JSON directly. */
+/** 恒等编解码器：`e/ge/d` 原样返回字节，因此假 fetch 可直接读取 JSON。 */
 const fakeNs: Ns = {
   d: (bytes) => bytes,
   e: (bytes) => bytes,
@@ -71,7 +71,7 @@ const NOTICES = [
   },
 ];
 
-/** The community cdkey list the fake RunJS endpoint answers. */
+/** 假 RunJS 端点应答的社区兑换码列表。 */
 const CDKEY_ROWS = [
   { c: 'NEWCODE', r: ['20', '', ''], e: '2026/06/10', n: 1 },
   { c: 'SOONCODE', r: ['', '', '50'], e: '2026/06/01' },
@@ -90,7 +90,7 @@ function cdkeyEnvelope(rows = CDKEY_ROWS): string {
   return JSON.stringify({ code: 0, data: { js: { source } } });
 }
 
-/** The fake server's guild state (in one guild, boss active, sweep cards in the bag). */
+/** 假服务器的战队状态（已加入战队、BOSS 活动中、背包里扫荡卡充足）。 */
 interface FakeGuildState {
   guildId: string;
   name: string;
@@ -166,29 +166,29 @@ function guildPlayerInfo(guild: FakeGuildState): Record<string, unknown> {
   };
 }
 
-/** The mutable game state the fake server answers from: one index, one mail list, the panels' answers. */
+/** 假服务器应答所用的可变游戏状态：一个 index、一个邮件列表、各面板的应答。 */
 interface FakeState {
   index: Record<string, unknown>;
   sysMsgs: Array<Record<string, unknown>>;
-  /** What each panel `*Info` request answers, by request name. */
+  /** 各面板 `*Info` 请求按请求名对应的应答。 */
   panels: Record<string, Record<string, unknown>>;
-  /** Panel requests to answer with a failure, as the server does for a function it will not serve. */
+  /** 要返回失败的面板请求，模拟服务器对不提供的功能返回失败。 */
   failPanels: Set<string>;
-  /** Any other request to answer with a failure. */
+  /** 其他任意要返回失败的请求。 */
   failCommands: Set<string>;
   uid: string;
   heartbeats: number;
-  /** Answer heartbeats with the state-16 session-expired answer the server sends when the session is gone. */
+  /** 用会话失效时服务器返回的 state-16 应答来响应心跳。 */
   heartbeatExpired: boolean;
-  /** Codes the fake server has accepted as redeemed. */
+  /** 假服务器已接受为已兑换的兑换码。 */
   cdkeyUsed: Set<string>;
-  /** Codes the fake server refuses, with the state and message it answers. */
+  /** 假服务器拒绝的兑换码，附带它应答的 state 和消息。 */
   cdkeyRejects: Map<string, { state: number; msg: string }>;
-  /** The guild the account is in and its boss state. */
+  /** 账号所属的战队及其 BOSS 状态。 */
   guild: FakeGuildState;
 }
 
-/** Every daily item still to take, and no privilege card: the ad-gated ones are claimable here, marked 广告. */
+/** 所有每日项都仍可领取，且没有特权卡：需要看广告的项在此可领取，并标记为 广告。 */
 function panelsFixture(): Record<string, Record<string, unknown>> {
   return {
     UpCmdPrivilegeCardInfo: { privilegeCards: [{ id: 1, activating: false, days: 0, dailyCnt: 0, deadline: 0 }] },
@@ -232,12 +232,12 @@ function indexFixture(): Record<string, unknown> {
     maxBatchSplit: 0,
     equipSkins: [],
     equips: [{ id: 1 }, { id: 2 }],
-    // the sweep card (`stageWipOutStr` "14,1,100,0"): sortID 14, itemID 1, star 100, level 0
+    // 扫荡卡（`stageWipOutStr` "14,1,100,0"）：sortID 14、itemID 1、star 100、level 0
     items: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 999001, sd_id: 1, type: 14, quality: 100, level: 0, count: 10 }],
     moduleMap: {},
     allMixLuckys: [],
     payTest: false,
-    // 12 (三体飞行员预览) is claimable at SERVER_NOW, 2 (添加到小程序) never is here
+    // 12（三体飞行员预览）在 SERVER_NOW 可领取，2（添加到小程序）在此永远不可领取
     actionAwards: [
       { actionId: 12, status: 0, data: '' },
       { actionId: 2, status: 0, data: '' },
@@ -247,7 +247,7 @@ function indexFixture(): Record<string, unknown> {
     aidRewardLimit: 500,
     elM1: 20,
     elM1Limit: 300,
-    // task 52 is complete, 1106 still waits for its first kill and for 1105; achievement 106 is complete, 8 is at 805/1000
+    // 任务 52 已完成，1106 仍在等待首次击杀和 1105；成就 106 已完成，8 的进度为 805/1000
     rewardStatePo: { doing: '52,1106#106,8##4', finished: '#109,7##' },
     rewardList: [
       { type: 1, sd_id: 52, collect: 1, state: 1 },
@@ -258,9 +258,9 @@ function indexFixture(): Record<string, unknown> {
     ],
     thisWeekData: [{ uid: 'u-sdk-a', score: 7777 }],
     allPilots: [{ id: 1 }],
-    // the 商店 tab's free goods: 1 and 4 untouched, 3 used up for the day
+    // 商店 页签的免费商品：1 和 4 未动过，3 今日已用完
     storeFrees: [{ buyCnt: 0, id: 1 }, { buyCnt: 2, id: 3 }, { buyCnt: 0, id: 4 }],
-    // 活跃度: 50 points from three tasks, no stage claimed yet (stages 20 and 40 are claimable)
+    // 活跃度：三个任务共 50 点，尚无阶段已领取（阶段 20 和 40 可领取）
     dailyTaskPo: { nums: '0-5,1-0,2-4,3-0,4-0,', flags: '0,0,0,0,0,' },
   };
 }
@@ -275,26 +275,26 @@ function systemMessages(): Array<Record<string, unknown>> {
 
 interface FakeNet {
   fetch: Fetch;
-  /** Command names in the order they were sent, plus `notices` for the CDN request. */
+  /** 按发送顺序排列的命令名，CDN 请求记为 `notices`。 */
   calls: string[];
-  /** Every decrypted request body, for assertions about the head and fields. */
+  /** 每个解密后的请求体，用于断言 head 和字段。 */
   requests: Array<{ name: string; body: Record<string, unknown> }>;
-  /** The state the fake server mutates on claims. */
+  /** 假服务器在领取时修改的状态。 */
   state: FakeState;
-  /** `/user/autoLogin` calls made while going online. */
+  /** 上线过程中发起 `/user/autoLogin` 调用的次数。 */
   autoLoginCalls: number;
-  /** `UpCmdAppLogin` calls so far: each one gets a fresh openId, as the real server does. */
+  /** 目前 `UpCmdAppLogin` 的调用次数：每次都像真实服务器一样获得新的 openId。 */
   appLogins: number;
-  /** openId → SDK uid of the login that got it. */
+  /** openId → 获得它的登录对应的 SDK uid。 */
   sdkUids: Map<string, string>;
   autoLoginRequests: Array<Record<string, string>>;
   noticesRequests: number;
   failNotices: boolean;
-  /** Make `/user/autoLogin` refuse the stored token, like an expired SDK token. */
+  /** 让 `/user/autoLogin` 拒绝已存储的 token，就像过期的 SDK token 一样。 */
   failAutoLogin: boolean;
-  /** How many times the RunJS cdkey list was requested. */
+  /** 请求 RunJS 兑换码列表的次数。 */
   cdkeyFetches: number;
-  /** Make the RunJS cdkey list answer HTTP 500. */
+  /** 让 RunJS 兑换码列表返回 HTTP 500。 */
   failCdkeys: boolean;
 }
 
@@ -354,7 +354,7 @@ function makeNet(): FakeNet {
       const name = command?.name ?? `unknown-${body.head.cmdId}`;
       calls.push(name);
       requests.push({ name, body: body as unknown as Record<string, unknown> });
-      /** A panel's state; the fixture defines every panel the daily items read. */
+      /** 某个面板的状态；fixture 定义了每日项读取的每个面板。 */
       const stored = <T> (panelName: string): T => state.panels[panelName] as T;
       const periodOf = (id: unknown) =>
         (stored<{ storePeriods: Array<{ id: number; buyCnt: number }> }>('UpCmdStorePeriodInfo').storePeriods)
@@ -370,7 +370,7 @@ function makeNet(): FakeNet {
       const encode = (rawHead: Record<string, unknown>, reply: Record<string, unknown>) =>
         new Response(new TextEncoder().encode(JSON.stringify({ head: rawHead, ...reply })), { status: 200 });
 
-      /** The state changes and answer body of one request; a refused request changes nothing. */
+      /** 单个请求造成的状态变化和应答体；被拒绝的请求不产生任何改动。 */
       const apply = (
         commandName: string, requestBody: Record<string, unknown>,
       ): { failed: boolean; reply: Record<string, unknown>; state?: number; msg?: string } => {
@@ -381,7 +381,7 @@ function makeNet(): FakeNet {
         }
         if (commandName === 'UpCmdXsdkConfig') Object.assign(reply, { url: 'https://ugsrv.test', id: 2, key: 'k3y' });
         else if (commandName === 'UpCmdAppLogin') {
-          // the real server renews the openId at every login; the player is the SDK user
+          // 真实服务器每次登录都会换新 openId；玩家就是该 SDK 用户
           net.appLogins += 1;
           const openId = `open-${String(requestBody.token ?? '')}-${net.appLogins}`;
           net.sdkUids.set(openId, String(requestBody.xsdkUid ?? ''));
@@ -551,10 +551,10 @@ function makeNet(): FakeNet {
           const period = periodOf(requestBody.id);
           if (period) period.buyCnt += 1;
         } else if (commandName === 'UpCmdTurnTableLastRefreshTime') {
-          // the table was not refreshed since it was shown
+          // 转盘表自展示以来未被刷新
           Object.assign(reply, { refreshMillis: stored<Record<string, unknown>>('UpCmdTurnTableShow').refreshMillis });
         } else if (commandName === 'UpCmdTurnTableBuy') {
-          // `NWheel.onLotterySuccess`: a free spin is used first
+          // `NWheel.onLotterySuccess`：优先消耗免费次数
           const table = stored<{ freeTime: number; alreadyBuyTime: number }>('UpCmdTurnTableShow');
           table.freeTime = Math.max(0, table.freeTime - 1);
           table.alreadyBuyTime += 1;
@@ -565,7 +565,7 @@ function makeNet(): FakeNet {
           if (item) item.buyCount += 1;
           Object.assign(reply, { id: requestBody.shopItemId, buyCount: item?.buyCount ?? 1, coin: 12 });
         } else if (commandName === 'UpCmdGainIdleBonus') {
-          // the bonus is taken: the cooldown starts over
+          // 奖励已领取：冷却重新开始
           Object.assign(stored<Record<string, unknown>>('UpCmdIdleBonusInfo'), { lastGainTime: SERVER_NOW, bonus: [] });
           Object.assign(reply, { lastGainTime: SERVER_NOW });
         } else if (commandName === 'UpCmdGainQuickIdleBonus') {
@@ -588,7 +588,7 @@ function makeNet(): FakeNet {
             if (sent.bonus) node.status = 1;
           }
         } else if (commandName === 'UpCmdGainFund') {
-          // `StoreFundPayData.refreshNodesState`: each half asked for is marked as gained
+          // `StoreFundPayData.refreshNodesState`：请求的每一部分都被标记为已领取
           for (const fund of stored<{ funds: Fund[] }>('UpCmdFundInfo').funds) {
             if (fund.type !== requestBody.type || fund.phaseId !== requestBody.phaseId) continue;
             for (const sent of requestBody.nodes as GainNode[]) {
@@ -599,12 +599,12 @@ function makeNet(): FakeNet {
             }
           }
         } else if (commandName === 'UpCmdBuyStoreFree') {
-          // `StoreMgr.refreshStoreFrees(t.id, t.num)`: the answer carries the good and the day's count taken so far
+          // `StoreMgr.refreshStoreFrees(t.id, t.num)`：应答带有商品及当天已领取的总数
           const free = (state.index.storeFrees as Array<{ id: number; buyCnt: number }>).find((entry) => entry.id === Number(requestBody.id));
           if (free) free.buyCnt += Number(requestBody.num);
           Object.assign(reply, { id: requestBody.id, num: free?.buyCnt ?? Number(requestBody.num) });
         } else if (commandName === 'UpCmdBuy') {
-          // a 寻宝 ad draw: `setOneTreasureHuntData(a)` — the answer is the box, its free draw cooling down again
+          // 寻宝广告抽奖：`setOneTreasureHuntData(a)` —— 应答就是该宝箱，其免费抽取重新进入冷却
           const box = stored<{ explores: Array<{ boxType: number; adsCdTime: number; dayLeftNum: number }> }>('UpCmdTreasureHunt').explores
             .find((entry) => entry.boxType === ((requestBody.sdTargetData as { sd_id: number }).sd_id === 21 ? 70 : 71));
           if (box !== undefined) {
@@ -613,7 +613,7 @@ function makeNet(): FakeNet {
           }
           Object.assign(reply, box ?? {});
         } else if (commandName === 'UpCmdDecadeUniteSendBullet') {
-          // `danmakuDiamondGained = !0`: the day's first send paid the diamonds
+          // `danmakuDiamondGained = !0`：当天首次发送已支付钻石
           stored<{ firstSend: boolean }>('UpCmdDecadeUniteInfo').firstSend = false;
           Object.assign(reply, { message: requestBody.presetMessage });
         } else if (commandName === 'UpCmdGainDecadeUniteInviteReward') {
@@ -654,7 +654,7 @@ function makeNet(): FakeNet {
   return net;
 }
 
-/** A `DownCmdFundInfo.funds` entry. */
+/** `DownCmdFundInfo.funds` 中的一项。 */
 interface Fund {
   type: number;
   phaseId: number;
@@ -662,7 +662,7 @@ interface Fund {
   nodes: Array<{ id: number; freeStatus: number; status: number }>;
 }
 
-/** A `GainFundRequestData.nodes` entry, as the claim sends it. */
+/** `GainFundRequestData.nodes` 中的一项，按领取时的发送格式。 */
 interface GainNode {
   id: number;
   freeBonus: boolean;
@@ -676,7 +676,7 @@ function loginResult(token: string): XsdkLoginResult {
   };
 }
 
-/** The QR provider a test can drive: emits the QR code on its own, then waits for finish() or fail(). */
+/** 测试可驱动的二维码提供方：自行发出二维码，然后等待 finish() 或 fail()。 */
 class FakeQr implements QrProvider {
   readonly options: WeChatQrLoginOptions;
   cancelled = false;
@@ -981,7 +981,7 @@ test('QR login binds the account, saves the session in SQLite and brings it onli
   assert.equal(fetched.body.qr.status, 'success');
   assert.equal(fetched.body.qr.accountId, 1);
 
-  // a normal QR login always adds a new account with its own device id, even for the same SDK user
+  // 普通扫码登录总会新增一个使用独立设备 ID 的账号，即使是同一个 SDK 用户
   const again = await h.call<QrResult>('POST', '/api/game/qr', owner.cookie);
   assert.equal(again.status, 200);
   assert.equal(again.body.qr.mode, 'add');
@@ -1007,7 +1007,7 @@ test('QR login binds the account, saves the session in SQLite and brings it onli
   assert.equal(h.store.gameAccount(2)?.deviceId, third.options.deviceId);
   assert.equal(h.store.gameAccount(2)?.xsdkUid, 'sdk-a');
 
-  // re-login of an existing account keeps its device id and updates only that row
+  // 已有账号重新登录会保留其设备 ID，且只更新该行
   const relogin = await h.call<QrResult>('POST', '/api/game/accounts/1/relogin', owner.cookie);
   assert.equal(relogin.status, 200);
   assert.equal(relogin.body.qr.mode, 'relogin');
@@ -1031,8 +1031,8 @@ test('QR login binds the account, saves the session in SQLite and brings it onli
 
 test('each game account is visible and controllable only by its owner, admins included', async () => {
   const h = setup();
-  const admin = await h.register('admin@qq.com', '管理员'); // first user → admin
-  const bob = await h.register('bob@qq.com', '小B'); // second → user
+  const admin = await h.register('admin@qq.com', '管理员'); // 第一个用户 → admin
+  const bob = await h.register('bob@qq.com', '小B'); // 第二个 → user
   assert.equal(admin.user.role, 'admin');
   assert.equal(bob.user.role, 'user');
 
@@ -1051,7 +1051,7 @@ test('each game account is visible and controllable only by its owner, admins in
   assert.match(bobDevice, /^[0-9a-f]{32}$/);
   assert.notEqual(adminDevice, bobDevice, 'each game account has its own device id');
 
-  // every function of an account is owner-only: an admin is refused on someone else's account too
+  // 账号的每项功能都仅限所有者：管理员操作他人账号同样被拒绝
   const endpoints: Array<[string, string, unknown?]> = [
     ['GET', '/api/game/accounts/2'],
     ['GET', '/api/game/accounts/2/logs'],
@@ -1078,24 +1078,24 @@ test('each game account is visible and controllable only by its owner, admins in
     assert.equal(denied.status, 403, `bob ${method} ${url}`);
     assert.equal(denied.body.error, '这不是你的游戏账号');
   }
-  // the owner can still control their own account
+  // 所有者仍可控制自己的账号
   const off = await h.call<{ account: GameAccount }>('POST', '/api/game/accounts/2/offline', bob.cookie);
   assert.equal(off.status, 200);
   assert.equal(off.body.account.online, false);
 
-  // a QR login is owner-only too, admins included
+  // 扫码登录同样仅限所有者，管理员也不例外
   const bobQr = await h.call<QrResult>('POST', '/api/game/qr', bob.cookie);
   assert.equal(bobQr.status, 200);
   assert.equal((await h.call<ApiError>('GET', `/api/game/qr/${bobQr.body.qr.id}`, admin.cookie)).status, 403);
   assert.equal((await h.call<ApiError>('DELETE', `/api/game/qr/${bobQr.body.qr.id}`, admin.cookie)).status, 403);
   await h.call<{ ok: true }>('DELETE', `/api/game/qr/${bobQr.body.qr.id}`, bob.cookie);
 
-  // adding by QR is open to everyone: another console user may bind the same SDK user on a new device
+  // 通过扫码添加对所有人开放：另一个控制台用户可以在新设备上绑定同一个 SDK 用户
   const carol = await h.register('carol@qq.com');
   const started = await h.call<QrResult>('POST', '/api/game/qr', carol.cookie);
   const provider = h.qrs.at(-1);
   assert.ok(provider);
-  provider.finish('a'); // sdk-a is admin's too
+  provider.finish('a'); // sdk-a 也是管理员的
   const failed = await waitFor(() => {
     const state = h.qrState(started.body.qr.id, carol.user);
     return state?.status === 'success' ? state : undefined;
@@ -1106,7 +1106,7 @@ test('each game account is visible and controllable only by its owner, admins in
   assert.equal(carolAccounts[0]?.deviceId, provider.options.deviceId);
   assert.equal(h.store.gameAccounts().length, 3);
 
-  // re-login is limited to the account's owner too
+  // 重新登录也仅限该账号的所有者
   const deniedRelogin = await h.call<ApiError>('POST', '/api/game/accounts/1/relogin', carol.cookie);
   assert.equal(deniedRelogin.status, 403);
   assert.equal((await h.call<ApiError>('POST', '/api/game/accounts/2/relogin', admin.cookie)).status, 403);
@@ -1152,7 +1152,7 @@ test('offline stops the heartbeat, online logs in again, remove deletes the acco
     ONLINE_CALLS,
     'the whole launch chain runs again, in the client order',
   );
-  // going online refreshes the token via the SDK's /user/autoLogin before UpCmdAppLogin
+  // 上线会在 UpCmdAppLogin 之前通过 SDK 的 /user/autoLogin 刷新 token
   assert.equal(h.net.autoLoginCalls, 1);
   assert.deepEqual(
     {
@@ -1166,7 +1166,7 @@ test('offline stops the heartbeat, online logs in again, remove deletes the acco
   const freshToken = 'tok-a-0';
   assert.equal(h.store.gameAccount(accountId)?.xsdkToken, freshToken, 'the refreshed token is saved');
 
-  // UpCmdAppLogin is sent with the refreshed loginResult
+  // UpCmdAppLogin 携带刷新后的 loginResult 发送
   const appLogin = h.net.requests.filter((request) => request.name === 'UpCmdAppLogin').at(-1);
   assert.ok(appLogin);
   assert.equal(appLogin.body.token, freshToken);
@@ -1175,7 +1175,7 @@ test('offline stops the heartbeat, online logs in again, remove deletes the acco
   assert.equal(appLogin.body.loginName, 'login-sdk-a');
   assert.equal(appLogin.body.loginType, 4);
   assert.equal((appLogin.body.head as Record<string, unknown>).sid, '', 'no stale sid in the UpCmdAppLogin head');
-  // the handshake is a fresh one: no uid/sid from the previous login in the head, only the openId
+  // 握手是全新的：head 中没有上次登录的 uid/sid，只有 openId
   const handshake = h.net.requests.filter((request) => request.name === 'UpCmdLogin').at(-1);
   assert.ok(handshake);
   const head = handshake.body.head as Record<string, unknown>;
@@ -1187,7 +1187,7 @@ test('offline stops the heartbeat, online logs in again, remove deletes the acco
     h.events.some((event) => event.kind === 'account' && (event.data as AccountEventData).action === 'online' && (event.data as AccountEventData).accountId === accountId),
   );
 
-  // offline is idempotent
+  // 下线是幂等的
   assert.equal((await h.call('POST', `/api/game/accounts/${accountId}/offline`, owner.cookie)).status, 200);
   const third = await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${accountId}/offline`, owner.cookie);
   assert.equal(third.status, 200);
@@ -1377,11 +1377,11 @@ test('rows that are one account under renewed open_ids fold into one when the st
   const dir = mkdtempSync(join(tmpdir(), 'ltzj-web-dup-'));
   try {
     const file = join(dir, 'web.sqlite3');
-    // the schema as this console makes it, then what the old console left behind: the same WeChat
-    // account scanned twice got two rows because open_id differs at every login
+    // 本控制台创建的表结构，以及旧控制台留下的数据：同一个微信
+    // 账号扫两次码会得到两行，因为每次登录的 open_id 都不同
     new Store({ path: file }).close();
     const db = new DatabaseSync(file);
-    // simulate a database written before the one-time migration: user_version 0 and no unique index
+    // 模拟一次性迁移之前写入的数据库：user_version 为 0 且没有唯一索引
     db.exec('pragma user_version = 0');
     db.exec('drop index game_accounts_sdk_uid');
     db.exec("insert into users (email, name, password_hash, role, created_at) values ('u@qq.com', 'u', 'h', 'admin', 1)");
@@ -1390,7 +1390,7 @@ test('rows that are one account under renewed open_ids fold into one when the st
     const A = '1264101444643574739';
     insert.run('open-old', '16594605010', A, 'tok-old', 'a'.repeat(32), 1000, 2000);
     insert.run('open-new', '16594605010', A, 'tok-new', 'b'.repeat(32), 3000, 4000);
-    // an unrelated account, and a row from before accounts had an SDK uid
+    // 一个无关账号，以及账号还有 SDK uid 之前的一行
     insert.run('open-other', '309686245089', '1373753793661536052', 'tok-other', 'c'.repeat(32), 100, 100);
     insert.run('open-legacy', '777', '', '', '', 50, 60);
     db.prepare("insert into player_snapshots (account_id, index_json, friend_json, messages_json, updated_at) values (2, '{\"zhanli\":34580}', '{}', '[]', 4000)").run();
@@ -1408,12 +1408,12 @@ test('rows that are one account under renewed open_ids fold into one when the st
     assert.equal(rows[0]?.updatedAt, 4000);
     assert.equal(store.snapshot(1)?.indexJson, '{"zhanli":34580}', 'the snapshot of the removed row moved over');
     assert.equal(store.snapshot(2), undefined);
-    // the same account is found again by its SDK uid, a legacy row by its game uid
+    // 同一账号通过其 SDK uid 再次被找到，遗留行则通过其游戏 uid 找到
     assert.equal(store.gameAccountByIdentity('1264101444643574739', 'something-else')?.id, 1);
     assert.equal(store.gameAccountByIdentity('', '777')?.id, 4);
     assert.equal(store.gameAccountByIdentity('', '16594605010')?.id, undefined, 'a row with an SDK uid is not matched by its game uid alone');
     assert.equal(store.gameAccountByIdentity('nobody', ''), undefined);
-    // the unique index is gone: the same SDK user can now be added again with its own device id
+    // 唯一索引已移除：同一个 SDK 用户现在可以带着自己的设备 ID 再次被添加
     const extra = store.createGameAccount({
       userId: 1, openId: 'open-again', url: '', uid: '16594605010', sid: '', serverId: null, flowType: null,
       registered: null, loggedInAt: null, deviceId: 'd'.repeat(32), xsdkUid: '1264101444643574739', xsdkToken: 'x',
@@ -1421,7 +1421,7 @@ test('rows that are one account under renewed open_ids fold into one when the st
     });
     assert.equal(extra.deviceId, 'd'.repeat(32));
     store.close();
-    // opening again changes nothing
+    // 再次打开不会产生任何变化
     const again = new Store({ path: file });
     assert.equal(again.gameAccounts().length, 4);
     again.close();
@@ -1497,7 +1497,7 @@ test('refresh and claim: the client requests, validation, and updated detail', a
   const accountId = await h.qrLogin(owner.cookie, 'a');
   await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
 
-  // refresh sends UpCmdIndex without head.data2 (only the first index of a process carries it)
+  // 刷新发送的 UpCmdIndex 不带 head.data2（只有进程的第一次 index 携带它）
   const indexCallsBefore = h.net.requests.filter((request) => request.name === 'UpCmdIndex').length;
   const refreshed = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/refresh`, owner.cookie);
   assert.equal(refreshed.status, 200);
@@ -1505,7 +1505,7 @@ test('refresh and claim: the client requests, validation, and updated detail', a
   assert.equal(indexAfter.length, indexCallsBefore + 1);
   assert.equal((indexAfter.at(-1)?.body.head as Record<string, unknown>).data2, undefined);
 
-  // claim a reward center item: UpCmdGainReward { type, ids, rewardIndex }
+  // 领取奖励中心的一项：UpCmdGainReward { type, ids, rewardIndex }
   const gainCalls = () => h.net.requests.filter((request) => request.name === 'UpCmdGainReward');
   const claimedReward = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
     kind: 'reward', type: 1, id: 52,
@@ -1523,7 +1523,7 @@ test('refresh and claim: the client requests, validation, and updated detail', a
     'a claimed reward leaves the doing list',
   );
 
-  // what the real client would not claim is refused here, before anything is sent
+  // 真实客户端不会领取的项会在此被拒绝，且不会发送任何请求
   const gainBefore = gainCalls().length;
   const incomplete = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
     kind: 'reward', type: 2, id: 8,
@@ -1543,7 +1543,7 @@ test('refresh and claim: the client requests, validation, and updated detail', a
   assert.equal(gainCalls().length, gainBefore, 'no UpCmdGainReward went out for a refused claim');
   assert.equal(h.net.requests.filter((request) => request.name === 'UpCmdGainActionAward').length, 0);
 
-  // claim an action award: UpCmdGainActionAward { actionId, isNotShowReward }
+  // 领取行动奖励：UpCmdGainActionAward { actionId, isNotShowReward }
   const claimedAward = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
     kind: 'actionAward', actionId: 12,
   });
@@ -1556,7 +1556,7 @@ test('refresh and claim: the client requests, validation, and updated detail', a
   );
   assert.deepEqual(claimedAward.body.rewards?.actionAwards.map((item) => item.actionId), [2]);
 
-  // claim a system mail: UpCmdSysmsgItem { ids: [String(id)], type: 3 }
+  // 领取系统邮件：UpCmdSysmsgItem { ids: [String(id)], type: 3 }
   const claimedMail = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
     kind: 'mail', id: 5,
   });
@@ -1567,7 +1567,7 @@ test('refresh and claim: the client requests, validation, and updated detail', a
   assert.equal(h.net.state.sysMsgs.find((message) => message.id === 5)?.state, 0);
   assert.deepEqual(claimedMail.body.rewards?.mails, []);
 
-  // rejects a claim that is not in the current snapshot, and malformed bodies
+  // 拒绝不在当前快照中的领取请求，以及格式错误的请求体
   const stale = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
     kind: 'reward', type: 1, id: 99999,
   });
@@ -1576,7 +1576,7 @@ test('refresh and claim: the client requests, validation, and updated detail', a
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, { kind: 'weird' })).status, 400);
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/refresh`, owner.cookie, undefined)).status, 200);
 
-  // another user cannot see, refresh or claim this account; anonymous is 401
+  // 其他用户无法查看、刷新或领取该账号；匿名请求返回 401
   const bob = await h.register('bob@qq.com');
   assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}`, bob.cookie)).status, 403);
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/refresh`, bob.cookie)).status, 403);
@@ -1609,7 +1609,7 @@ test('account CDKEY: single and batch redemption, per-account used records, no g
   const cdkeyCalls = () => h.net.requests.filter((request) => request.name === 'UpCmdCdKey');
   const multiCalls = () => h.net.requests.filter((request) => request.name === 'UpCmdMultiRequest');
 
-  // single redemption: one individual UpCmdCdKey with the exact code, never UpCmdMultiRequest
+  // 单个兑换：一个精确兑换码的独立 UpCmdCdKey，绝不使用 UpCmdMultiRequest
   const multiBefore = multiCalls().length;
   const single = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
     code: 'NEWCODE',
@@ -1625,7 +1625,7 @@ test('account CDKEY: single and batch redemption, per-account used records, no g
   assert.deepEqual(single.body.cdkeys.used.map((entry) => entry.code), ['NEWCODE']);
   assert.equal(single.body.cdkeys.used[0]?.usedAt, single.body.results[0]?.usedAt);
 
-  // already used, expired and unknown codes are refused before anything is sent
+  // 已使用、已过期和未知的兑换码会在发送前被拒绝
   const sentBeforeRefusals = cdkeyCalls().length;
   const repeat = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: 'NEWCODE' });
   assert.equal(repeat.status, 409);
@@ -1638,7 +1638,7 @@ test('account CDKEY: single and batch redemption, per-account used records, no g
   assert.match(unknown.body.error, /不在服务端兑换码列表/);
   assert.equal(cdkeyCalls().length, sentBeforeRefusals, 'refused codes send nothing');
 
-  // a transient server refusal is reported per code and NOT recorded as used
+  // 临时的服务器拒绝按兑换码逐个上报，且不记录为已使用
   h.net.state.cdkeyRejects.set('FAILCODE', { state: 172, msg: '服务器繁忙' });
   const failed = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
     code: 'FAILCODE',
@@ -1652,7 +1652,7 @@ test('account CDKEY: single and batch redemption, per-account used records, no g
   assert.ok(failed.body.cdkeys.valid.some((entry) => entry.code === 'FAILCODE'));
   assert.equal(failed.body.cdkeys.used.some((entry) => entry.code === 'FAILCODE'), false);
 
-  // one-click all valid: one individual UpCmdCdKey per code, no game batch; only successes recorded
+  // 一键兑换全部有效码：每个兑换码一个独立 UpCmdCdKey，不使用游戏批量请求；只记录成功项
   const multiBeforeBatch = multiCalls().length;
   const sentBeforeBatch = cdkeyCalls().length;
   const batch = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
@@ -1674,7 +1674,7 @@ test('account CDKEY: single and batch redemption, per-account used records, no g
     'only the successes were recorded for this account',
   );
 
-  // used codes are per game account: another account can still redeem the same code
+  // 已使用记录按游戏账号区分：另一个账号仍可兑换同一兑换码
   const secondId = await h.qrLogin(owner.cookie, 'b');
   await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
   const other = await h.call<AccountCdkeys>('GET', `/api/game/accounts/${secondId}/cdkeys`, owner.cookie);
@@ -1683,7 +1683,7 @@ test('account CDKEY: single and batch redemption, per-account used records, no g
   assert.ok(other.body.valid.some((entry) => entry.code === 'NEWCODE'), 'account 2 has its own used list');
   assert.equal(other.body.valid.some((entry) => entry.code === 'EXPIRED'), false);
 
-  // offline accounts cannot redeem; ownership and validation apply
+  // 离线账号不能兑换；同样应用所有权与校验规则
   assert.equal((await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${secondId}/offline`, owner.cookie)).status, 200);
   const offline = await h.call<ApiError>('POST', `/api/game/accounts/${secondId}/cdkeys/redeem`, owner.cookie, { code: 'NEWCODE' });
   assert.equal(offline.status, 409);
@@ -1704,7 +1704,7 @@ test('account CDKEY: server-declared already-used or invalid codes are recorded 
   await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
   await h.cdkeys.refresh();
 
-  // message says it cannot be reused: recorded as used with the server's exact message
+  // 消息表明无法重复使用时：按服务器返回的原样消息记录为已使用
   h.net.state.cdkeyRejects.set('NEWCODE', { state: 1, msg: '无法重复使用同一个兑换码' });
   const first = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
     code: 'NEWCODE',
@@ -1719,7 +1719,7 @@ test('account CDKEY: server-declared already-used or invalid codes are recorded 
   assert.ok(usedNew);
   assert.equal(usedNew.usedMessage, '无法重复使用同一个兑换码');
 
-  // a terminal state without a telling message (DataExpired 15) is recorded too
+  // 没有明确消息的终态（DataExpired 15）同样会被记录
   h.net.state.cdkeyRejects.set('SOONCODE', { state: 15, msg: '' });
   const second = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
     code: 'SOONCODE',
@@ -1731,14 +1731,14 @@ test('account CDKEY: server-declared already-used or invalid codes are recorded 
   assert.ok(second.body.cdkeys.used.some((entry) => entry.code === 'SOONCODE'));
   assert.equal(second.body.cdkeys.valid.some((entry) => entry.code === 'SOONCODE'), false);
 
-  // once recorded as used, it is not sent again for this account
+  // 一旦记录为已使用，就不会再为该账号发送
   const sentBefore = h.net.requests.filter((request) => request.name === 'UpCmdCdKey').length;
   const repeat = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: 'NEWCODE' });
   assert.equal(repeat.status, 409);
   assert.match(repeat.body.error, /已使用/);
   assert.equal(h.net.requests.filter((request) => request.name === 'UpCmdCdKey').length, sentBefore);
 
-  // a transient refusal with no terminal wording stays available for a retry
+  // 没有终态措辞的临时拒绝会保留以便重试
   h.net.state.cdkeyRejects.set('PERMCODE', { state: 1, msg: '服务器繁忙' });
   const transient = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
     code: 'PERMCODE',
@@ -1812,7 +1812,7 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
   assert.equal(boss.dailyRewardAction.available, true);
   assert.equal(boss.stageRewardAction.available, true);
 
-  // the client only offers 1 or all remaining contributions; anything else is refused unsent
+  // 客户端只提供捐献 1 次或剩余次数；其他数量会被拒绝且不发送请求
   const callsBeforeRefusal = h.net.requests.length;
   const tooMany = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
     kind: 'contribute', type: 1, num: 2,
@@ -1928,7 +1928,7 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
   const detailAfterDiamond = await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie);
   assert.equal(detailAfterDiamond.body.player?.diamond, 6739);
 
-  // a guild-level refusal (`state: 16 NotInGuild`) is returned as ok: false, not applied
+  // 战队级的拒绝（`state: 16 NotInGuild`）以 ok: false 返回，不应用
   h.net.state.guild.contributeFailState = 16;
   const serverRefused = await h.call<GuildActionOutcome>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, {
     kind: 'contribute', type: 2, num: 1,
@@ -1940,13 +1940,13 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
   assert.equal(serverRefused.body.guild.contributes.find((option) => option.type === 2)?.used, 1);
   h.net.state.guild.contributeFailState = undefined;
 
-  // the normal main-page refresh keeps the guild boss panel
+  // 普通的主页刷新会保留战队 BOSS 面板
   assert.equal((await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/refresh`, owner.cookie)).status, 200);
   const afterRefresh = await h.call<AccountGuild>('GET', `/api/game/accounts/${accountId}/guild`, owner.cookie);
   assert.equal(afterRefresh.body.boss?.loaded, true);
   assert.equal(afterRefresh.body.boss?.bossId, 1);
 
-  // offline, ownership and validation
+  // 离线状态、所有权与校验
   assert.equal((await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${accountId}/offline`, owner.cookie)).status, 200);
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/refresh`, owner.cookie)).status, 409);
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, { kind: 'sweep' })).status, 409);
@@ -1958,7 +1958,7 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
 });
 
 test('account guild: resource, membership and stage locks gate the actions', async () => {
-  // not enough diamonds for a diamond contribution: judged unaffordable, nothing sent
+  // 钻石不足以进行钻石捐献：判定为无力承担，不发送任何请求
   const poor = setup();
   (poor.net.state.index.playerPo as Record<string, unknown>).m2 = 10;
   const owner1 = await poor.register('owner1@qq.com');
@@ -1977,7 +1977,7 @@ test('account guild: resource, membership and stage locks gate the actions', asy
   assert.match(poorRefused.body.error, /钻石不足/);
   assert.equal(poor.net.requests.length, poorCalls);
 
-  // not in a guild: only GuildInfo is asked, there is no guild/boss view and no action
+  // 不在战队中：只查询 GuildInfo，没有战队/BOSS 视图，也不允许操作
   const guildless = setup();
   guildless.net.state.guild.guildId = '0';
   const owner2 = await guildless.register('owner2@qq.com');
@@ -2002,7 +2002,7 @@ test('account guild: resource, membership and stage locks gate the actions', asy
   assert.match(guildlessRefused.body.error, /未加入战队/);
   assert.equal(guildless.net.requests.length, guildlessCalls);
 
-  // stage progress below 关卡48: the guild entrance is locked, no guild request goes out
+  // 关卡进度低于 关卡48：战队入口锁定，不发送任何战队请求
   const locked = setup();
   (locked.net.state.index.playerPo as Record<string, unknown>).stageState = '5-0';
   const owner3 = await locked.register('owner3@qq.com');
@@ -2125,7 +2125,7 @@ test('activity and pass rewards: activity stages and monthly fund nodes are clai
   const monthlyAfter = nodeClaim.body.rewards?.passes.find((pass) => pass.kind === 'monthly');
   assert.equal(monthlyAfter?.levels[1]?.cells[0]?.judgment.verdict, 'claimed');
 
-  // a pass item the client would not claim is refused without a request
+  // 客户端不会领取的战令项会被拒绝，且不发送请求
   const callsBefore = h.net.requests.length;
   const refused = await h.call<ApiError>('POST', `${path}/claim`, owner.cookie, {
     kind: 'pass', key: 'monthly:27:2',
@@ -2147,17 +2147,17 @@ test('daily items: judged from the panels, refused like the client, claimed with
     return { ...shown.body, rewards: shown.body.rewards };
   };
   const daily = async () => new Map((await detail()).rewards.daily.map((item) => [item.key, item]));
-  /** The fake server's 星际探索 panel, to move it to another day or another count. */
+  /** 假服务器的 星际探索 面板，用于将其改到另一天或另一个计数。 */
   const idlePanel = () => h.net.state.panels.UpCmdIdleBonusInfo as Record<string, unknown>;
   const claim = (key: string) => h.call<AccountDetail | ApiError>('POST', `${path}/claim`, owner.cookie, { kind: 'daily', key });
   const refresh = () => h.call<AccountDetail>('POST', `${path}/refresh`, owner.cookie);
-  /** What went out since `mark`, the heartbeat left out. */
+  /** 从 `mark` 之后发出的内容，不计心跳。 */
   const sentSince = (mark: number) => h.net.calls.slice(mark).filter((name) => name !== 'UpCmdHeartbeat');
-  /** A request body without its `head`. */
+  /** 去掉 `head` 后的请求体。 */
   const fields = (body: Record<string, unknown>) => Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'head'));
   const last = (name: string) => fields(h.net.requests.filter((request) => request.name === name).at(-1)?.body ?? {});
 
-  // the panels were asked once, right after the login, each with the fields the client gives it
+  // 各面板在登录后立即被查询一次，每个都带上客户端给它的字段
   assert.deepEqual(
     h.net.requests.filter((request) => (PANEL_CALLS as string[]).includes(request.name)).map((request) => [request.name, fields(request.body)]),
     [
@@ -2184,7 +2184,7 @@ test('daily items: judged from the panels, refused like the client, claimed with
   );
   assert.equal(byKey.get('treasureAd:70')?.availableAt, SERVER_NOW + 3_600_000, 'the countdown ends at adsCdTime');
 
-  // what the real client would not claim is refused here, before anything is sent
+  // 真实客户端不会领取的项会在此被拒绝，且不会发送任何请求
   let from = h.net.calls.length;
   for (const key of ['storeFree:3', 'treasureAd:70', 'idleQuickAd']) {
     const refused = await claim(key);
@@ -2196,7 +2196,7 @@ test('daily items: judged from the panels, refused like the client, claimed with
   assert.equal((notListed.body as ApiError).error, '这一项不在每日免费列表里');
   assert.deepEqual(sentSince(from), [], 'nothing went out for a refused claim');
 
-  // each claim sends what its panel sends, applies the answers locally, then asks the index only
+  // 每次领取都会发送对应面板所发的请求，本地应用应答，然后只请求 index
   from = h.net.calls.length;
   assert.equal((await claim('storePeriod:1')).status, 200);
   assert.deepEqual([sentSince(from), last('UpCmdBuyStorePeriod')], [['UpCmdBuyStorePeriod', 'UpCmdIndex'], { id: 1, orderId: '' }]);
@@ -2246,7 +2246,7 @@ test('daily items: judged from the panels, refused like the client, claimed with
     { message: '', presetMessage: '三亿手机的忠实陪伴！' }, {},
   ], 'the first preset danmaku, as the client sends it');
 
-  // the ad-gated items send the same requests the client sends once its video is over; no privilege needed here
+  // 需要看广告的项会发送客户端看完视频后所发的相同请求；此处不需要特权
   from = h.net.calls.length;
   assert.equal((await claim('storeFree:4')).status, 200);
   assert.deepEqual(
@@ -2277,7 +2277,7 @@ test('daily items: judged from the panels, refused like the client, claimed with
   );
   assert.equal((await daily()).get('idleQuickAd')?.judgment.verdict, 'claimed', 'three ad quick explorations a day');
 
-  // no claim asked the panels again: what was left unclaimed is the rest of the free goods and the cooling down
+  // 没有任何领取再次查询面板：剩下未领的只有剩余免费商品和冷却中的项
   const left = await daily();
   assert.deepEqual(
     [...left.values()].filter((item) => item.judgment.verdict === 'claimable').map((item) => item.key),
@@ -2291,7 +2291,7 @@ test('daily items: judged from the panels, refused like the client, claimed with
     );
   }
 
-  // refresh asks the index and sends the main-page batch again
+  // 刷新会请求 index 并再次发送主页批量请求
   from = h.net.calls.length;
   assert.equal((await refresh()).status, 200);
   assert.deepEqual(sentSince(from), ['UpCmdIndex', MAIN_PAGE_CALL]);
@@ -2301,7 +2301,7 @@ test('daily items: judged from the panels, refused like the client, claimed with
     'the server says what the claims applied locally',
   );
 
-  // a panel the server will not answer leaves its items unknown, and unknown is never claimed
+  // 服务器不应答的面板会让其项目保持 unknown，而 unknown 永不领取
   h.net.state.failPanels.add('UpCmdTurnTableShow');
   assert.equal((await refresh()).status, 200);
   assert.deepEqual((await daily()).get('wheel')?.judgment, { verdict: 'unknown', reason: '服务器没有下发转盘数据（DownCmdTurnTableShow）' });
@@ -2309,9 +2309,9 @@ test('daily items: judged from the panels, refused like the client, claimed with
   assert.equal((await claim('wheel')).status, 409);
   assert.deepEqual(sentSince(from), []);
 
-  // a claim the server refuses: part of it may have gone out, so the panels are read again before the failure
+  // 服务器拒绝的领取：部分请求可能已发出，因此在失败前会重新读取面板
   h.net.state.failPanels.clear();
-  idlePanel().quickFreeCnt = 0; // a new day
+  idlePanel().quickFreeCnt = 0; // 新的一天
   assert.equal((await refresh()).status, 200);
   assert.equal((await daily()).get('idleQuick')?.judgment.verdict, 'claimable');
   h.net.state.failCommands.add('UpCmdGainQuickIdleBonus');
@@ -2322,8 +2322,8 @@ test('daily items: judged from the panels, refused like the client, claimed with
   assert.deepEqual(sentSince(from), ['UpCmdGainQuickIdleBonus', MAIN_PAGE_CALL]);
   assert.equal((await daily()).get('idleQuick')?.judgment.verdict, 'claimable', 'nothing was applied locally');
 
-  // with the privilege card's 「免看广告得奖励」 one 商店 take is the whole rest of the day, and the
-  // free quick exploration count goes up by one (so the ad button is back after two free ones)
+  // 拥有特权卡的 「免看广告得奖励」 时，商店 一次领取即拿走当天剩余全部，且
+  // 免费快速探索次数加一（因此两次免费后广告按钮再次出现）
   h.net.state.failCommands.clear();
   h.net.state.panels.UpCmdPrivilegeCardInfo = {
     privilegeCards: [{ id: 1, activating: true, days: 30, dailyCnt: 0, deadline: SERVER_NOW + 30 * 86_400_000 }],
@@ -2358,7 +2358,7 @@ test('daily items: judged from the panels, refused like the client, claimed with
   assert.equal((await claim('idleQuickAd')).status, 200);
   assert.deepEqual([sentSince(from), last('UpCmdGainQuickIdleBonus')], [['UpCmdGainQuickIdleBonus', 'UpCmdIndex'], { type: 1 }]);
 
-  // a player who has not reached 关卡 16 yet: 十年集结 is locked and its panel is not in the batch
+  // 尚未到达 关卡 16 的玩家：十年集结 处于锁定状态，其面板不在批量请求中
   (h.net.state.index.playerPo as Record<string, unknown>).stageState = '1-1';
   from = h.net.calls.length;
   const rookieId = await h.qrLogin(owner.cookie, 'b');
@@ -2412,7 +2412,7 @@ test('a failed online asks for a QR re-login on the same device id, not a new ac
   assert.match(failed.body.error, /请重新扫码登录/);
   assert.equal(h.store.gameAccounts().length, 1);
 
-  // a re-login on this account reuses its device id and refreshes its token
+  // 该账号重新登录会复用其设备 ID 并刷新 token
   const started = await h.call<QrResult>('POST', `/api/game/accounts/${accountId}/relogin`, owner.cookie);
   assert.equal(started.status, 200);
   const provider = h.qrs.at(-1);
@@ -2446,7 +2446,7 @@ test('re-login scanning a different SDK user adds a new row sharing the device i
   const provider = h.qrs.at(-1);
   assert.ok(provider);
   assert.equal(provider.options.deviceId, deviceId, 're-login uses the account\'s device id');
-  provider.finish('b'); // a different SDK user
+  provider.finish('b'); // 不同的 SDK 用户
   const success = await waitFor(() =>
     h.events.find(
       (event) => event.kind === 'qr' && (event.data as QrState).id === started.body.qr.id && (event.data as QrState).status === 'success',
@@ -2476,7 +2476,7 @@ test('a heartbeat answered with state 16 takes the account offline', async () =>
   const h = setup({ heartbeatOptions: { timers } });
   const owner = await h.register('owner@qq.com');
   const accountId = await h.qrLogin(owner.cookie, 'a');
-  // the first heartbeat goes out normally, then the server says the session is gone
+  // 第一次心跳正常发出，之后服务器表示会话已失效
   timers.run();
   await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
   assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie)).body.account.online, true);
@@ -2501,7 +2501,7 @@ test('an online account with no console operations goes offline automatically', 
   assert.equal(h.store.gameAccounts().length, 1);
   assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie)).body.account.online, true);
 
-  // reading the detail of an account counts as activity: the timer starts from the last operation
+  // 读取账号详情算作活动：计时器从最后一次操作开始
   const offline = await waitFor(() =>
     h.events.find(
       (event) => event.kind === 'account' &&
@@ -2517,7 +2517,7 @@ test('an online account with no console operations goes offline automatically', 
 });
 
 test('a console user leaving takes only their own accounts offline, with a reconnect grace', async () => {
-  const h = setup({ idleOfflineMs: 60 * 60 * 1000, presenceGraceMs: 60 }); // no idle timeout here
+  const h = setup({ idleOfflineMs: 60 * 60 * 1000, presenceGraceMs: 60 }); // 此处不涉及空闲超时
   const owner = await h.register('owner@qq.com');
   const other = await h.register('other@qq.com');
   const ownedId = await h.qrLogin(owner.cookie, 'a');
@@ -2527,7 +2527,7 @@ test('a console user leaving takes only their own accounts offline, with a recon
   const stopOwner = h.bus.subscribe(() => undefined, 0, owner.user.id);
   const stopOther = h.bus.subscribe(() => undefined, 0, other.user.id);
 
-  // the stream of an SPA page switch closes and reopens within the grace: the session survives
+  // SPA 页面切换的流在宽限期内关闭并重开：会话得以保留
   stopOwner();
   const backOwner = h.bus.subscribe(() => undefined, 0, owner.user.id);
   await new Promise((resolve) => setTimeout(resolve, 150));
@@ -2539,7 +2539,7 @@ test('a console user leaving takes only their own accounts offline, with a recon
     'a reconnect within the grace cancels the disconnect',
   );
 
-  // the other user really leaves: only their own account goes offline, the owner keeps theirs
+  // 另一个用户确实离开：只有其自己的账号下线，所有者保留其账号
   stopOther();
   const offline = await waitFor(() =>
     h.events.find((event) => event.kind === 'account' &&
@@ -2550,7 +2550,7 @@ test('a console user leaving takes only their own accounts offline, with a recon
   assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${ownedId}`, owner.cookie)).body.account.online, true,
     'another user connected does not matter, and the owner still has a stream');
 
-  backOwner(); // the owner's last stream closes past the grace: their account goes offline
+  backOwner(); // 所有者的最后一条流在超过宽限期后关闭：其账号下线
   const offlineOwner = await waitFor(() =>
     h.events.find((event) => event.kind === 'account' &&
       (event.data as AccountEventData).accountId === ownedId &&

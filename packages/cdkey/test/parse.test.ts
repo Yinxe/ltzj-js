@@ -28,15 +28,15 @@ test('parseEnvelope: anything else is RunJS saying no, or not the answer', () =>
 
 test('parseExpiry: 永久, a date, and what cannot be read', () => {
   assert.deepEqual(parseExpiry('永久'), { permanent: true, text: '永久' });
-  // the day counts as a whole, in Beijing time: 2026/12/31 ends at 2027-01-01T00:00:00+08:00
+  // 这一天按北京时间整体计算：2026/12/31 在 2027-01-01T00:00:00+08:00 结束
   assert.deepEqual(parseExpiry('2026/12/31'), {
     permanent: false, text: '2026/12/31', date: '2026-12-31', endsAt: Date.UTC(2026, 11, 31, 16),
   });
-  // `-` and `.` between the parts, unpadded, with blanks around
+  // 各部分之间可用 `-` 和 `.`，可不补零，前后可有空白
   assert.equal(parseExpiry('2027-1-31')?.endsAt, Date.UTC(2027, 0, 31, 16));
   assert.equal(parseExpiry('2027.01.31')?.endsAt, Date.UTC(2027, 0, 31, 16));
   assert.equal(parseExpiry(' 2026/1/5 ')?.date, '2026-01-05');
-  // a day that does not exist, another wording, nothing
+  // 不存在的日期、其他写法、空值
   assert.deepEqual(parseExpiry('2026/02/30'), { permanent: false, text: '2026/02/30' });
   assert.deepEqual(parseExpiry('12月31日'), { permanent: false, text: '12月31日' });
   assert.deepEqual(parseExpiry(undefined), { permanent: false, text: '' });
@@ -56,15 +56,15 @@ test('parseCdkeys reads the list of 2026-12-26', () => {
     assert.ok(found, code);
     return found;
   };
-  // `r` is aligned with `rewardKeyMap`: the two filled slots are the first two
+  // `r` 与 `rewardKeyMap` 对齐：填充的两个槽位是前两个
   assert.deepEqual(byCode('vip111'), {
     code: 'vip111', rewards: [{ name: '钻石', amount: 20 }, { name: '金币', amount: 2000 }],
     expiry: { permanent: true, text: '永久' }, isNew: false,
   });
-  // empty slots are left out where they are
+  // 空槽位在各自位置被略过
   assert.deepEqual(byCode('vip222').rewards, [{ name: '体力', amount: 50 }, { name: '扫荡卡', amount: 10 }]);
   assert.deepEqual(byCode('vip333').rewards, [{ name: '银钥匙', amount: 10 }, { name: '金钥匙', amount: 1 }]);
-  // a dated code with its note
+  // 带日期和备注的兑换码
   assert.deepEqual(byCode('rBoMjEUS'), {
     code: 'rBoMjEUS',
     rewards: [
@@ -74,7 +74,7 @@ test('parseCdkeys reads the list of 2026-12-26', () => {
     expiry: { permanent: false, text: '2026/12/31', date: '2026-12-31', endsAt: Date.UTC(2026, 11, 31, 16) },
     note: '6烈火,6圣光,6灰烬,6小矿石', isNew: false,
   });
-  // `n` marks the new ones; the order of the source is kept
+  // `n` 标记新增项；保留源数据的顺序
   assert.deepEqual(document.codes.filter((code) => code.isNew).map((code) => code.code), ['FFkCg5H7', 'ZikLZKIk', 'BZClRsVp']);
   assert.equal(document.codes[0]?.code, 'vip111');
   assert.equal(document.codes.at(-1)?.code, 'BZClRsVp');

@@ -1,21 +1,21 @@
-// Our own jittered batch for redeeming codes: one `UpCmdCdKey` per code, never the game's
-// `UpCmdMultiRequest` (the client only wraps its main-page requests in that). Up to `concurrency`
-// requests are started at once, each after its own random pause; the protocol layer's front queue
-// still sends them one at a time on the single connection, as the client's own connection does.
+// 我们自己实现带随机抖动的兑换码批次：每个兑换码一个 `UpCmdCdKey`，绝不用游戏的
+// `UpCmdMultiRequest`（客户端只把主页请求包在其中）。最多同时启动 `concurrency`
+// 个请求，每个请求前有各自的随机停顿；协议层的前置队列仍会在单一连接上
+// 逐个发送它们，与客户端自己的连接行为一致。
 
 import { describeFailure } from '@ltzj/protocol';
 import type { CdkeyRedeemResult } from '../../shared/schemas.ts';
 
 export interface JitterBatchOptions {
-  /** How many requests may be waiting/started at once; default 3. */
+  /** 同时等待/启动的请求数上限；默认 3。 */
   concurrency?: number;
-  /** Shortest random pause before a request; default 80 ms. */
+  /** 请求前最短随机停顿；默认 80 毫秒。 */
   minDelayMs?: number;
-  /** Longest random pause before a request; default 260 ms. */
+  /** 请求前最长随机停顿；默认 260 毫秒。 */
   maxDelayMs?: number;
-  /** `[0, 1)`, default `Math.random`. */
+  /** `[0, 1)`，默认 `Math.random`。 */
   random?: () => number;
-  /** Default `setTimeout`; tests pass their own. */
+  /** 默认 `setTimeout`；测试会传入自己的实现。 */
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -26,8 +26,8 @@ const defaultSleep = (ms: number): Promise<void> =>
   });
 
 /**
- * Runs `send` for every code in a small concurrent pool with a random pause per request. Results are
- * returned in the order of `codes`, one per code, even when a send throws.
+ * 以小型并发池对每个兑换码运行 `send`，每个请求带随机停顿。结果按 `codes` 的顺序
+ * 返回，每个兑换码一个，即使某次 send 抛出异常。
  */
 export async function redeemCdkeys(
   codes: readonly string[],

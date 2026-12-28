@@ -1,23 +1,23 @@
-// What the server tells every connected browser: publish once, every subscriber gets it. The last
-// events are kept, so that a subscriber that reconnects (EventSource does that by itself, with
-// `Last-Event-ID`) gets what it missed instead of a gap.
+// 服务端向每个连接的浏览器广播的内容：发布一次，所有订阅者都能收到。最近的事件会保留，
+// 以便订阅者重连时（EventSource 会自行携带 `Last-Event-ID` 这样做）拿到错过的事件，
+// 而不是出现缺口。
 
 import type { ServerEvent } from '../shared/schemas.ts';
 
 export type EventListener = (event: ServerEvent) => void;
 
-/** Called when a console user's connected event streams cross between zero and one or more. */
+/** 控制台用户连接的事件流在零与一个或多个之间切换时调用。 */
 export type UserPresenceListener = (userId: number, online: boolean) => void;
 
 export interface EventBusOptions {
-  /** How many past events a new or reconnecting subscriber can be given. Default 200. */
+  /** 新订阅者或重连订阅者可以收到多少条历史事件。默认 200。 */
   history?: number;
 }
 
 export class EventBus {
   readonly history: number;
   #listeners = new Set<EventListener>();
-  /** Open event streams per console user; anonymous streams are not tracked. */
+  /** 每个控制台用户打开的事件流数量；匿名流不跟踪。 */
   #userStreams = new Map<number, number>();
   #presenceListeners = new Set<UserPresenceListener>();
   #past: ServerEvent[] = [];
@@ -31,17 +31,17 @@ export class EventBus {
     return this.#listeners.size;
   }
 
-  /** The events kept from before, oldest first. */
+  /** 之前保留的事件，最早的在前。 */
   pastEvents(): ServerEvent[] {
     return [...this.#past];
   }
 
   /**
-   * Calls `listener` for every event from now on, first with the kept ones after `after` (the id of
-   * the last event it has seen). `userId` marks the stream as a connection of that console user so
-   * that `onUserPresence` can tell when they leave; anonymous streams are not tracked. `filter`
-   * narrows what the listener is given (the game stream passes only the events owned by that user).
-   * Returns what stops the calls.
+   * 从现在起对每个事件调用 `listener`，首先补发 `after`（它见过的最后一条事件 id）之后保留的事件。
+   * `userId` 将该流标记为该控制台用户的连接，以便 `onUserPresence` 判断其何时离开；
+   * 匿名流不跟踪。
+   * `filter` 缩小传给 listener 的事件范围（游戏流只传属于该用户的事件）。
+   * 返回一个用于停止调用的函数。
    */
   subscribe(
     listener: EventListener,
@@ -77,7 +77,7 @@ export class EventBus {
     };
   }
 
-  /** Called when a user's stream count crosses between zero and one or more (presence tracking). */
+  /** 用户的流数量在零与一个或多个之间切换时调用（在线状态跟踪）。 */
   onUserPresence(listener: UserPresenceListener): () => void {
     this.#presenceListeners.add(listener);
     return () => {

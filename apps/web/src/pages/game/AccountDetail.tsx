@@ -1,6 +1,6 @@
-// One game account in detail. The page is a module shell: desktop shows a sticky module nav on
-// the left, mobile opens that nav in a slide-in drawer. Each module owns one panel and can be
-// added to MODULES without changing the page header, actions or navigation layout.
+// 单个游戏账号详情。页面是一个模块外壳：桌面端在左侧显示吸顶的模块导航，
+// 移动端则将导航放在滑入式抽屉中。每个模块拥有一个面板，可以直接
+// 加入 MODULES，无需修改页头、操作区或导航布局。
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
@@ -40,7 +40,7 @@ type ModuleId = 'account' | 'player' | 'rewards' | 'shop' | 'guild' | 'cdkey' | 
 const MODULE_IDS: readonly ModuleId[] = ['account', 'player', 'rewards', 'shop', 'guild', 'cdkey', 'sweep', 'logs', 'more'];
 const MODULE_DEFAULT: ModuleId = 'account';
 
-/** `?module=` of the route: the module a link (the overview shortcuts) opens; unknown values fall back. */
+/** 路由的 `?module=`：链接（概览快捷方式）指向要打开的模块；未知值回退到默认。 */
 function moduleOf(value: string | null): ModuleId {
   return value !== null && (MODULE_IDS as readonly string[]).includes(value) ? (value as ModuleId) : MODULE_DEFAULT;
 }
@@ -50,11 +50,11 @@ interface ModuleDef {
   label: string;
   icon: LucideIcon;
   tone: IconTone;
-  /** Set for slots that do not have a working module behind them yet. */
+  /** 用于尚无可用模块支撑的占位项。 */
   placeholder?: string;
 }
 
-/** The module list of the account detail. Add a new entry here (and render it below) to extend. */
+/** 账号详情的模块列表。在此新增条目（并在下方渲染）即可扩展。 */
 const MODULES: readonly ModuleDef[] = [
   { id: 'account', label: '账号信息', icon: UserRound, tone: 'sky' },
   { id: 'player', label: '玩家数据', icon: ChartColumn, tone: 'emerald' },
@@ -92,7 +92,7 @@ function claimKey(input: ClaimInput): string {
   return `mail:${input.id}`;
 }
 
-/** The name of what a claim action is for, used in the toast notification. */
+/** 领取操作对应的名称，用于 Toast 通知。 */
 function claimLabel(input: ClaimInput, rewards: AccountRewards | null): string {
   if (rewards === null) return '奖励';
   if (input.kind === 'reward') {
@@ -134,8 +134,8 @@ function mergeLogs(a: readonly GameLogEntry[], b: readonly GameLogEntry[]): Game
 }
 
 /**
- * The game server's time, ticking: the detail's `serverNow`, plus what passed on this machine
- * since it arrived. `undefined` without an anchor; `active` off stops the clock when nothing counts down.
+ * 走动的游戏服务器时间：详情中的 `serverNow`，加上其到达后本机流逝的时间。
+ * 没有基准值时为 `undefined`；`active` 关闭时停止计时（没有倒计时时）。
  */
 function useServerClock(serverNow: number | undefined, active: boolean): number | undefined {
   const anchor = useMemo(() => (serverNow === undefined ? undefined : { server: serverNow, local: Date.now() }), [serverNow]);
@@ -300,14 +300,14 @@ export function AccountDetail() {
     refetchInterval: 60_000,
   });
   const status = detail.error instanceof ApiError ? detail.error.status : undefined;
-  // the ticking server clock for the daily items' countdowns, ticking only while something counts down;
-  // a hook, so it has to run before the early returns below, whatever the query's state
+  // 用于每日条目倒计时的走动服务器时钟，仅在有倒计时时走动；
+  // 这是一个 hook，因此无论查询处于什么状态，都必须在下方提前返回之前运行
   const clock = useServerClock(
     detail.data?.serverNow,
     detail.data?.rewards?.daily.some((item) => item.availableAt !== undefined) ?? false,
   );
 
-  // a new account route starts on the first module again
+  // 新的账号路由会重新从第一个模块开始
   useEffect(() => {
     setModulesOpen(false);
     setLogs([]);
@@ -318,7 +318,7 @@ export function AccountDetail() {
     setReloginError(undefined);
   }, [id]);
 
-  // the stored log buffer fills the page before the SSE connection sees the next frame
+  // 先由已存储的日志缓冲填充页面，再等待 SSE 连接收到下一帧
   useEffect(() => {
     if (!validId) return;
     let cancelled = false;
@@ -334,7 +334,7 @@ export function AccountDetail() {
     };
   }, [id, validId]);
 
-  // the drawer is only the mobile navigation; close it if the layout grows to desktop
+  // 抽屉仅用于移动端导航；若布局变为桌面端则将其关闭
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 1024px)');
     const closeOnDesktop = (): void => {
@@ -348,8 +348,8 @@ export function AccountDetail() {
     if (event.kind === 'relogin-added') {
       const data = event.data as ReloginAddedData;
       if (data.accountId !== id) return;
-      // the QR scanned another SDK user: a new row sharing this account's device id was added,
-      // so jump straight to that account's detail page
+      // 二维码扫到了另一个 SDK 用户：新增了一行共享此账号设备 id 的记录，
+      // 因此直接跳转到该账号的详情页
       setReloginOpen(false);
       setReloginQr(undefined);
       setNeedsRelogin(false);
@@ -421,8 +421,8 @@ export function AccountDetail() {
     onError: (err, kind) => {
       const message = errorText(err);
       setActionError(message);
-      // a failed autoLogin means the stored SDK token is no longer good: prompt a QR re-login on
-      // this account (keeping its device id), not 「扫码登录」 which would add another account
+      // autoLogin 失败意味着已存储的 SDK token 已失效：提示对此账号进行
+      // 重新扫码登录（保留其设备 id），而不是会新增账号的「扫码登录」
       if (kind === 'online') setNeedsRelogin(true);
       toast.add({
         title: kind === 'online' ? '上线失败' : '下线失败',

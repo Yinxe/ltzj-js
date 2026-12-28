@@ -1,5 +1,5 @@
-// Dark by default, like the console theme; the choice is kept in localStorage, and index.html
-// reads it before the first paint so that there is no flash.
+// 默认深色，与控制台主题一致；所选主题保存在 localStorage 中，
+// index.html 会在首次绘制前读取它，因此不会闪烁。
 
 import { Moon, Sun } from 'lucide-react';
 import { useState } from 'react';
@@ -21,7 +21,7 @@ export function ThemeToggle() {
         try {
           localStorage.setItem(STORAGE_KEY, next ? 'dark' : 'light');
         } catch {
-          // without localStorage the theme still switches, it just does not stick
+          // 没有 localStorage 时主题仍可切换，只是不会被记住
         }
       }}
     >

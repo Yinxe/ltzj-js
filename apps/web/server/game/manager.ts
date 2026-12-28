@@ -1,7 +1,7 @@
-// The game layer of the web console: QR login (via @ltzj/wechat-qr), the accounts in SQLite, their
-// online sessions (one ProtocolClient + Features + heartbeat per account), the CDN announcements and
-// the catalog's version numbers. Nothing here is tied to a port or a request, so the tests drive it
-// with a fake ns, a fake fetch and a fake QR provider.
+// Web 控制台的游戏层：扫码登录（通过 @ltzj/wechat-qr）、SQLite 中的账号、
+// 其在线会话（每个账号一个 ProtocolClient + Features + 心跳）、CDN 公告和
+// 目录数据的版本号。这里的任何内容都不绑定到端口或请求，因此测试用假的 ns、
+// 假的 fetch 和假的二维码提供者来驱动它。
 
 import { randomBytes } from 'node:crypto';
 import { isExpired } from '@ltzj/cdkey';
@@ -34,7 +34,7 @@ import {
   accountRewards, indexNickname, parseJson, parsePanels, parseSelf, playerSummary, recordOf, selfFromFriendList, stageCountsOf,
 } from './snapshot.ts';
 
-/** What the QR login emits; `WeChatQrLogin` is the real one, tests pass their own. */
+/** 扫码登录发出的事件；`WeChatQrLogin` 是真实实现，测试会传入自己的实现。 */
 export interface QrProviderEvents {
   qrcode: (code: QrCodeEvent) => void;
   scanned: () => void;
@@ -49,30 +49,30 @@ export interface QrProvider {
 export interface GameManagerOptions {
   store: Store;
   bus: EventBus;
-  /** Default: `loadNs()` from @ltzj/ns, loaded once on first use. */
+  /** 默认：来自 @ltzj/ns 的 `loadNs()`，首次使用时加载一次。 */
   ns?: () => Promise<Ns>;
-  /** Tests only: replaces the fetch of the protocol, the QR login and the notices. */
+  /** 仅测试用：替换协议、扫码登录和公告的 fetch。 */
   fetch?: Fetch;
-  /** Default: `new WeChatQrLogin(options)`. */
+  /** 默认：`new WeChatQrLogin(options)`。 */
   qrFactory?: (options: WeChatQrLoginOptions) => QrProvider;
-  /** Default: `new UgClient(credentials, { fetch })`. Tests can inject a fake. */
+  /** 默认：`new UgClient(credentials, { fetch })`。测试可以注入假的实现。 */
   ugFactory?: (credentials: UgCredentials) => Pick<UgClient, 'autoLogin'>;
   logger?: Logger;
   now?: () => number;
-  /** How long notices are cached, default 60 s. */
+  /** 公告缓存多久，默认 60 秒。 */
   noticesTtlMs?: number;
-  /** How long without console operations before an online account is taken offline; default 5 min. */
+  /** 在线账号多久没有控制台操作后自动下线；默认 5 分钟。 */
   idleOfflineMs?: number;
-  /** How long a console user may have no event stream before their accounts go offline; default 10 s. */
+  /** 控制台用户多久没有事件流后其账号下线；默认 10 秒。 */
   presenceGraceMs?: number;
   /**
-   * Pacing of the post-login `ClientPipeline`; default its own (80–260 ms, like the client).
-   * Tests pass `false`.
+   * 登录后 `ClientPipeline` 的节奏控制；默认使用其自身设置（80–260 毫秒，与客户端一致）。
+   * 测试传入 `false`。
    */
   pacing?: Pacing | false;
-  /** Options of the per-account heartbeat; tests inject manual timers. */
+  /** 每个账号心跳的选项；测试会注入手动定时器。 */
   heartbeatOptions?: HeartbeatOptions;
-  /** The server-side cdkey catalog; default an unstarted `CdkeyService` over the same store. */
+  /** 服务端兑换码目录；默认是基于同一 store 的未启动 `CdkeyService`。 */
   cdkeys?: CdkeyService;
 }
 
@@ -81,16 +81,16 @@ interface OnlineAccount {
   ownerId: number;
   protocol: ProtocolClient;
   features: Features;
-  /** Stops this account's protocol log listeners. */
+  /** 停止此账号的协议日志监听器。 */
   offTraffic: () => void;
   since: number;
-  /** `PlayerData.isReturnPlayer`: `DownCmdLogin.playerReturnBaseData.returnState > 0`. */
+  /** `PlayerData.isReturnPlayer`：`DownCmdLogin.playerReturnBaseData.returnState > 0`。 */
   returnPlayer: boolean;
-  /** `GuildMgr.guildId`: updated from each main-page `DownCmdGuildInfo`, `"0"` when guildless. */
+  /** `GuildMgr.guildId`：从每次主页 `DownCmdGuildInfo` 更新，无战队时为 `"0"`。 */
   guildId: string;
-  /** `sysMsgs` the heartbeat has delivered, by id. */
+  /** 心跳已投递的 `sysMsgs`，按 id 保存。 */
   messages: Map<number, unknown>;
-  /** Unix ms of the last console operation for this account; drives idle auto-offline. */
+  /** 此账号最近一次控制台操作的 Unix 毫秒时间；驱动空闲自动下线。 */
   lastActiveAt: number;
 }
 
@@ -98,15 +98,15 @@ interface QrEntry {
   state: QrState;
   ownerId: number;
   /**
-   * The `ug_device_id` of this QR attempt: a fresh one for `add` (the new account's own id), or the
-   * existing account's id for `relogin` so a re-scan keeps its device identity.
+   * 本次扫码尝试的 `ug_device_id`：`add` 时为新的 id（新账号自己的 id），`relogin` 时为
+   * 现有账号的 id，以便重新扫码后保留设备身份。
    */
   deviceId: string;
-  /** The account row to refresh in `relogin` mode; `undefined` in `add` mode. */
+  /** 在 `relogin` 模式下要刷新的账号行；`add` 模式下为 `undefined`。 */
   relogin?: GameAccountRow;
   qr?: QrProvider;
   features?: Features;
-  /** Protocol logs before the QR login has an account id; flushed once the row is saved. */
+  /** 扫码登录拿到账号 id 之前的协议日志；该行保存后冲刷。 */
   offTraffic?: () => void;
   flushLogs?: (accountId: number) => void;
   cancelled: boolean;
@@ -115,18 +115,18 @@ interface QrEntry {
 
 type GameLogInput = Omit<GameLogEntry, 'id' | 'accountId'>;
 
-  /** How long a finished QR login stays readable through `GET /api/game/qr/:id`. */
+  /** 已完成的扫码登录在 `GET /api/game/qr/:id` 中可读多久。 */
 const QR_KEEP_MS = 30 * 60 * 1000;
 const DEFAULT_NOTICES_TTL_MS = 60 * 1000;
-/** An online account with no console activity for this long is taken offline automatically. */
+/** 在线账号超过此时间没有控制台活动会自动下线。 */
 const IDLE_OFFLINE_MS = 5 * 60 * 1000;
-/** How often idle sessions are checked. */
+/** 多久检查一次空闲会话。 */
 const IDLE_CHECK_MS = 60 * 1000;
-/** How long a console user may stay away before their online accounts go offline. */
+/** 控制台用户离开多久后其在线账号下线。 */
 const PRESENCE_GRACE_MS = 10_000;
-/** How many protocol log frames are kept per account in process memory. */
+/** 进程内存中每个账号保留多少条协议日志帧。 */
 const MAX_GAME_LOGS = 300;
-/** Bodies are compact JSON; anything longer is cut so a main-page batch cannot flood SSE. */
+/** 请求体是紧凑 JSON；过长会被截断，避免主页批次刷爆 SSE。 */
 const MAX_LOG_BODY_CHARS = 12_000;
 
 function logBody(value: unknown): string {
@@ -139,7 +139,7 @@ function logBody(value: unknown): string {
   return text.length > MAX_LOG_BODY_CHARS ? `${text.slice(0, MAX_LOG_BODY_CHARS)}…(${text.length} chars)` : text;
 }
 
-/** What to call a response: the request's down command when ids match, else the command with that down id. */
+/** 如何称呼一次应答：id 匹配时用请求的 down 命令，否则用具有该 down id 的命令。 */
 function downCommandName(protocol: ProtocolClient, event: ResponseEvent): string {
   const id = event.response.head?.cmdId;
   const ok = event.response.head?.success === true && (event.response.head.state === undefined || event.response.head.state === 0);
@@ -152,13 +152,13 @@ function downCommandName(protocol: ProtocolClient, event: ResponseEvent): string
 
 const stoppedError = (err: unknown): boolean => err instanceof QrLoginError && err.code === 'stopped';
 
-/** `PlayerData.isReturnPlayer` off `DownCmdLogin.playerReturnBaseData`. */
+/** 根据 `DownCmdLogin.playerReturnBaseData` 判断 `PlayerData.isReturnPlayer`。 */
 function isReturnPlayer(login: LoginOutcome['login']): boolean {
   const base = recordOf(login.playerReturnBaseData);
   return Number(base.returnState) > 0;
 }
 
-/** The claimable verdict of a pass cell / quick claim / task key. */
+/** 战令格子/快捷领取/任务 key 的可领取判定。 */
 function passClaimJudgement(passes: readonly BattlePassView[], key: string): ClaimJudgement | undefined {
   for (const pass of passes) {
     const claim = pass.claims.find((entry) => entry.key === key);
@@ -174,9 +174,9 @@ function passClaimJudgement(passes: readonly BattlePassView[], key: string): Cla
 }
 
 /**
- * Server refusals that mean the code itself is already used / expired / invalid / unknown (as
- * opposed to a transient refusal like a busy server, a lost session or a transport failure).
- * Per the console's rule these are recorded as used for the account too, with the server's message.
+ * 表示兑换码本身已使用 / 过期 / 无效 / 未知的服务端拒绝（区别于服务器繁忙、
+ * 会话丢失或传输失败等暂时性拒绝）。按控制台规则，这些也会连同服务端消息一起
+ * 记为账号已使用。
  */
 const CDKEY_FINAL_STATES: ReadonlySet<number> = new Set([
   15, // DataExpired
@@ -193,7 +193,7 @@ function isCdkeyFinalRefusal(response: GameResponse): boolean {
   return CDKEY_FINAL_MESSAGE.test(message);
 }
 
-/** New codes first, then latest expiry first; permanent codes go after dated ones. */
+/** 新兑换码优先，其次按到期时间从晚到早；永久兑换码排在有时限的之后。 */
 function compareCdkeys(left: AccountCdkey, right: AccountCdkey): number {
   if (left.isNew !== right.isNew) return Number(right.isNew) - Number(left.isNew);
   const first = left.expiry.endsAt;
@@ -206,12 +206,12 @@ function compareCdkeys(left: AccountCdkey, right: AccountCdkey): number {
   return left.code.localeCompare(right.code);
 }
 
-/** A response's body without `head`: what the client's handlers read as `e.data`. */
+/** 去掉 `head` 后的应答体：客户端处理器读取的 `e.data`。 */
 function responseBody(response: GameResponse): Record<string, unknown> {
   return bodyOf(response as unknown as Record<string, unknown>) as Record<string, unknown>;
 }
 
-/** `GuildNetResultState` (`GuildEnum.ts`) messages the console can meet on a guild request. */
+/** `GuildNetResultState`（`GuildEnum.ts`）中控制台可能遇到的战队请求消息。 */
 const GUILD_STATE_MESSAGES: Readonly<Record<number, string>> = {
   1: '战队名称不合法',
   2: '战队名称重复',
@@ -248,9 +248,9 @@ export class GameManager implements GameService {
   readonly #pacing: Pacing | false | undefined;
   readonly #heartbeatOptions: HeartbeatOptions | undefined;
   readonly #cdkeys: CdkeyService;
-  /** Accounts with a redemption call in progress; one batch at a time per account. */
+  /** 正在进行兑换调用的账号；每个账号同一时间只允许一个批次。 */
   readonly #redeemLocks = new Set<number>();
-  /** Accounts with a guild operation in progress; one at a time per account. */
+  /** 正在进行战队操作的账号；每个账号同一时间只允许一个操作。 */
   readonly #guildLocks = new Set<number>();
 
   #nsPromise: Promise<Ns> | undefined;
@@ -264,7 +264,7 @@ export class GameManager implements GameService {
   #logSeq = 1;
   readonly #idleTimer: ReturnType<typeof setInterval>;
   readonly #unsubscribePresence: () => void;
-  /** Per-user grace timers: userId → what cancels the pending disconnect-offline. */
+  /** 每个用户的宽限定时器：userId → 用于取消待执行的下线操作。 */
   readonly #awayTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
   constructor(options: GameManagerOptions) {
@@ -288,10 +288,10 @@ export class GameManager implements GameService {
     });
     this.#idleTimer = setInterval(() => this.#sweepIdle(), Math.min(IDLE_CHECK_MS, Math.max(100, this.#idleOfflineMs / 2)));
     this.#idleTimer.unref();
-    // When a console user's last event stream closes (tab closed, network lost, client crashed),
-    // take *their* online accounts offline once a short grace has passed. The grace covers an SPA
-    // page switch, where the old stream closes a moment before the new one opens; another user's
-    // presence does not keep this user's sessions alive, and vice versa.
+    // 当控制台用户的最后一条事件流关闭时（关闭标签页、网络丢失、客户端崩溃），
+    // 短暂宽限期后让*该用户的*在线账号下线。宽限期覆盖 SPA 页面切换的情况：
+    // 旧流关闭后片刻新流才打开；其他用户的在线状态不会保持此用户的会话存活，
+    // 反之亦然。
     this.#unsubscribePresence = this.#bus.onUserPresence((userId, online) => {
       const pending = this.#awayTimers.get(userId);
       if (pending !== undefined) {
@@ -308,7 +308,7 @@ export class GameManager implements GameService {
     });
   }
 
-  // ── accounts ────────────────────────────────────────────────────────────────
+  // ── 账号 ────────────────────────────────────────────────────────────────────
 
   accounts(actor: GameActor): GameAccount[] {
     const rows = this.#store.gameAccounts().filter((row) => row.userId === actor.id);
@@ -321,10 +321,10 @@ export class GameManager implements GameService {
     if (this.#online.has(row.id)) return this.#publicAccount(row);
     if (row.xsdkUid === '' || row.xsdkToken === '') throw new GameError(400, '这个账号没有保存的 SDK 登录结果，请重新扫码登录');
 
-    // What a restarted client does: AutoLoginDialog sends uid/token/deviceID to /user/autoLogin to
-    // get a fresh loginResult, then UpCmdAppLogin (with that fresh token) → UpCmdLogin (empty head)
-    // → full post-login pipeline → heartbeat. Replaying the old token to UpCmdAppLogin makes the
-    // server reject it with DecryptError(2) 登录失败，请重试.
+    // 重启后的客户端所做的事：AutoLoginDialog 将 uid/token/deviceID 发给 /user/autoLogin
+    // 获取新的 loginResult，然后 UpCmdAppLogin（用新 token）→ UpCmdLogin（空 head）
+    // → 完整登录后管线 → 心跳。把旧 token 重放给 UpCmdAppLogin 会让服务端以
+    // DecryptError(2) 登录失败，请重试 拒绝。
     const session = new Session(row.url === '' ? {} : { url: row.url });
     this.#logs.delete(row.id);
     const { protocol, features } = await this.#createFeatures(session);
@@ -349,8 +349,8 @@ export class GameManager implements GameService {
       features.heartbeat.stop();
       features.close();
       if (err instanceof LoginLimitError) throw new GameError(409, err.message);
-      // a failed /user/autoLogin (token expired) or login chain means this account needs a fresh QR
-      // login on its existing device id, not a new account
+      // /user/autoLogin 失败（token 过期）或登录链失败意味着此账号需要在现有设备 id 上
+      // 重新扫码登录，而不是新建账号
       throw new GameError(502, `上线失败：${describeFailure(err)}，请重新扫码登录`);
     }
     const openId = outcome.openId;
@@ -397,7 +397,7 @@ export class GameManager implements GameService {
     return this.#publicAccount(updated);
   }
 
-  // ── detail, refresh, claim ──────────────────────────────────────────────────
+  // ── 详情、刷新、领取 ────────────────────────────────────────────────────────
 
   detail(accountId: number, actor: GameActor): AccountDetail {
     const row = this.#rowFor(accountId, actor);
@@ -418,10 +418,10 @@ export class GameManager implements GameService {
   }
 
   /**
-   * Redeems one code or every valid unused code. Each code is its own `UpCmdCdKey` request, started
-   * by our own concurrent jittered pool — not the client's `UpCmdMultiRequest` batch, which only
-   * belongs where the real client uses it. A code is recorded as used only after the server
-   * answered success.
+   * 兑换单个兑换码或全部有效未使用的兑换码。每个兑换码都是独立的 `UpCmdCdKey` 请求，
+   * 由我们自己的并发抖动池启动——不是客户端的 `UpCmdMultiRequest` 批次，后者只应
+   * 用在真实客户端使用它的地方。只有服务端应答成功后才将兑换码记录为
+   * 已使用。
    */
   async redeemCdkeys(accountId: number, actor: GameActor, input: RedeemCdkeysInput): Promise<AccountCdkeyRedeemResult> {
     const row = this.#rowFor(accountId, actor);
@@ -463,7 +463,7 @@ export class GameManager implements GameService {
     return this.#accountGuildView(row);
   }
 
-  /** Opening the guild screens on the real client: GuildInfo → GuildDetail → GuildBossInfo. */
+  /** 在真实客户端打开战队界面：GuildInfo → GuildDetail → GuildBossInfo。 */
   async refreshGuild(accountId: number, actor: GameActor): Promise<AccountGuild> {
     const row = this.#rowFor(accountId, actor);
     const runtime = this.#online.get(row.id);
@@ -551,7 +551,7 @@ export class GameManager implements GameService {
       }
       const option = view.contributes.find((entry) => entry.type === input.type);
       if (option === undefined) throw new GameError(409, '没有这种战队捐献方式');
-      // The client only offers two buttons: one contribution, or all remaining ones.
+      // 客户端只提供两个按钮：捐献一次，或捐献所有剩余次数。
       if (input.num === 1) {
         if (!option.single.available) throw new GameError(409, option.single.reason ?? '当前不能捐献');
       } else if (input.num === option.remainTimes && option.remainTimes > 0) {
@@ -590,7 +590,7 @@ export class GameManager implements GameService {
     }
   }
 
-  /** `UpCmdIndex` again and the main-page batch again, as the client's `refreshDaily` does; both stored. */
+  /** 再次发送 `UpCmdIndex` 和主页批次，与客户端的 `refreshDaily` 一样；两者都会存储。 */
   async refresh(accountId: number, actor: GameActor): Promise<AccountDetail> {
     const row = this.#rowFor(accountId, actor);
     const runtime = this.#online.get(row.id);
@@ -608,8 +608,8 @@ export class GameManager implements GameService {
     const before = this.#detailFor(row);
     if (before.rewards === null) throw new GameError(409, '还没有玩家数据，先刷新再领取');
 
-    // Nothing goes out that the real client would not send: the claim gate decides from the same
-    // config tables and the same server data (`@ltzj/features` rewards.ts)
+    // 真实客户端不会发送的内容一律不发：领取校验根据相同的配置表和相同的
+    // 服务端数据（`@ltzj/features` rewards.ts）决定
     let target: ClaimJudgement | undefined;
     let command: string;
     let payload: Record<string, unknown>;
@@ -617,7 +617,7 @@ export class GameManager implements GameService {
       const item = before.rewards.rewards.find((entry) => entry.type === input.type && entry.id === input.id);
       if (item === undefined) throw new GameError(409, '该奖励不在可领列表里');
       target = item.judgment;
-      // RewardMgr.sendGainRewardRequest: type = rewardType, ids = [id], rewardIndex = chooseRewardId (0)
+      // RewardMgr.sendGainRewardRequest：type = rewardType，ids = [id]，rewardIndex = chooseRewardId（0）
       command = 'UpCmdGainReward';
       payload = { type: input.type, ids: [input.id], rewardIndex: 0 };
     } else if (input.kind === 'actionAward') {
@@ -631,7 +631,7 @@ export class GameManager implements GameService {
       const item = before.rewards.mails.find((entry) => entry.id === input.id);
       if (item === undefined) throw new GameError(409, '该邮件不在可领列表里');
       target = item.judgment;
-      // MessageMgr.sendSysmsgItemRequestData: ids as strings, type = MessageType.System (3)
+      // MessageMgr.sendSysmsgItemRequestData：ids 为字符串，type = MessageType.System（3）
       command = 'UpCmdSysmsgItem';
       payload = { ids: [String(input.id)], type: 3 };
     } else if (input.kind === 'activityStage') {
@@ -648,7 +648,7 @@ export class GameManager implements GameService {
       command = '';
       payload = {};
     } else {
-      // a daily item: its panel's own request(s), several for some of them (`claimDaily`)
+      // 每日物品：使用其所在面板自己的请求（有些会有多个，见 `claimDaily`）
       const item = before.rewards.daily.find((entry) => entry.key === input.key);
       if (item === undefined) throw new GameError(409, '这一项不在每日免费列表里');
       target = item.judgment;
@@ -666,7 +666,7 @@ export class GameManager implements GameService {
       throw new GameError(502, `领取失败：${describeFailure(err)}`);
     }
     if (input.kind === 'mail') {
-      // DownCmdSysmsgItem: the client marks the message HasGain (state 0) locally
+      // DownCmdSysmsgItem：客户端会在本地将该邮件标记为 HasGain（state 0）
       const message = runtime.messages.get(input.id);
       if (typeof message === 'object' && message !== null) {
         runtime.messages.set(input.id, { ...message, state: 0 });
@@ -682,8 +682,8 @@ export class GameManager implements GameService {
   }
 
   /**
-   * A daily item: `claimDaily` sends what its panel sends; the answers are applied the way the
-   * client applies them (`applyDailyClaim`) rather than asking the panels again; then the index.
+   * 每日物品：`claimDaily` 发送其面板会发送的内容；应答按客户端的方式应用
+   * （`applyDailyClaim`），而不是再次询问面板；然后再取 index。
    */
   async #claimDaily(row: GameAccountRow, runtime: OnlineAccount, key: string): Promise<AccountDetail> {
     const snapshot = this.#store.snapshot(row.id);
@@ -698,7 +698,7 @@ export class GameManager implements GameService {
       applyDailyClaim(GAME_TABLES, key, results, panels, index);
       this.#store.saveSnapshotPanels(row.id, JSON.stringify(panels), this.#now());
     } catch (err) {
-      // part of a claim of several requests may have gone out: read the main page again before reporting
+      // 由多个请求组成的领取可能已发出了部分请求：报告前先重新读取主页
       await this.#fetchMainPage(row.id, runtime).catch(() => undefined);
       throw new GameError(502, `领取失败：${describeFailure(err)}`);
     }
@@ -711,8 +711,8 @@ export class GameManager implements GameService {
   }
 
   /**
-   * A pass reward: `claimPass` sends the client's own request(s) from the current snapshot and
-   * `applyPassClaim` updates the panels the way the client's handlers do, then the index is read again.
+   * 战令奖励：`claimPass` 从当前快照发送客户端自己的请求，`applyPassClaim`
+   * 按客户端处理器的做法更新面板，然后再次读取 index。
    */
   async #claimPass(row: GameAccountRow, runtime: OnlineAccount, key: string): Promise<AccountDetail> {
     const snapshot = this.#store.snapshot(row.id);
@@ -755,7 +755,7 @@ export class GameManager implements GameService {
     this.#publishAccount('removed', row.id, row.userId);
   }
 
-  // ── QR login ────────────────────────────────────────────────────────────────
+  // ── 扫码登录 ────────────────────────────────────────────────────────────────
 
   async startQr(actor: GameActor): Promise<QrState> {
     return this.#startQr({ mode: 'add' }, actor, { deviceId: newDeviceId() });
@@ -763,7 +763,7 @@ export class GameManager implements GameService {
 
   async startRelogin(accountId: number, actor: GameActor): Promise<QrState> {
     const row = this.#rowFor(accountId, actor);
-    // an account without a device id would change identity here; ask for a fresh QR bind instead
+    // 没有设备 id 的账号会在此处改变身份；请改用「扫码登录」重新绑定
     if (row.deviceId === '') throw new GameError(400, '这个账号没有设备 id，请移除后用「扫码登录」重新绑定');
     return this.#startQr({ mode: 'relogin', accountId: row.id }, actor, { deviceId: row.deviceId, relogin: row });
   }
@@ -807,7 +807,7 @@ export class GameManager implements GameService {
         logAccountId = accountId;
         for (const log of bufferedLogs.splice(0)) this.#recordLog(accountId, log, entry.ownerId);
       };
-      // UpCmdXsdkConfig on the login connection: the UG SDK server and key, no account needed
+      // 登录连接上的 UpCmdXsdkConfig：UG SDK 服务器和密钥，无需账号
       const config: GameResponse = await features.auth.xsdkConfig();
       const url = typeof config.url === 'string' ? config.url : '';
       const appId = typeof config.id === 'string' || typeof config.id === 'number' ? String(config.id) : '';
@@ -876,7 +876,7 @@ export class GameManager implements GameService {
     return true;
   }
 
-  /** The rest of the QR flow, in the background: loginResult → login chain → account saved → online. */
+  /** 扫码流程的其余部分在后台进行：loginResult → 登录链 → 保存账号 → 上线。 */
   async #completeQr(entry: QrEntry, features: Features, qr: QrProvider, actor: GameActor): Promise<void> {
     try {
       const loginResult = await qr.obtainLoginResult();
@@ -890,7 +890,7 @@ export class GameManager implements GameService {
       const sameAccount = target !== undefined
         && (xsdkUid !== '' ? xsdkUid === target.xsdkUid : session.uid === target.uid);
       if (target !== undefined && sameAccount) {
-        // re-logged in as the same SDK user: refresh this row, keeping its device id
+        // 重新登录为同一个 SDK 用户：刷新该行，保留其设备 id
         this.#store.updateGameAccount(target.id, {
           openId: outcome.openId,
           url: features.protocol.url,
@@ -915,8 +915,8 @@ export class GameManager implements GameService {
         entry.state.accountId = target.id;
         var row: GameAccountRow = updated;
       } else {
-        // a fresh QR bind, or a re-login that scanned a *different* SDK user: always add a new row,
-        // reusing the device id of the account whose 「重新扫码登录」 started this QR
+        // 全新的扫码绑定，或重新登录扫到了*不同的* SDK 用户：始终新增一行，
+        // 复用发起本次扫码的那个账号的设备 id（通过「重新扫码登录」）
         row = this.#store.createGameAccount({
           userId: actor.id,
           openId: outcome.openId,
@@ -941,7 +941,7 @@ export class GameManager implements GameService {
       }
       this.#saveLoginSnapshot(row.id, outcome.index, friendList, session.uid, now);
 
-      // a re-login of an account that is already online replaces its session
+      // 对已在线账号的重新登录会替换其会话
       this.#logs.delete(row.id);
       entry.flushLogs?.(row.id);
       const offTraffic = entry.offTraffic;
@@ -967,7 +967,7 @@ export class GameManager implements GameService {
       entry.features = undefined;
       this.#setQr(entry, { status: 'success', accountId: row.id });
       if (target !== undefined && !sameAccount) {
-        // tell the detail page of the old account which new row was just added, so it can link there
+        // 告诉旧账号的详情页刚新增了哪一行，以便它可以链接过去
         this.#bus.publish<{ accountId: number; newAccountId: number }>('relogin-added', {
           accountId: target.id,
           newAccountId: row.id,
@@ -992,7 +992,7 @@ export class GameManager implements GameService {
     }
   }
 
-  // ── notices & version ───────────────────────────────────────────────────────
+  // ── 公告与版本 ──────────────────────────────────────────────────────────────
 
   async notices(): Promise<GameNotices> {
     const now = this.#now();
@@ -1031,8 +1031,8 @@ export class GameManager implements GameService {
     if (this.#version === undefined) {
       const catalog = this.#catalog ?? loadCatalogSync();
       this.#catalog = catalog;
-      // `hot-update/<hash>.decrypted/...` carries the hot-update version hash; an APK-built catalog
-      // only has the bundle file name to go by
+      // `hot-update/<hash>.decrypted/...` 带有热更新版本哈希；APK 构建的目录
+      // 只有包文件名可供参考
       const source = catalog.source.bundle;
       const bundleHash = /hot-update\/([0-9a-f]+)\.decrypted\//.exec(source)?.[1]
         ?? /index\.([0-9a-f]+)\.js$/.exec(source)?.[1] ?? '';
@@ -1070,7 +1070,7 @@ export class GameManager implements GameService {
     this.#qr.clear();
   }
 
-  // ── internals ───────────────────────────────────────────────────────────────
+  // ── 内部实现 ────────────────────────────────────────────────────────────────
 
   async #ns(): Promise<Ns> {
     this.#nsPromise ??= this.#loadNs();
@@ -1082,7 +1082,7 @@ export class GameManager implements GameService {
     }
   }
 
-  /** Captures the protocol traffic of one `ProtocolClient`: request, response and transport failures. */
+  /** 捕获一个 `ProtocolClient` 的协议流量：请求、应答和传输失败。 */
   #attachTraffic(protocol: ProtocolClient, emit: (entry: GameLogInput) => void): () => void {
     const offRequest = protocol.on('request', (request) => {
       emit({
@@ -1169,7 +1169,7 @@ export class GameManager implements GameService {
     return { protocol, features };
   }
 
-  /** The UG credentials `UpCmdXsdkConfig` returns, shared by QR login and autoLogin. */
+  /** `UpCmdXsdkConfig` 返回的 UG 凭据，供扫码登录和 autoLogin 共用。 */
   #ugCredentials(config: GameResponse): UgCredentials {
     return {
       baseUrl: typeof config.url === 'string' ? config.url : '',
@@ -1179,10 +1179,10 @@ export class GameManager implements GameService {
   }
 
   /**
-   * The client's post-login sequence (`loginWithXsdk` with `pipeline: true`: UpCmdAppLogin →
+   * 客户端登录后的序列（`loginWithXsdk` 且 `pipeline: true`：UpCmdAppLogin →
    * UpCmdLogin → GetClientVars×4 → FriendList → SoloTowerInfo → PVPMatchCheck → LateLogin →
-   * Index → GetClientData → heartbeat). `DownCmdFriendList` is captured on the way, for the
-   * player's own entry (nickname, head url).
+   * Index → GetClientData → 心跳）。途中捕获 `DownCmdFriendList`，用于玩家的
+   * 自己条目（昵称、头像 url）。
    */
   async #loginAndCapture(
     features: Features,
@@ -1200,7 +1200,7 @@ export class GameManager implements GameService {
     }
   }
 
-  /** Stores the fresh snapshot of a login: the index, the self friend entry, and no messages yet. */
+  /** 存储登录后的新快照：index、自己的好友条目，暂时没有消息。 */
   #saveLoginSnapshot(
     accountId: number,
     index: GameResponse | undefined,
@@ -1209,21 +1209,21 @@ export class GameManager implements GameService {
     now: number,
   ): void {
     const self = selfFromFriendList(friendList, uid);
-    // without a self entry in DownCmdFriendList the index still carries the nickname (`playerPo.nick`)
+    // DownCmdFriendList 中没有自己条目时，index 仍带有昵称（`playerPo.nick`）
     if (self.nick === '') self.nick = indexNickname(index);
     this.#store.saveSnapshot({
       accountId,
       indexJson: index === undefined ? '' : JSON.stringify(index),
       friendJson: JSON.stringify(self),
-      // a new process sends maxSysMsgId 0 on its first heartbeat: the server sends every message again
+      // 新进程首次心跳会发送 maxSysMsgId 0：服务端会重新发送所有消息
       messagesJson: '[]',
       updatedAt: now,
     });
   }
 
   /**
-   * The client's `refreshIndex()` — `UpCmdIndex` again, without `head.data2` (only the first one
-   * carries it — and, when `panels` is set, the main-page `UpCmdMultiRequest` again; both stored.
+   * 客户端的 `refreshIndex()`——再次发送 `UpCmdIndex`，不带 `head.data2`（只有第一次
+   * 带它）——且当 `panels` 设置时再次发送主页 `UpCmdMultiRequest`；两者都会存储。
    */
   async #reload(row: GameAccountRow, runtime: OnlineAccount, panels: boolean): Promise<void> {
     const snapshot = this.#store.snapshot(row.id);
@@ -1243,10 +1243,10 @@ export class GameManager implements GameService {
   }
 
   /**
-   * The main-page `UpCmdMultiRequest` with the client's guards: stage unlocks, the login's return
-   * player state, the guild last seen in `DownCmdGuildInfo`, and `DownCmdIndex.smax`. The answers
-   * are stored with the snapshot; `DownCmdGuildInfo.info.guildId` updates the guild state for the
-   * next batch, as `GuildMgr` does.
+   * 带客户端保护条件的主页 `UpCmdMultiRequest`：关卡解锁、登录时的回归玩家状态、
+   * `DownCmdGuildInfo` 中最近见到的战队，以及 `DownCmdIndex.smax`。应答随快照
+   * 存储；`DownCmdGuildInfo.info.guildId` 会像 `GuildMgr` 那样更新下一批次的
+   * 战队状态。
    */
   async #fetchMainPage(accountId: number, runtime: OnlineAccount): Promise<void> {
     const snapshot = this.#store.snapshot(accountId);
@@ -1261,8 +1261,8 @@ export class GameManager implements GameService {
     const guild = recordOf(panels.DownCmdGuildInfo?.info);
     if (typeof guild.guildId === 'string') runtime.guildId = guild.guildId;
     else if (typeof guild.guildId === 'number') runtime.guildId = String(guild.guildId);
-    // The main-page batch has no UpCmdGuildBossInfo; keep the last guild boss panel across refreshes,
-    // refreshing its player half from the fresh DownCmdGuildInfo when that carries one.
+    // 主页批次不包含 UpCmdGuildBossInfo；刷新时保留上一次的战队 BOSS 面板，
+    // 当新的 DownCmdGuildInfo 带有玩家部分时用其刷新。
     const previous = parsePanels(parseJson(snapshot?.panelsJson ?? ''));
     let stored = panels;
     if (previous.DownCmdGuildBossInfo !== undefined) {
@@ -1278,7 +1278,7 @@ export class GameManager implements GameService {
     this.#store.saveSnapshotPanels(accountId, JSON.stringify(stored), this.#now());
   }
 
-  /** The 战队 view from the stored snapshot (guild panel, detail panel, boss panel). */
+  /** 从已存储快照得到的战队视图（战队面板、详情面板、BOSS 面板）。 */
   #accountGuildView(row: GameAccountRow): AccountGuild {
     const now = this.#online.get(row.id)?.protocol.clock.currentTime ?? this.#now();
     const snapshot = this.#store.snapshot(row.id);
@@ -1291,7 +1291,7 @@ export class GameManager implements GameService {
     return { ...view, ...(snapshot === undefined ? {} : { snapshotAt: snapshot.updatedAt }) };
   }
 
-  /** Saves the guild action's changes to the index and panels in one snapshot write. */
+  /** 用一次快照写入保存战队操作对 index 和 panels 的改动。 */
   #saveGuildSnapshot(row: GameAccountRow, index: unknown, panels: Record<string, Record<string, unknown>>): void {
     const snapshot = this.#store.snapshot(row.id);
     if (snapshot === undefined) throw new GameError(409, '还没有玩家数据，先刷新');
@@ -1306,8 +1306,8 @@ export class GameManager implements GameService {
   }
 
   /**
-   * The real client's guild read chain: `UpCmdGuildInfo` while the guild entrance is unlocked, then
-   * `UpCmdGuildDetail` when in a guild, then `UpCmdGuildBossInfo` when the guild boss is unlocked.
+   * 真实客户端的战队读取链：战队入口解锁时发送 `UpCmdGuildInfo`，加入战队后发送
+   * `UpCmdGuildDetail`，战队 BOSS 解锁后发送 `UpCmdGuildBossInfo`。
    */
   async #reloadGuild(row: GameAccountRow, runtime: OnlineAccount): Promise<void> {
     const snapshot = this.#store.snapshot(row.id);
@@ -1355,7 +1355,7 @@ export class GameManager implements GameService {
     this.#store.saveSnapshotPanels(row.id, JSON.stringify(panels), this.#now());
   }
 
-  /** The CDKEY view: valid codes from the server catalog plus what this account already used. */
+  /** CDKEY 视图：服务端目录中的有效兑换码加上该账号已使用的内容。 */
   #accountCdkeysView(row: GameAccountRow): AccountCdkeys {
     const now = this.#online.get(row.id)?.protocol.clock.currentTime ?? this.#now();
     const meta = this.#cdkeys.meta();
@@ -1384,7 +1384,7 @@ export class GameManager implements GameService {
     }
     for (const usedRow of usedRows) {
       if (known.has(usedRow.code)) continue;
-      // a used code the catalog never kept (hand-edited database, older row): keep the record visible
+      // 目录从未保存过的已用兑换码（手工编辑的数据库、旧行）：仍保持记录可见
       used.push({
         code: usedRow.code,
         rewards: [],
@@ -1410,7 +1410,7 @@ export class GameManager implements GameService {
     };
   }
 
-  /** Why a code cannot be redeemed now, for the 409 message; checks the same rules as the view. */
+  /** 兑换码当前不能兑换的原因，用于 409 消息；检查与视图相同的规则。 */
   #cdkeyRefusal(row: GameAccountRow, code: string, now: number): string {
     if (this.#store.usedCdkeys(row.id).some((entry) => entry.code === code)) return `兑换码 ${code} 已使用`;
     const entry = this.#cdkeys.entries().find((item) => item.code === code);
@@ -1421,15 +1421,15 @@ export class GameManager implements GameService {
   }
 
   /**
-   * Starts `UpCmdCdKey` for one code; records it as used on success, and also when the server
-   * answers a final refusal (already used, expired, invalid, unknown), keeping the server's message.
-   * Transient refusals (network, session, busy) are returned without a record so they can be retried.
+   * 为单个兑换码启动 `UpCmdCdKey`；成功时记为已使用，服务端给出最终拒绝
+   * （已使用、已过期、无效、未知）时也记录，并保留服务端消息。
+   * 暂时性拒绝（网络、会话、繁忙）不记录直接返回，以便重试。
    */
   async #sendCdkey(row: GameAccountRow, runtime: OnlineAccount, code: string): Promise<CdkeyRedeemResult> {
     if (this.#online.get(row.id) !== runtime) return { code, ok: false, message: '账号已离线' };
     let response: GameResponse;
     try {
-      // allowFailure so a refusal is returned per code, not thrown away as a batch error
+      // 使用 allowFailure，使拒绝按单个兑换码返回，而不是作为批次错误丢弃
       response = await runtime.protocol.front.send('UpCmdCdKey', { cdkeyCode: code }, { allowFailure: true });
     } catch (err) {
       return { code, ok: false, message: describeFailure(err) };
@@ -1458,7 +1458,7 @@ export class GameManager implements GameService {
     return { code, ok: true, message, ...(state === undefined ? {} : { state }), usedAt, recorded: true };
   }
 
-  /** Our own batch pacing: jittered concurrent starts; tests with `pacing: false` get no delay. */
+  /** 我们自己的批次节奏：带抖动的并发启动；`pacing: false` 的测试无延迟。 */
   #cdkeyBatchOptions(): JitterBatchOptions {
     if (this.#pacing === false) {
       return { concurrency: 1, minDelayMs: 0, maxDelayMs: 0, sleep: () => Promise.resolve() };
@@ -1469,7 +1469,7 @@ export class GameManager implements GameService {
     return { concurrency: 3 };
   }
 
-  /** The stored snapshot with the claim gate's verdicts, judged at the server's now while online. */
+  /** 带领取校验判定的已存储快照；在线时按服务器当前时间判定。 */
   #detailFor(row: GameAccountRow): AccountDetail {
     const account = this.#publicAccount(row);
     const now = this.#online.get(row.id)?.protocol.clock.currentTime ?? this.#now();
@@ -1496,7 +1496,7 @@ export class GameManager implements GameService {
     return row;
   }
 
-  /** The `loginResult` the UG SDK handed over at the QR login, as `UpCmdAppLogin` takes it. */
+  /** 扫码登录时 UG SDK 交出的 `loginResult`，即 `UpCmdAppLogin` 接收的形式。 */
   #loginResultOf(row: GameAccountRow): XsdkLoginResult {
     return {
       uid: row.xsdkUid,
@@ -1509,13 +1509,13 @@ export class GameManager implements GameService {
     };
   }
 
-  /** The in-game nickname of the account's last snapshot; "" without one. */
+  /** 账号最近一次快照中的游戏内昵称；没有快照时为 ""。 */
   #nicknameOf(accountId: number): string {
     const snapshot = this.#store.snapshot(accountId);
     return snapshot === undefined ? '' : parseSelf(parseJson(snapshot.friendJson)).nick;
   }
 
-  /** `nickname` is passed by `accounts()` (one read for all rows); elsewhere it comes from the snapshot. */
+  /** `accounts()` 会传入 `nickname`（所有行只读一次）；其它地方从快照读取。 */
   #publicAccount(row: GameAccountRow, nickname?: string): GameAccount {
     const owner = this.#store.userById(row.userId);
     const runtime = this.#online.get(row.id);
@@ -1557,7 +1557,7 @@ export class GameManager implements GameService {
     });
   }
 
-  /** Heartbeats carry `sysMsgs` incrementally (`MessageMainData.addSystemMessages`): merge by id. */
+  /** 心跳增量携带 `sysMsgs`（`MessageMainData.addSystemMessages`）：按 id 合并。 */
   #captureMessages(runtime: OnlineAccount, response: GameResponse): void {
     const sysMsgs = (response as { sysMsgs?: unknown }).sysMsgs;
     if (!Array.isArray(sysMsgs) || sysMsgs.length === 0) return;
@@ -1575,13 +1575,13 @@ export class GameManager implements GameService {
     if (row !== undefined) this.#publishAccount('updated', row.id, row.userId, this.#publicAccount(row));
   }
 
-  /** Mark activity for an online account, so its idle timer is reset. */
+  /** 标记在线账号有活动，以便重置其空闲计时器。 */
   #touch(accountId: number): void {
     const runtime = this.#online.get(accountId);
     if (runtime !== undefined) runtime.lastActiveAt = this.#now();
   }
 
-  /** Take online accounts offline when no console operation happened for `idleOfflineMs`. */
+  /** 超过 `idleOfflineMs` 没有任何控制台操作时让在线账号下线。 */
   #sweepIdle(): void {
     const cutoff = this.#now() - this.#idleOfflineMs;
     for (const runtime of [...this.#online.values()]) {
@@ -1590,7 +1590,7 @@ export class GameManager implements GameService {
     }
   }
 
-  /** Take one console user's online accounts offline (their last stream closed past the grace). */
+  /** 让一个控制台用户的在线账号下线（其最后一条流已在宽限期后关闭）。 */
   #offlineUser(userId: number, reason: string): void {
     for (const runtime of [...this.#online.values()]) {
       if (runtime.ownerId === userId) this.#offline(runtime.accountId, reason);

@@ -1,5 +1,5 @@
-// One WeChat QR login panel, shared by the accounts list (bind a new account) and an account's
-// detail page (re-login on its existing device id). Progress arrives over the SSE `qr` stream.
+// 微信扫码登录面板，账号列表（绑定新账号）和账号详情页
+// （在其现有设备 ID 上重新登录）共用。进度通过 SSE 的 `qr` 流传递。
 
 import { useMutation } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
@@ -36,7 +36,7 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** A QR login attempt, with cancel/close controls and the QR status from SSE. */
+/** 一次扫码登录尝试，包含取消/关闭控件以及来自 SSE 的二维码状态。 */
 export function QrPanel({
   qr,
   onClose,
@@ -44,7 +44,7 @@ export function QrPanel({
 }: {
   qr: QrState;
   onClose: () => void;
-  /** Called when a pending QR is cancelled locally; SSE is the source of truth otherwise. */
+  /** 本地取消待处理的二维码时调用；其他情况下以 SSE 为准。 */
   onQrChange?: (qr: QrState) => void;
 }) {
   const toast = useToast();

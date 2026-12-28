@@ -1,5 +1,5 @@
-// The player data module: the last `DownCmdIndex` snapshot, grouped so that currencies, progress
-// and daily caps can be scanned quickly on both desktop and mobile.
+// 玩家数据模块：最近一次 `DownCmdIndex` 快照，分组展示，便于在桌面端和
+// 移动端快速浏览货币、进度和每日上限。
 
 import type { ReactNode } from 'react';
 import { Backpack, ChartColumn, Clock, Coins, Crown, Flag, Gem, Package, Zap, type LucideIcon } from 'lucide-react';

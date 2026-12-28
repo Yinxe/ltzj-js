@@ -1,36 +1,36 @@
-// The login chain of the Android build (`UILogin.ts`): what goes over which connection and in what
-// order. The credentials come from the UG SDK as `loginResult`; obtaining them is not this module's
-// business, see `CredentialProvider`.
+// Android 构建版的登录链（`UILogin.ts`）：哪些请求走哪条连接，以及它们的先后顺序。
+// 凭据以 `loginResult` 的形式来自 UG SDK；获取凭据不是本模块的职责，
+// 见 `CredentialProvider`。
 
 import { describeFailure, type GameResponse, type ProtocolClient, type RequestInput } from '@ltzj/protocol';
 import type { Logger } from './log/types.ts';
 
-/** What `UGSDK.onUGLoginSuccess(JSON.parse(o))` receives from the native SDK. */
+/** 原生 SDK 通过 `UGSDK.onUGLoginSuccess(JSON.parse(o))` 传给 `XsdkLoginResult` 的内容。 */
 export interface XsdkLoginResult {
   uid: string;
   /** `loginId` */
   name: string;
   loginName: string;
-  /** `XSDKLoginType`: 1 username, 2 phone, 3 silent, 4 WeChat, 5 Apple, 6 TapTap, 7 DouYin, 8 DouYin app */
+  /** `XSDKLoginType`：1 用户名，2 手机，3 静默，4 微信，5 Apple，6 TapTap，7 抖音，8 抖音 App */
   accountType: string | number;
   token: string;
   newAccount: string | boolean;
   wxOpenID?: string;
 }
 
-/** `XSDKChannel` of XSDKEnums.ts: `UILogin.doAppLogin` sends `ANDROID`, `HARMONY` on HarmonyOS, else `IOS`. */
+/** XSDKEnums.ts 的 `XSDKChannel`：`UILogin.doAppLogin` 会发送 `ANDROID`，在 HarmonyOS 上发送 `HARMONY`，否则发送 `IOS`。 */
 export const XSDK_CHANNEL = { NONE: 0, ANDROID: 1, IOS: 2, HARMONY: 3 } as const;
 export type XsdkChannel = (typeof XSDK_CHANNEL)[keyof typeof XSDK_CHANNEL];
 
 export interface AppLoginOptions {
   xsdkChannel?: XsdkChannel;
-  /** The login panel's user name box, forced to `""` in release builds. */
+  /** 登录面板的用户名输入框，在发布版本中强制为 `""`。 */
   username?: string;
-  /** Default `cloverEnv.channel`, `android-official`. */
+  /** 默认取 `cloverEnv.channel`，即 `android-official`。 */
   channel?: string;
 }
 
-/** What `UILogin.doAppLogin` sets on `AppLoginRequestData`. */
+/** `UILogin.doAppLogin` 在 `AppLoginRequestData` 上设置的字段。 */
 export function appLoginInput(loginResult: XsdkLoginResult, options: AppLoginOptions = {}): RequestInput {
   return {
     xsdkChannel: options.xsdkChannel ?? XSDK_CHANNEL.ANDROID,
@@ -52,7 +52,7 @@ export interface LoginResult extends GameResponse {
   serverId?: number;
   flowType?: number;
   registered?: boolean;
-  /** 1: 登录达到上限, the client shows `PopupLoginLimit` and keeps the connection closed. */
+  /** 1：登录达到上限，客户端会显示 `PopupLoginLimit` 并保持连接关闭。 */
   limit?: number;
   miniGameOpenId?: string;
   unionId?: string;
@@ -61,17 +61,17 @@ export interface LoginResult extends GameResponse {
 }
 
 export interface LoginParams {
-  /** Default: the `openId` of the last `appLogin()` in this session. */
+  /** 默认值：本次会话中最后一次 `appLogin()` 得到的 `openId`。 */
   openId?: string;
-  /** `PlayerData.getFlowType()`; left out unless given, as before the first login. */
+  /** `PlayerData.getFlowType()`；除非显式给出，否则不传，与首次登录前的行为一致。 */
   flowType?: number;
-  /** Default `cloverEnv.channel`. */
+  /** 默认取 `cloverEnv.channel`。 */
   paymentType?: string;
-  /** Default `head.os`, `Android`. */
+  /** 默认取 `head.os`，即 `Android`。 */
   paymentChannel?: string;
 }
 
-/** `DownCmdLogin` came back with `limit: 1`. */
+/** `DownCmdLogin` 返回了 `limit: 1`。 */
 export class LoginLimitError extends Error {
   readonly response: GameResponse;
 
@@ -82,13 +82,13 @@ export class LoginLimitError extends Error {
   }
 }
 
-/** Where `loginResult` comes from; `Features.loginWith` takes one. The UG SDK's WeChat QR login is `@ltzj/wechat-qr`. */
+/** `loginResult` 的来源；`Features.loginWith` 接收一个该对象。UG SDK 的微信扫码登录是 `@ltzj/wechat-qr`。 */
 export interface CredentialProvider {
   readonly kind: string;
   obtainLoginResult(): Promise<XsdkLoginResult>;
 }
 
-/** A `loginResult` the caller already has. */
+/** 调用方已经持有的 `loginResult`。 */
 export class StaticLoginResult implements CredentialProvider {
   readonly kind = 'static';
   readonly loginResult: XsdkLoginResult;
@@ -111,22 +111,22 @@ export class Auth {
     this.log = logger.child('auth');
   }
 
-  /** `TimeTool.reset()` where `UILogin.createNewPipeline` starts: a login pipeline begins on local time. */
+  /** `UILogin.createNewPipeline` 起始处的 `TimeTool.reset()`：登录流水线从本地时间开始计时。 */
   beginPipeline(): void {
     this.protocol.clock.reset();
   }
 
-  /** `UpCmdXsdkConfig`, login connection: `{ url, id, key }` of the UG SDK. Needs no account. */
+  /** `UpCmdXsdkConfig`，走登录连接：获取 UG SDK 的 `{ url, id, key }`。不需要账号。 */
   xsdkConfig(): Promise<GameResponse<{ url: string; id: string; key: string }>> {
     return this.step('UpCmdXsdkConfig', () => this.protocol.login.send('UpCmdXsdkConfig')) as Promise<GameResponse<{ url: string; id: string; key: string }>>;
   }
 
-  /** `UpCmdMaintainInfo`, login connection: maintenance notice, checked before the login pipeline. */
+  /** `UpCmdMaintainInfo`，走登录连接：维护公告，在登录流水线之前检查。 */
   maintainInfo(): Promise<GameResponse> {
     return this.step('UpCmdMaintainInfo', () => this.protocol.login.send('UpCmdMaintainInfo'));
   }
 
-  /** `UpCmdAppLogin`, login connection: exchanges the SDK's `loginResult` for the game's `openId`. */
+  /** `UpCmdAppLogin`，走登录连接：用 SDK 的 `loginResult` 换取游戏的 `openId`。 */
   async appLogin(loginResult: XsdkLoginResult, options: AppLoginOptions = {}): Promise<{ openId: string; response: GameResponse }> {
     const input = appLoginInput(loginResult, { channel: this.protocol.catalog.cloverEnv.channel, ...options });
     const response = await this.step('UpCmdAppLogin', () => this.protocol.login.send('UpCmdAppLogin', input));
@@ -137,8 +137,8 @@ export class Auth {
   }
 
   /**
-   * `UpCmdLogin`: the handshake that opens the front connection (`cmdSequence` 0). On success
-   * `uid` and `sid` go into the session and every later request head.
+   * `UpCmdLogin`：打开前置连接（`cmdSequence` 0）的握手。成功后 `uid` 和 `sid` 会写入会话，
+   * 并出现在之后每个请求的 head 中。
    */
   async login(params: LoginParams = {}): Promise<LoginResult> {
     const openId = params.openId ?? this.protocol.session.openId;
@@ -156,7 +156,7 @@ export class Auth {
     return response;
   }
 
-  /** `UpCmdLateLogin`, login connection: the `secret` the WebSocket channel logs in with. */
+  /** `UpCmdLateLogin`，走登录连接：WebSocket 通道登录所使用的 `secret`。 */
   async lateLogin(): Promise<{ secret?: string; response: GameResponse }> {
     const response = await this.step('UpCmdLateLogin', () => this.protocol.login.send('UpCmdLateLogin'));
     return { secret: typeof response.secret === 'string' ? response.secret : undefined, response };

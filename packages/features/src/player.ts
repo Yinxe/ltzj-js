@@ -1,4 +1,4 @@
-// `UpCmdIndex` and the player data requests of the login pipeline.
+// 登录流水线中的 `UpCmdIndex` 及玩家数据请求。
 
 import { type GameResponse, type ProtocolClient } from '@ltzj/protocol';
 import type { Logger } from './log/types.ts';
@@ -16,8 +16,8 @@ export class Player {
   }
 
   /**
-   * `UpCmdIndex`: all of the player's data. It is the one request per process that carries
-   * `head.data2` (`IndexRequestData` adds it once): `""` unless the native collector is on.
+   * `UpCmdIndex`：玩家的全部数据。它是每个进程中唯一携带 `head.data2` 的请求
+   * （`IndexRequestData` 只添加一次）：除非原生采集器已开启，否则为 `""`。
    */
   async index(): Promise<GameResponse> {
     if (this.anticheat.enabled) {

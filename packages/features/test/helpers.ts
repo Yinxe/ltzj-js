@@ -1,4 +1,4 @@
-// Test doubles for the feature layer: a tagging `ns`, a scripted `fetch`, manual heartbeat timers.
+// 功能层的测试替身：打标签的 `ns`、脚本化的 `fetch`、手动心跳定时器。
 
 import { ProtocolClient, type Fetch, type NsCodec } from '@ltzj/protocol';
 import type { HeartbeatTimers } from '../src/index.ts';
@@ -8,14 +8,14 @@ const decoder = new TextDecoder();
 
 export interface Sent {
   url: string;
-  /** The stub's tag byte followed by the plaintext. */
+  /** 替身的标签字节后跟明文。 */
   bytes: Uint8Array;
 }
 
 export type Script = (request: { cmdId: number; channel: 'login' | 'front'; seq: number; body: Record<string, unknown> }, index: number) =>
   Promise<{ status: number; bytes: Uint8Array }> | { status: number; bytes: Uint8Array } | undefined;
 
-/** `e`/`ge` prefix one tag byte, `d` requires the response tag `R`; `n()` counts up from 1000. */
+/** `e`/`ge` 会在前面加一个标签字节，`d` 要求响应标签为 `R`；`n()` 从 1000 开始递增。 */
 export function stubNs(): NsCodec & { n(): number } {
   let count = 1000;
   const wrap = (tag: string) => (plain: Uint8Array): Uint8Array => {
@@ -35,7 +35,7 @@ export function stubNs(): NsCodec & { n(): number } {
   };
 }
 
-/** A `fetch` that decodes each request, lets the script answer, and records what went out. */
+/** 解码每个请求、让脚本应答并记录已发出内容的 `fetch`。 */
 export function stubFetch(script: Script): { fetch: Fetch; sent: Sent[] } {
   const sent: Sent[] = [];
   const fetchImpl: Fetch = async (input, init) => {
@@ -81,7 +81,7 @@ export function headOf(sent: Sent): Record<string, unknown> {
   return requestJson(sent).head as Record<string, unknown>;
 }
 
-/** Timers that only fire when the test calls `run()`. */
+/** 仅在测试调用 `run()` 时才触发的定时器。 */
 export function manualTimers(): HeartbeatTimers & { run(): void; get pending(): boolean } {
   let next: (() => void) | undefined;
   const timers = {
@@ -104,12 +104,12 @@ export function manualTimers(): HeartbeatTimers & { run(): void; get pending(): 
   return timers;
 }
 
-/** Lets queued protocol work (microtasks, the serial queue) finish. */
+/** 让排队的协议工作（微任务、串行队列）执行完。 */
 export function flush(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-/** Everything a test needs to drive `Features` offline. */
+/** 离线驱动 `Features` 所需的全部内容。 */
 export function harness(script: Script): {
   protocol: ProtocolClient;
   ns: NsCodec & { n(): number };

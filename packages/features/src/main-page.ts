@@ -1,10 +1,10 @@
-// The client's main-page requests: `NetHandleCloverImpl.fetchPlayerData` records every request the
-// main page handlers send and wraps them in one `UpCmdMultiRequest` (`finishRecordBatchRequests`).
-// Each child keeps its own `head` and sequence number; only the outer request is encrypted.
+// 客户端的主页请求：`NetHandleCloverImpl.fetchPlayerData` 记录主页处理器发出的每个请求，
+// 并把它们包装进一个 `UpCmdMultiRequest`（`finishRecordBatchRequests`）。
+// 每个子请求保留自己的 `head` 和序列号；只有外层请求会被加密。
 //
-// The console sends the same batch after login and on `refreshDaily`, with the fields the client
-// sets and the conditions its request wrappers check (system unlocks, activity windows, return
-// player, guild, …). Answers are stored by `DownCmd` name, as the client's handlers keep them.
+// 控制台在登录后和 `refreshDaily` 时发送同样的批处理，字段与客户端设置的一致，
+// 条件也与客户端请求包装器检查的一致（系统解锁、活动窗口、回归玩家、战队等）。
+// 响应按 `DownCmd` 名称保存，与客户端处理器保存的方式一致。
 
 import { isOk, type ProtocolClient } from '@ltzj/protocol';
 import { GAME_TABLES, type GameTables } from './game-tables.ts';
@@ -13,31 +13,31 @@ import type { Logger } from './log/types.ts';
 import { convertStringToTimestamp, SERVER_TIMEZONE_OFFSET_HOURS } from './notice.ts';
 import { SYSTEM_UNLOCK, systemLock, type StageCounts } from './unlock.ts';
 
-/** One child of the main-page `UpCmdMultiRequest`. */
+/** 主页 `UpCmdMultiRequest` 的一个子请求。 */
 export interface MainPageRequest {
   cmd: string;
   input: Record<string, unknown>;
-  /** The key of the answer in `PanelData`: the answering command's name. */
+  /** 响应在 `PanelData` 中的键：应答命令的名称。 */
   down: string;
-  /** The guard the client's sender checks before recording the request. */
+  /** 客户端发送器在记录请求前检查的守卫条件。 */
   when?: (ctx: MainPageContext, tables: GameTables) => boolean;
 }
 
-/** The player state the main-page request guards read. */
+/** 主页请求守卫读取的玩家状态。 */
 export interface MainPageContext {
-  /** Stage counters for `SystemUnlockMgr`. */
+  /** 供 `SystemUnlockMgr` 使用的关卡计数。 */
   counts: StageCounts;
-  /** `DownCmdLogin.playerReturnBaseData.returnState > 0` (`PlayerData.isReturnPlayer`). */
+  /** `DownCmdLogin.playerReturnBaseData.returnState > 0`（`PlayerData.isReturnPlayer`）。 */
   isReturnPlayer?: boolean;
-  /** `DownCmdGuildInfo.info.guildId`; `"0"` (or absent) means no guild. */
+  /** `DownCmdGuildInfo.info.guildId`；`"0"`（或不存在）表示没有战队。 */
   guildId?: string;
-  /** `DownCmdIndex.smax` (`ProtosparData.isHasSMaxEquip`). */
+  /** `DownCmdIndex.smax`（`ProtosparData.isHasSMaxEquip`）。 */
   hasSMaxEquip?: boolean;
-  /** The `SceneMain` advantage-equipment refresh (`advantageRefreshTime > 0` after the first week). */
+  /** `SceneMain` 的优势装备刷新（第一周之后 `advantageRefreshTime > 0`）。 */
   advantageEquips?: boolean;
-  /** The DouYin app build sends `UpCmdDouyinUrlLink`; the Android build does not. */
+  /** 抖音 App 构建版会发送 `UpCmdDouyinUrlLink`；Android 构建版不会。 */
   isDouyinApp?: boolean;
-  /** Server time in ms (`TimeTool.currentTime`). */
+  /** 服务器时间，毫秒（`TimeTool.currentTime`）。 */
   now?: number;
 }
 
@@ -45,7 +45,7 @@ function unlocked(system: number): (ctx: MainPageContext, tables: GameTables) =>
   return (ctx, tables) => !systemLock(tables, system, ctx.counts).locked;
 }
 
-/** `SignData.MoonIsStart`: month/day from the first `moonBonusActivity` row, in server time. */
+/** `SignData.MoonIsStart`：从第一行 `moonBonusActivity` 读取月/日，使用服务器时间。 */
 export function moonBonusIsStart(tables: GameTables, now: number): boolean {
   const row = tables.moonBonusActivity[0];
   if (row === undefined) return false;
@@ -61,7 +61,7 @@ export function moonBonusIsStart(tables: GameTables, now: number): boolean {
   return month === startMonth && day >= startDay && day < endDay;
 }
 
-/** `FestivalSignData`: the active row's window, or the newest row when none is active. */
+/** `FestivalSignData`：生效行的窗口；没有生效行时使用最新一行。 */
 export function festivalSignInProgress(tables: GameTables, now: number): boolean {
   const rows = tables.festivalSignBonusData;
   if (rows.length === 0) return false;
@@ -80,7 +80,7 @@ export function festivalSignInProgress(tables: GameTables, now: number): boolean
   return start <= now && now <= end;
 }
 
-/** `FundMonthlyMgr.getIsStart`: between the first phase's start and the last phase's end. */
+/** `FundMonthlyMgr.getIsStart`：在第一个阶段的开始与最后一个阶段的结束之间。 */
 export function fundMonthlyIsStart(tables: GameTables, now: number): boolean {
   const rows = tables.fundMonthlyValue;
   const first = rows[0];
@@ -89,7 +89,7 @@ export function fundMonthlyIsStart(tables: GameTables, now: number): boolean {
   return now >= 1000 * convertStringToTimestamp(first.dtStart) && now <= 1000 * convertStringToTimestamp(last.dtEnd);
 }
 
-/** `MultiTowerFundMgr.isActivityOpen`: between the first activity's start and the last one's end. */
+/** `MultiTowerFundMgr.isActivityOpen`：在第一个活动的开始与最后一个活动的结束之间。 */
 export function multiTowerFundIsOpen(tables: GameTables, now: number): boolean {
   const rows = tables.multiTowerFundActivity;
   const first = rows[0];
@@ -109,7 +109,7 @@ const guildUnlocked: MainPageRequest['when'] = (ctx, tables) =>
 const hasGuild: MainPageRequest['when'] = (ctx) =>
   typeof ctx.guildId === 'string' && ctx.guildId !== '' && ctx.guildId !== '0';
 
-/** In the order the client's main-page handlers send them (`SceneMain.doInit`). */
+/** 按客户端主页处理器发送的顺序排列（`SceneMain.doInit`）。 */
 export const MAIN_PAGE_REQUESTS: readonly MainPageRequest[] = [
   { cmd: 'UpCmdUpInfo', input: {}, down: 'DownCmdUpInfo' },
   { cmd: 'UpCmdEnergy', input: {}, down: 'DownCmdEnergy' },
@@ -139,7 +139,7 @@ export const MAIN_PAGE_REQUESTS: readonly MainPageRequest[] = [
   { cmd: 'UpCmdFundDailyInfo', input: {}, down: 'DownCmdFundDailyInfo' },
   { cmd: 'UpCmdFuelFundInfo', input: {}, down: 'DownCmdFuelFundInfo' },
   { cmd: 'UpCmdWishlistInfo', input: {}, down: 'DownCmdWishlistInfo', when: unlocked(SYSTEM_UNLOCK.Wishlist) },
-  // `sendTurnTableShowRequestData`: `isRefresh = false`
+  // `sendTurnTableShowRequestData`：`isRefresh = false`
   { cmd: 'UpCmdTurnTableShow', input: { isRefresh: false }, down: 'DownCmdTurnTableShow' },
   { cmd: 'UpCmdSpecialTreasureInfo', input: {}, down: 'DownCmdSpecialTreasureInfo' },
   { cmd: 'UpCmdTreasureShopInfo', input: {}, down: 'DownCmdTreasureShopInfo' },
@@ -178,13 +178,13 @@ export const MAIN_PAGE_REQUESTS: readonly MainPageRequest[] = [
   { cmd: 'UpCmdCustomGetInfo', input: {}, down: 'DownCmdCustomGetInfo' },
   { cmd: 'UpCmdHomepageBackgroundInfo', input: {}, down: 'DownCmdHomepageBackgroundInfo' },
   { cmd: 'UpCmdGameClubInfo', input: {}, down: 'DownCmdGameClubInfo' },
-  // `sendGuildInfoRequestData(false, false)`: `isWaitJumpGuildHome = false`
+  // `sendGuildInfoRequestData(false, false)`：`isWaitJumpGuildHome = false`
   { cmd: 'UpCmdGuildInfo', input: { isWaitJumpGuildHome: false }, down: 'DownCmdGuildInfo', when: guildUnlocked },
   {
     cmd: 'UpCmdGuildDetail', input: {}, down: 'DownCmdGuildDetail', when: hasGuild,
   },
   { cmd: 'UpCmdBattleOptionPrizeInfo', input: {}, down: 'DownCmdBattleOptionPrizeInfo' },
-  // the main page sends `manualOpen = false`; only the 兑换 tab's own request sets it
+  // 主页发送 `manualOpen = false`；只有兑换页签自己的请求会设置它
   { cmd: 'UpCmdSEquipShopInfo', input: { manualOpen: false }, down: 'DownCmdSEquipShopInfo', when: unlocked(SYSTEM_UNLOCK.SEquipShop) },
   { cmd: 'UpCmdCurseBattleInfo', input: {}, down: 'DownCmdCurseBattleInfo' },
   { cmd: 'UpCmdEquipPresetInfo', input: {}, down: 'DownCmdEquipPresetInfo', when: unlocked(SYSTEM_UNLOCK.EquipPresetEndless) },
@@ -225,17 +225,17 @@ export const MAIN_PAGE_REQUESTS: readonly MainPageRequest[] = [
   { cmd: 'UpCmdDouyinUrlLink', input: {}, down: 'DownCmdDouyinUrlLink', when: (ctx) => ctx.isDouyinApp === true },
 ];
 
-/** The answers of the main-page requests, without their `head`, by `DownCmd` name. */
+/** 主页请求的响应，去掉 `head`，按 `DownCmd` 名称索引。 */
 export type PanelData = Record<string, Record<string, unknown>>;
 
-/** A response without its `head`: what the client's handlers read (`e.data`). */
+/** 去掉 `head` 的响应：客户端处理器读取的内容（`e.data`）。 */
 export function bodyOf(response: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(response).filter(([key]) => key !== 'head'));
 }
 
 export interface MainPageOptions {
   log?: Logger;
-  /** Default: the packaged tables. */
+  /** 默认：内置配置表。 */
   tables?: GameTables;
 }
 
@@ -250,7 +250,7 @@ export class MainPage {
     this.#tables = options.tables ?? GAME_TABLES;
   }
 
-  /** The requests this context sends, in the client's order. */
+  /** 该上下文会发送的请求，按客户端顺序排列。 */
   requests(ctx: MainPageContext): MainPageRequest[] {
     return MAIN_PAGE_REQUESTS
       .filter((request) => request.when === undefined || request.when(ctx, this.#tables))
@@ -260,8 +260,8 @@ export class MainPage {
   }
 
   /**
-   * Sends one `UpCmdMultiRequest` with the requests the client sends for this state. A child the
-   * server answers with a failure is left out, as the client leaves that handler's data unset.
+   * 发送一个 `UpCmdMultiRequest`，包含客户端在该状态下会发送的请求。服务器以失败应答的子请求
+   * 会被忽略，就像客户端不设置该处理器的数据一样。
    */
   async fetch(ctx: MainPageContext): Promise<PanelData> {
     const requests = this.requests(ctx);

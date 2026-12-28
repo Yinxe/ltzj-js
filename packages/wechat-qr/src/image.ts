@@ -1,17 +1,17 @@
-// What WeChat's QR image encodes: `jpeg-js` reads the pixels, `jsQR` reads the code. Only a terminal
-// needs this — it has to draw the code as characters. A browser shows the image as it is.
+// 微信二维码图片中编码的内容：`jpeg-js` 读取像素，`jsQR` 读取二维码。只有终端需要它——
+// 终端必须把二维码画成字符。浏览器则直接显示图片本身。
 
 import jpeg from 'jpeg-js';
 import jsQRModule from 'jsqr';
 
-// the package is CommonJS and its function is `module.exports` itself; its `.d.ts` says `export default`
+// 该包是 CommonJS，其函数就是 `module.exports` 本身；它的 `.d.ts` 写的是 `export default`
 const jsQR = jsQRModule as unknown as typeof jsQRModule.default;
 
 export type QrImage =
   | { readonly text: string; readonly version: number; readonly error?: undefined }
   | { readonly text?: undefined; readonly version?: undefined; readonly error: string };
 
-/** From the magic bytes: `image/jpeg` or `image/png`; undefined for anything else. */
+/** 根据魔数判断：`image/jpeg` 或 `image/png`；其他情况为 undefined。 */
 export function imageMime(image: Uint8Array): 'image/jpeg' | 'image/png' | undefined {
   if (image[0] === 0xFF && image[1] === 0xD8) return 'image/jpeg';
   if (image[0] === 0x89 && image[1] === 0x50 && image[2] === 0x4E && image[3] === 0x47) return 'image/png';
@@ -19,9 +19,8 @@ export function imageMime(image: Uint8Array): 'image/jpeg' | 'image/png' | undef
 }
 
 /**
- * The text the QR code in `image` encodes (`https://open.weixin.qq.com/connect/confirm?uuid=…`)
- * and its version. `error` says why the image could not be read: the format, the file, or no code
- * in it.
+ * `image` 中二维码编码的文本（`https://open.weixin.qq.com/connect/confirm?uuid=…`）
+ * 及其版本。`error` 说明图片为何无法读取：格式、文件，或图中没有二维码。
  */
 export function readQrImage(image: Uint8Array): QrImage {
   if (imageMime(image) !== 'image/jpeg') {

@@ -1,8 +1,8 @@
-// Which daily free entries belong to the shop/purchase module instead of the rewards module.
+// 哪些每日免费条目属于商店/购买模块而非奖励模块。
 
 import type { DailyGroup, DailyItem } from '@shared/schemas';
 
-/** The daily groups whose claim is a shop/buy/activity-purchase action. */
+/** 领取动作为商店/购买/活动购买类的每日分组。 */
 export const SHOP_DAILY_GROUPS = [
   { group: 'store', title: '商城' },
   { group: 'fund', title: '商店基金' },

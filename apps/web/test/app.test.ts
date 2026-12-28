@@ -7,7 +7,7 @@ import { EventBus } from '../server/events.ts';
 import { createApp, type AppOptions } from '../server/index.ts';
 import type { ApiError, AuthResult, Health, RequestCodeResult, ServerEvent, User } from '../shared/schemas.ts';
 
-/** The app with a bus and a log line collector the test can look at; no port, no network. */
+/** 带总线，以及供测试查看的日志行收集器的应用；不占端口，不走网络。 */
 function setup(options: Partial<AppOptions> = {}) {
   const bus = new EventBus();
   const lines: string[] = [];
@@ -28,7 +28,7 @@ function setup(options: Partial<AppOptions> = {}) {
     });
     return { status: response.status, body: (await response.json()) as T };
   };
-  /** request-code + register through the API; the first registered user is admin. */
+  /** 通过 API 执行 request-code + register；第一个注册的用户为管理员。 */
   const register = async (email: string, name?: string): Promise<{ user: User; cookie: string }> => {
     const code = await post<RequestCodeResult>('/api/auth/request-code', { email });
     assert.equal(code.status, 200);
@@ -178,7 +178,7 @@ test('a missing client directory is the same as none', async () => {
   assert.equal(response.status, 404);
 });
 
-/** Reads server-sent events from a response until `count` of them are in; comments are left out. */
+/** 从响应中读取服务器发送事件直到收到 `count` 个；注释被忽略。 */
 async function readEvents(response: Response, count: number): Promise<Array<{ event?: string; id?: string; data: string }>> {
   assert.ok(response.body, 'the stream has a body');
   const reader = response.body.getReader();
@@ -237,8 +237,8 @@ test('GET /api/events: admins only; ready first, then every event; a reconnect g
   assert.deepEqual(events.map((event) => event.event), ['ready', 'echo']);
   assert.equal(JSON.parse(events[1]!.data).data.message, 'one');
 
-  // a reconnect with Last-Event-ID base+1 already has the echo: the request is what it missed.
-  // The missed events are replayed before the ready note goes out.
+  // 使用 Last-Event-ID base+1 重连时已拥有 echo 事件：错过的是 request 事件。
+  // 错过的事件会在 ready 通知发出前重放。
   const reconnect = await app.request('/api/events', {
     headers: { cookie: admin.cookie, 'Last-Event-ID': String(base + 1) },
   });

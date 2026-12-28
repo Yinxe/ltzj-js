@@ -1,20 +1,20 @@
-// The list as the RunJS project keeps it. The project's JS is not a program: its source is the JSON
-// text of a document, `{ url, updateTime, rewardKeyMap, IDList, data: [{ c, r, e, t?, n? }] }`, read on
-// 2026-12-26. The rows are written by hand, so what is optional is read leniently; a row without a
-// code is not a code, and is refused.
+// RunJS 项目中保存的列表。该项目的 JS 不是程序：其源码是一份 JSON 文档文本
+// `{ url, updateTime, rewardKeyMap, IDList, data: [{ c, r, e, t?, n? }] }`，
+// 读取于 2026-12-26。这些行是手工填写的，因此可选字段按宽松方式读取；
+// 没有 code 的行不算兑换码，会被拒绝。
 
 import { CdkeyError } from './errors.ts';
 import type { Cdkey, CdkeyDocument, Expiry, Reward } from './types.ts';
 
 /**
- * `e` is a day without a zone. It is read as Beijing time, as the game's own dates are
- * (`TimeTool.SERVER_TIMEZONE_OFFSET_HOURS`); that is an inference.
+ * `e` 是不带时区的日期。按北京时间读取，与游戏自身的日期处理一致
+ * （`TimeTool.SERVER_TIMEZONE_OFFSET_HOURS`）；这是一项推断。
  */
 export const EXPIRY_TIMEZONE_OFFSET_HOURS = 8;
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
-/** `2026/12/31`, as the source writes it; `-` and `.` between the parts read the same. */
+/** `2026/12/31`，来源的写法；各部分之间的 `-` 和 `.` 同样可读。 */
 const DATE = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/;
 const PERMANENT = '永久';
 
@@ -23,9 +23,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * `e`: `永久`, or the last day the code can be used. The day counts as a whole — codes dated the day
- * of the reading are still in the list — so `endsAt` is the next day's first moment in Beijing time.
- * An `e` that is neither has no `endsAt`, and so is never expired.
+ * `e`：`永久`，或兑换码可用的最后一天。当天按整天计算——日期为读取当天的
+ * 兑换码仍在列表中——因此 `endsAt` 是北京时间次日的第一刻。
+ * 两者都不是的 `e` 没有 `endsAt`，因此永不过期。
  */
 export function parseExpiry(value: unknown): Expiry {
   const text = typeof value === 'string' ? value.trim() : '';
@@ -37,10 +37,10 @@ export function parseExpiry(value: unknown): Expiry {
   const month = Number(match[2]);
   const day = Number(match[3]);
   const offset = EXPIRY_TIMEZONE_OFFSET_HOURS * 60 * MINUTE_MS;
-  // 00:00 of that day in Beijing time, as a UTC timestamp
+  // 该日北京时间 00:00 对应的 UTC 时间戳
   const dayStart = Date.UTC(year, month - 1, day) - offset;
   const utc = new Date(dayStart + offset);
-  // `Date.UTC` rolls an impossible day over instead of refusing it: 2026/02/30 is 2 March
+  // `Date.UTC` 会将不存在的日期顺延而非拒绝：2026/02/30 会变成 3 月 2 日
   if (utc.getUTCFullYear() !== year || utc.getUTCMonth() !== month - 1 || utc.getUTCDate() !== day) {
     return { permanent: false, text };
   }
@@ -48,7 +48,7 @@ export function parseExpiry(value: unknown): Expiry {
   return { permanent: false, text, date: `${match[1]}-${pad(month)}-${pad(day)}`, endsAt: dayStart + DAY_MS };
 }
 
-/** `r[i]` is the reward `rewardKeyMap[i]` names; an empty slot is left out. */
+/** `r[i]` 是 `rewardKeyMap[i]` 所指的奖励；空槽位会被省略。 */
 function parseRewards(values: unknown, rewardKeys: readonly string[]): Reward[] {
   const rewards: Reward[] = [];
   if (!Array.isArray(values)) return rewards;
@@ -77,7 +77,7 @@ function parseRow(row: unknown, index: number, rewardKeys: readonly string[]): C
   };
 }
 
-/** The document: `JSON.parse(data.js.source)`, read into codes. */
+/** 文档：即 `JSON.parse(data.js.source)`，读取为兑换码。 */
 export function parseCdkeys(source: string): CdkeyDocument {
   let content: unknown;
   try {
@@ -100,8 +100,8 @@ export function parseCdkeys(source: string): CdkeyDocument {
 }
 
 /**
- * The answer of the transformer endpoint, `{ code, data }`: with `code` 0 the project is in `data`,
- * its JS editor's text in `data.js.source`. Anything else is RunJS saying no, as HTTP 200.
+ * transformer 端点的应答，`{ code, data }`：`code` 为 0 时项目位于 `data` 中，
+ * 其 JS 编辑器文本位于 `data.js.source`。其他情况都是 RunJS 以 HTTP 200 表示拒绝。
  */
 export function parseEnvelope(text: string): string {
   let envelope: unknown;

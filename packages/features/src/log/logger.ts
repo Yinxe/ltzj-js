@@ -1,4 +1,4 @@
-// `createLogger`: level filtering, redaction and sink isolation in one place.
+// `createLogger`：把级别过滤、脱敏和 sink 隔离集中在一处。
 
 import {
   LEVEL_ORDER,
@@ -6,20 +6,20 @@ import {
 } from './types.ts';
 import { redact, type Redactor } from './redact.ts';
 
-/** A sink with the lowest level it takes; without a level it follows the logger's. */
+/** 带最低接收级别的 sink；不指定级别时跟随日志器的默认级别。 */
 export interface SinkEntry {
   sink: Sink;
   level?: LogLevel;
 }
 
 export interface LoggerOptions {
-  /** Level for sinks that do not name one; default `info`. */
+  /** 未指定级别的 sink 所使用的级别；默认 `info`。 */
   level?: LogLevel;
-  /** Default: none, the logger only keeps records for `child()` callers to add sinks later. */
+  /** 默认：无，日志器只保留记录，供 `child()` 调用方稍后添加 sink。 */
   sinks?: (Sink | SinkEntry)[];
-  /** Default: masks `sid`, `openId`, `token`, `secret`, `key`, `wxOpenID`, `password`. */
+  /** 默认：对 `sid`、`openId`、`token`、`secret`、`key`、`wxOpenID`、`password` 做掩码。 */
   redactor?: Redactor;
-  /** Time put into records; default `Date.now()`. */
+  /** 写入记录的时间；默认 `Date.now()`。 */
   now?: () => number;
 }
 
@@ -55,7 +55,7 @@ class Core {
       try {
         sink(record);
       } catch (err) {
-        // one broken sink must neither stop the others nor the code that is logging
+        // 一个损坏的 sink 既不能阻止其他 sink，也不能中断正在记录日志的代码
         this.broken.add(sink);
         process.emitWarning(`@ltzj/features log sink threw and is skipped from now on: ${String(err)}`);
       }
@@ -104,5 +104,5 @@ export function createLogger(options: LoggerOptions = {}): Logger {
   return new LoggerImpl(core, '');
 }
 
-/** Logs nothing: what the feature layer uses when no logger is passed. */
+/** 不记录任何内容：功能层在未传入日志器时使用。 */
 export const noopLogger: Logger = new LoggerImpl(new Core(), '');

@@ -1,5 +1,5 @@
-// The whole app: the JSON API under /api, and next to it the built React app. Nothing listens on a
-// port here; `app.request()` answers without one, which is what the tests use, and main.ts serves it.
+// 整个应用：/api 下的 JSON API，以及旁边的已构建 React 应用。这里不监听端口；
+// `app.request()` 无需端口即可应答，测试用的就是它，main.ts 负责对外提供服务。
 
 import { existsSync } from 'node:fs';
 import { serveStatic } from '@hono/node-server/serve-static';
@@ -19,29 +19,29 @@ import { healthRoute } from './routes/health.ts';
 import { Store } from './store.ts';
 
 export interface AppOptions {
-  /** Default: a new one. */
+  /** 默认：新建一个。 */
   bus?: EventBus;
   /**
-   * Where everything is kept. Default: an in-memory SQLite, which is right for tests and for a
-   * server you restart without wanting anything kept; main.ts passes a file for real deployments.
+   * 所有数据的存放位置。默认：内存 SQLite，适合测试，也适合不希望在重启后保留任何
+   * 数据的服务器；main.ts 在真实部署中会传入文件路径。
    */
   store?: Store;
-  /** The game layer. Default: a `GameManager` over that store and bus. */
+  /** 游戏层。默认：基于该 store 和 bus 的 `GameManager`。 */
   game?: GameService;
-  /** The email that always registers as admin. Default: none — the first user becomes admin. */
+  /** 始终注册为管理员的邮箱。默认：无——第一个用户成为管理员。 */
   adminEmail?: string;
-  /** Sends verification codes. Default: the development fallback that logs and echoes them. */
+  /** 发送验证码。默认：记录并回显验证码的开发回退实现。 */
   mailer?: Mailer;
   /**
-   * Where the built client is (dist/client), as an absolute path. Given, the pages and their assets
-   * are served from it; left out (development, when vite serves them), only the API is.
+   * 已构建客户端（dist/client）的位置，绝对路径。提供后会从该目录提供页面及其资源；
+   * 省略时（开发环境，由 vite 提供这些内容）只提供 API。
    */
   staticDir?: string;
-  /** One line per request; default stderr. */
+  /** 每个请求一行日志；默认输出到 stderr。 */
   log?: Note;
 }
 
-/** Vite hashes the names of what it writes under /assets/, so a file there never changes. */
+/** Vite 会为写入 /assets/ 下的文件名加哈希，因此那里的文件永远不会变。 */
 const IMMUTABLE_PREFIX = '/assets/';
 
 function cacheHeaders(path: string, c: Context): void {
@@ -62,7 +62,7 @@ export interface ApiDependencies {
   mailer: Mailer;
 }
 
-/** The API alone, as mounted at /api. */
+/** 仅 API 部分，挂载在 /api 下。 */
 export function createApi(deps: ApiDependencies): Hono<AppEnv> {
   const api = new Hono<AppEnv>()
     .route('/health', healthRoute())
@@ -96,7 +96,7 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   if (options.staticDir !== undefined && existsSync(options.staticDir)) {
     const root = options.staticDir;
     app.use('*', serveStatic({ root, onFound: cacheHeaders }));
-    // a page of the single-page app: any other GET is its router that decides
+    // 单页应用的一个页面：任何其它 GET 都交给它的路由器决定
     const index = serveStatic({ root, path: 'index.html', onFound: cacheHeaders });
     app.get('*', (c: Context, next: Next) => (isApiPath(c.req.path) ? next() : index(c, next)));
   }

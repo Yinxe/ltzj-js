@@ -1,36 +1,36 @@
 #!/usr/bin/env node
 /**
- * Pick the config tables the claim gate needs out of the game's binary config, as TypeScript.
+ * 从游戏的二进制配置中挑出领取校验所需的配置表，输出为 TypeScript。
  *
  *   node scripts/config/extract.mjs [--bundle INDEX.JS] [--resources DIR]... [--out FILE]
  *
- * Reads the decrypted main bundle (class layouts of `Config.ts`, enums) and the `resources`
- * bundle(s): the combined `config/auto` and `config/stage_infos`, plus `cfg_reward_activity` and
- * `cfg_util_remote`. A hot update only ships the files it changed, so the directories are searched
- * in order — `hot-update/current.json`'s first when no `--resources` is given — and the APK's
- * bundle (`apk-extract/assets/assets/resources`) is always the last one. Writes
- * `packages/features/src/generated/game-tables.ts`:
+ * 读取解密后的主 bundle（`Config.ts` 的类布局、枚举）和 `resources`
+ * bundle：组合的 `config/auto` 和 `config/stage_infos`，以及 `cfg_reward_activity` 和
+ * `cfg_util_remote`。热更新只包含它改过的文件，因此按顺序搜索这些目录——
+ * 未给出 `--resources` 时先搜索 `hot-update/current.json` 中的目录——而 APK 的
+ * bundle（`apk-extract/assets/assets/resources`）始终排在最后。写入
+ * `packages/features/src/generated/game-tables.ts`：
  *
- *   stages        sub-stages per stage of the story and hero modes (`StageData.subStageNum`)
- *   systemUnlock  `cfg_system-unlock_data`: the stage progress every function unlocks at
- *   actionAwards  `cfg_action-award_data`: type and params of every action award
- *   rewards       the reward center tables: task, achievement, activity
- *   util          `cfg_util_remote`: `MarsFunctionAvaliable`
- *   store         the 商城: the daily free goods (`cfg_store_free`, behind an ad), the gift tab's
- *                 limited packs (`cfg_store_period`) and the goods they point at (`cfg_store_data`)
- *   funds         `cfg_fund_data`: the store funds' phases, by `FundType`
- *   treasureAd    `cfg_shop_explore`, the 寻宝 boxes' single draw and its free (ad) cooldown
- *   starShop      `cfg_s-equip-shop_product`: the 星辉兑换 items that cost nothing
- *   idle          `cfg_idle-bonus_value`, by `IdleBonusValueType`
- *   privilege     `cfg_privilege-card_data` + `cfg_privilege-card_privilege`: what a card grants
- *   decade        十年集结: the preset danmaku and the invite counts (`decadeUniteInviteData`)
- *   activities    the main-page request time windows: `moonBonusActivity`, `festivalSignBonusData`,
- *                 `fundMonthlyValue` (fund phases), `multiTowerFundActivity`
- *   guild         战队 boss / contribution tables (`cfg_guild_constant`, `cfg_guild_contribute`,
- *                 `cfg_guild_boss*`, `cfg_guild_level`) and the sweep card from `cfg_client_init_data`
- *   soloTower     `cfg_solo-tower_constant`: the daily ticket item and its hold limit
+ *   stages        剧情和英雄模式下每个关卡的子关卡（`StageData.subStageNum`）
+ *   systemUnlock  `cfg_system-unlock_data`：每个功能解锁所需的关卡进度
+ *   actionAwards  `cfg_action-award_data`：每个动作奖励的类型和参数
+ *   rewards       奖励中心表：任务、成就、活动
+ *   util          `cfg_util_remote`：`MarsFunctionAvaliable`
+ *   store         商城：每日免费商品（`cfg_store_free`，观看广告后领取）、礼包页的
+ *                 限时礼包（`cfg_store_period`）以及它们指向的商品（`cfg_store_data`）
+ *   funds         `cfg_fund_data`：按 `FundType` 分类的商店基金阶段
+ *   treasureAd    `cfg_shop_explore`：寻宝箱子的单次抽取及其免费（广告）冷却
+ *   starShop      `cfg_s-equip-shop_product`：不消耗任何资源的星辉兑换项
+ *   idle          `cfg_idle-bonus_value`，按 `IdleBonusValueType` 分类
+ *   privilege     `cfg_privilege-card_data` + `cfg_privilege-card_privilege`：卡片提供的权益
+ *   decade        十年集结：预置弹幕和邀请次数（`decadeUniteInviteData`）
+ *   activities    首页请求的时间窗口：`moonBonusActivity`、`festivalSignBonusData`、
+ *                 `fundMonthlyValue`（基金阶段）、`multiTowerFundActivity`
+ *   guild         战队 boss / 贡献表（`cfg_guild_constant`、`cfg_guild_contribute`、
+ *                 `cfg_guild_boss*`、`cfg_guild_level`）以及来自 `cfg_client_init_data` 的扫荡券
+ *   soloTower     `cfg_solo-tower_constant`：每日门票物品及其持有上限
  *
- * Nothing here talks to any server. After a hot update run it again (see `scripts/hotupdate/apply.mjs`).
+ * 这里不访问任何服务器。热更新后再次运行（见 `scripts/hotupdate/apply.mjs`）。
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -48,7 +48,7 @@ function parseArgs(argv) {
     const eq = key.indexOf('=');
     if (eq >= 0) flags[key.slice(0, eq)] = key.slice(eq + 1);
     else if (i + 1 < argv.length) {
-      // --resources may name several bundles, searched in order
+      // --resources 可以指定多个 bundle，按顺序搜索
       if (key === 'resources') flags.resources.push(argv[++i]);
       else flags[key] = argv[++i];
     } else flags[key] = true;
@@ -56,7 +56,7 @@ function parseArgs(argv) {
   return flags;
 }
 
-/** `hot-update/current.json` names the decrypted bundle and the directory of the applied update. */
+/** `hot-update/current.json` 指定解密后的 bundle 以及已应用更新的目录。 */
 function currentUpdate() {
   const file = path.join(ROOT, 'hot-update/current.json');
   if (!existsSync(file)) return undefined;
@@ -85,19 +85,19 @@ function defaultResources() {
   return update?.dir ? [path.join(ROOT, update.dir, 'assets/resources')] : [];
 }
 
-/** `rewardStr` ("type,id,star,level,num;…") as `[type, id, num, level, star]`, the order `itemRef` uses. */
+/** `rewardStr`（"type,id,star,level,num;…"）转换为 `[type, id, num, level, star]`，与 `itemRef` 使用的顺序一致。 */
 const rewardStrItems = (text) => String(text ?? '').split(';').filter((part) => part.trim() !== '').map((part) => {
   const parts = part.split(',').map((piece) => Number.parseInt(piece.trim(), 10));
   return parts.length >= 5 && parts.every(Number.isFinite) ? [parts[0], parts[1], parts[4], parts[3], parts[2]] : undefined;
 }).filter((ref) => ref !== undefined);
 
-/** The first optionId of an option list, or 0 when the tier has fixed rewards only. */
+/** 选项列表中的第一个 optionId，若档位只有固定奖励则为 0。 */
 const optionIdOf = (items) => {
   for (const item of Array.isArray(items) ? items : []) if (item && Number(item.optionId) > 0) return Number(item.optionId);
   return 0;
 };
 
-/** One pass level row as the console shows it: thresholds and the three tiers' rewards. */
+/** 战令等级行，与控制器展示的一致：阈值以及三档奖励。 */
 function passLevelRow(row) {
   const level = {
     id: row.id,
@@ -115,7 +115,7 @@ function passLevelRow(row) {
   return level;
 }
 
-/** JSON with one line per member; arrays of primitives stay on one line. */
+/** 每个成员一行的 JSON；基本类型数组保持在一行。 */
 function format(value, indent = '') {
   const pad = `${indent} `;
   if (Array.isArray(value)) {
@@ -132,7 +132,7 @@ function format(value, indent = '') {
 
 const stripTags = (text) => String(text ?? '').replace(/<[^>]*>/g, '').trim();
 
-/** A reward of a config row as `[type, id, num, level, star]`, the order `BagItem.create` takes them. */
+/** 配置行的奖励，表示为 `[type, id, num, level, star]`，`BagItem.create` 使用的顺序。 */
 const itemRef = (item) => {
   if (item === null || typeof item !== 'object') return undefined;
   return [item.type, item.id, item.num, item.level ?? 0, item.star ?? 0];
@@ -140,8 +140,8 @@ const itemRef = (item) => {
 const itemRefs = (items) => (Array.isArray(items) ? items.map(itemRef).filter((ref) => ref !== undefined) : []);
 
 /**
- * `[name, blob, asset]` triples of a config asset. A combined file (`config/auto`, `config/stage_infos`)
- * packs many tables; any other asset is one table.
+ * 一个配置资源的 `[name, blob, asset]` 三元组。组合文件（`config/auto`、`config/stage_infos`）
+ * 打包多张表；其他资源都是单张表。
  */
 function* tablesOf(bundles, assetPath, reader, combined = false) {
   const asset = findAsset(bundles, assetPath);
@@ -174,7 +174,7 @@ function stageStructure(bundles, reader, mode) {
   return { stages, asset: infoAsset };
 }
 
-/** `cfg_store_data` rows by id, only the stores the free goods and the gift packs point at. */
+/** `cfg_store_data` 按 id 索引的行，仅包含免费商品和礼包指向的商店。 */
 function storeGoods(table, referencing) {
   const storeIds = new Set(referencing.map((row) => row.storeId));
   return Object.fromEntries(rows(table).filter((row) => storeIds.has(row.id)).map((row) => [row.id, {
@@ -185,7 +185,7 @@ function storeGoods(table, referencing) {
   }]));
 }
 
-/** `StoreMgr.getStoreFundPayDatas`: the phases of every `FundType`; what a player may claim comes from the server. */
+/** `StoreMgr.getStoreFundPayDatas`：每个 `FundType` 的阶段；玩家能领取什么由服务器决定。 */
 function fundPhases(tables) {
   return Object.fromEntries(Object.keys(tables.fundData).map((type) => [type, (tables.fundData[type] ?? []).map((phase) => ({
     phaseId: phase.phaseId,
@@ -219,7 +219,7 @@ function rewardRows(table) {
 const main = () => {
   const flags = parseArgs(process.argv.slice(2));
   const bundlePath = flags.bundle ?? defaultBundle();
-  // a hot update only ships what it changed: whatever is not there is read from the APK's bundle
+  // 热更新只包含它改过的内容：不存在的部分从 APK 的 bundle 读取
   const apkResources = path.join(ROOT, 'apk-extract/assets/assets/resources');
   const given = flags.resources.length > 0 ? flags.resources : defaultResources();
   const resourceDirs = [...new Set([...given, apkResources])];
@@ -227,12 +227,12 @@ const main = () => {
   const bundles = resourceDirs.map((dir) => indexBundle(path.resolve(ROOT, dir)));
   const decls = readConfigDecls(bundlePath);
   const reader = new TableReader(decls);
-  /** `{ id: name }` of a `name → id` enum. */
+  /** `name → id` 枚举的 `{ id: name }`。 */
   const byId = (entries) => Object.fromEntries(Object.entries(entries).map(([name, id]) => [id, name]));
   const systemUnlockNames = byId(readEnums(bundlePath, 'CloverEnums.ts').SystemUnlock ?? {});
   const actionAwardNames = byId(readEnums(bundlePath, 'ActionAward.ts').ActionAwardIdType ?? {});
   const actionAwardTypeNames = byId(readEnums(bundlePath, 'ActionAward.ts').ActionAwardType ?? {});
-// type 6 has no name in this build's enum; its only row (actionId 11) is `StarDomainDailyFuel`
+// 该构建的枚举中 type 6 没有名字；它唯一的一行（actionId 11）是 `StarDomainDailyFuel`
 actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
 
   const tableNames = [
@@ -517,10 +517,10 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
   };
 
   const body = format(data);
-  const header = `// Generated by \`node scripts/config/extract.mjs\`; do not edit.\n` +
-    `// Source bundle: ${data.source.bundle} (config/auto ${data.source.configAuto}, config/stage_infos ${data.source.stageInfos})\n\n` +
+  const header = `// 由 \`node scripts/config/extract.mjs\` 生成；请勿手动编辑。\n` +
+    `// 来源主包：${data.source.bundle} (config/auto ${data.source.configAuto}, config/stage_infos ${data.source.stageInfos})\n\n` +
     "import type { GameTables } from '../game-tables.ts';\n\n" +
-    '/** The config tables behind the claim gate; the shapes are declared in `../game-tables.ts`. */\n';
+    '/** 领取校验背后的配置表；类型定义声明在 `../game-tables.ts` 中。 */\n';
   mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(out, `${header}export const GENERATED_GAME_TABLES: GameTables = ${body};\n`);
   const count = (table) => Object.keys(table).length;

@@ -5,7 +5,7 @@ import {
   SYSTEM_UNLOCK, systemLock,
 } from '../src/index.ts';
 
-// The shipped tables are the hot-update 1.33.1 ones; the numbers below are rows of them.
+// 内置表来自热更新 1.33.1；下面的数据即为其中的行。
 const at = (stageState: string) => stageCounts(GAME_TABLES, parseStageState(stageState));
 const data = (overrides: Partial<{ doing: string; finished: string; list: unknown[] }> = {}) => ({
   doing: '', finished: '', list: [], ...overrides,
@@ -25,7 +25,7 @@ test('the tables name the bundle they were read from', () => {
 test('subStageNum counts the sub-stages reached, as the tips number them', () => {
   assert.equal(subStageNum(GAME_TABLES.stages.normal, parseStageState('0-0')), 1, 'the first sub-stage is 关卡 1');
   assert.equal(subStageNum(GAME_TABLES.stages.normal, parseStageState('0-4')), 5);
-  // 15 full stages of 8 sub-stages, then the 8th sub-stage of the 16th
+  // 15 个完整大关，每关 8 个小关，然后是第 16 关的第 8 个小关
   assert.equal(subStageNum(GAME_TABLES.stages.normal, parseStageState('15-7')), 128);
   assert.equal(subStageNum(GAME_TABLES.stages.normal, parseStageState('14-7')), 120);
   assert.equal(subStageNum(GAME_TABLES.stages.normal, parseStageState('21-0')), 169, 'past the last stage: one more');
@@ -44,7 +44,7 @@ test('systemLock follows the stage progress and the unlock row', () => {
   assert.equal(mars.locked, true);
   assert.equal(mars.system, 'Mars');
   assert.match(mars.tip, /^通过关卡72/);
-  // 1201 is a hero-stage row with a maximum: shown from hero 关卡 10 until 关卡 32
+  // 1201 是带最大值的英雄关配置行：从英雄 关卡 10 显示到 关卡 32
   assert.equal(systemLock(GAME_TABLES, 1201, at('0-4')).locked, true);
   const heroMid = { normal: 5, hero: 20 };
   assert.equal(systemLock(GAME_TABLES, 1201, heroMid).locked, false);
@@ -53,7 +53,7 @@ test('systemLock follows the stage progress and the unlock row', () => {
 });
 
 test('judgeReward: what the client lists as claimable', () => {
-  // doing / finished are "<tasks>#<achievements>#<activities>#<mars>"
+  // doing / finished 的格式为 "<tasks>#<achievements>#<activities>#<mars>"
   const doing = ',102,106,103,1106,#,8,#,';
   const finished = ',109,1105,106#,7#';
   const list = [{ sd_id: 102, type: 1, state: 0, collect: 1 }, { sd_id: 1106, type: 1, state: 0, collect: 1 }];
@@ -62,9 +62,9 @@ test('judgeReward: what the client lists as claimable', () => {
   assert.deepEqual(judgeReward(GAME_TABLES, REWARD_TYPE.Task, 1106, state, NOW), { verdict: 'claimable' }, 'its front reward 1105 is finished');
   assert.deepEqual(judgeReward(GAME_TABLES, REWARD_TYPE.Task, 106, state, NOW), { verdict: 'claimed' });
   assert.equal(judgeReward(GAME_TABLES, REWARD_TYPE.Task, 99999, state, NOW).verdict, 'unknown', 'not in the config');
-  // Mars never enters the client's doing map in this build
+  // 此版本中 Mars 从不会进入客户端的 doing 映射
   assert.equal(judgeReward(GAME_TABLES, REWARD_TYPE.Mars, 4, data({ doing: '###4', list: [{ sd_id: 4, type: 4, collect: 1 }] }), NOW).verdict, 'unsupported');
-  // the server's own numbering (RewardServerType, from 0) is accepted too
+  // 也接受服务器自己的编号（RewardServerType，从 0 开始）
   const serverNumbered = data({ doing: ',102#', list: [{ sd_id: 102, type: 0, collect: 1 }] });
   assert.deepEqual(judgeReward(GAME_TABLES, REWARD_TYPE.Task, 102, serverNumbered, NOW), { verdict: 'claimable' });
 });
@@ -83,7 +83,7 @@ test('judgeReward: the reasons a reward stays unclaimed', () => {
     judgeReward(GAME_TABLES, REWARD_TYPE.Achievement, 8, base, NOW),
     { verdict: 'incomplete', reason: '进度 805/1000' },
   );
-  // 1105 is not finished: the client keeps 1106 out of its doing list
+  // 1105 尚未完成：客户端不会把 1106 放进其 doing 列表
   assert.deepEqual(
     judgeReward(GAME_TABLES, REWARD_TYPE.Task, 1106, base, NOW),
     { verdict: 'unknown', reason: '前置奖励 #1105 尚未领取' },
@@ -92,12 +92,12 @@ test('judgeReward: the reasons a reward stays unclaimed', () => {
     judgeReward(GAME_TABLES, REWARD_TYPE.Task, 103, base, NOW),
     { verdict: 'incomplete', reason: '进度 0/1，VIP8 专属' },
   );
-  // a reward the config knows with no front chain, but no progress reported: curNum starts at 0
+  // 配置中有该奖励但没有前置链，且没有上报进度：curNum 从 0 开始
   assert.deepEqual(
     judgeReward(GAME_TABLES, REWARD_TYPE.Task, 1003, { ...base, list: [] }, NOW),
     { verdict: 'incomplete', reason: '进度 0/1' },
   );
-  // 13 keeps the higher count (`checkRewardProgress`): the 2026 table has no such task row left, so this is 1003 at 1/1
+  // 13 会保留更大的计数（`checkRewardProgress`）：2026 表中已无此任务行，因此这里是进度 1/1 的 1003
   assert.deepEqual(judgeReward(GAME_TABLES, REWARD_TYPE.Task, 1003, base, NOW), { verdict: 'claimable' });
 });
 

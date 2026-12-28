@@ -1,4 +1,4 @@
-// Test doubles: an `ns` that only tags bytes, and a `fetch` that answers from a script.
+// 测试替身：仅给字节打标签的 `ns`，以及按脚本应答的 `fetch`。
 
 import type { Catalog, Command } from '../src/catalog.ts';
 import type { NsCodec } from '../src/codec.ts';
@@ -9,16 +9,16 @@ const decoder = new TextDecoder();
 
 export interface Sent {
   url: string;
-  /** The ciphertext: the stub's tag byte followed by the plaintext. */
+  /** 密文：替身的标签字节后跟明文。 */
   bytes: Uint8Array;
-  /** What the stub `ns` was asked to encrypt. */
+  /** 交给替身 `ns` 加密的内容。 */
   plain: Uint8Array;
   encrypt: 'e' | 'ge';
 }
 
 export type Responder = (sent: Sent, index: number) => Promise<{ status: number; bytes: Uint8Array }> | { status: number; bytes: Uint8Array };
 
-/** `e`/`ge` prefix one tag byte, `d` requires the response tag `R`. */
+/** `e`/`ge` 会在前面加一个标签字节，`d` 要求响应标签为 `R`。 */
 export function stubNs(): NsCodec & { sent: Sent[] } {
   const state = { sent: [] as Sent[] };
   const wrap = (encrypt: 'e' | 'ge') => (plain: Uint8Array): Uint8Array => {
@@ -39,7 +39,7 @@ export function stubNs(): NsCodec & { sent: Sent[] } {
   };
 }
 
-/** A `fetch` that records requests and lets a script decide the answers. */
+/** 记录请求并由脚本决定应答的 `fetch`。 */
 export function stubFetch(responder: Responder): { fetch: Fetch; sent: Sent[] } {
   const sent: Sent[] = [];
   const fetchImpl: Fetch = async (input, init) => {
@@ -53,7 +53,7 @@ export function stubFetch(responder: Responder): { fetch: Fetch; sent: Sent[] } 
   return { fetch: fetchImpl, sent };
 }
 
-/** A response body as the server would send it (after the stub's `R` tag). */
+/** 服务器会发送的响应体（在替身的 `R` 标签之后）。 */
 export function responseBytes(response: unknown, status = 200): { status: number; bytes: Uint8Array } {
   return { status, bytes: encoder.encode(`R${JSON.stringify(response)}`) };
 }
@@ -77,12 +77,12 @@ export function failResponse(cmdId: number, state: number, msg: string): Record<
   return okResponse(cmdId, {}, { success: false, state, msg });
 }
 
-/** The plaintext of a recorded request. */
+/** 记录的请求的明文。 */
 export function plaintext(sent: { plain: Uint8Array }): string {
   return decoder.decode(sent.plain);
 }
 
-/** The JSON of a recorded request. */
+/** 记录的请求的 JSON。 */
 export function requestJson(sent: Sent): Record<string, unknown> {
   return JSON.parse(plaintext(sent)) as Record<string, unknown>;
 }

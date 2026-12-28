@@ -16,7 +16,7 @@ interface Recorded {
   text?: string;
 }
 
-/** The stub `ns` plus the three telemetry exports, recording what they got. */
+/** 替身 `ns` 再加上三个遥测导出函数，记录传入的内容。 */
 function recordingNs(): { ns: ReturnType<typeof stubNs> & Record<string, unknown>; calls: Recorded[] } {
   const calls: Recorded[] = [];
   const ns = stubNs() as ReturnType<typeof stubNs> & Record<string, unknown>;
@@ -26,7 +26,7 @@ function recordingNs(): { ns: ReturnType<typeof stubNs> & Record<string, unknown
   return { ns, calls };
 }
 
-/** A literal transcription of `CommonUtilsImpl.getSign` from the bundle, `n &= n` and all. */
+/** 对 bundle 中 `CommonUtilsImpl.getSign` 的逐字转录，包括 `n &= n` 等细节。 */
 function getSignFromBundle(cls: { prototype: object }): number {
   const descriptors = Object.getOwnPropertyDescriptors(cls.prototype);
   let n = 0;
@@ -34,7 +34,7 @@ function getSignFromBundle(cls: { prototype: object }): number {
     for (let t = 0; t < text.length; t += 1) {
       const a = text.charCodeAt(t);
       n = (n << 5) - n + a;
-      // eslint-disable-next-line no-self-assign -- what the bundle does: only forces 32 bits
+      // eslint-disable-next-line no-self-assign -- 与 bundle 的做法一致：仅为强制取 32 位
       n &= n;
     }
   }
@@ -57,7 +57,7 @@ test('classSignature agrees with the client algorithm', () => {
   for (const cls of [Foo, Bar, Empty]) {
     assert.equal(classSignature(cls.prototype), getSignFromBundle(cls), cls.name);
   }
-  // Long enough to wrap past 32 bits, where the two ways of forcing int32 could differ.
+  // 长度足以超出 32 位，此时两种强制转为 int32 的方式可能产生差异。
   class Big {
     a() { return 'x'.repeat(40); }
     b() { return 'y'.repeat(40); }
@@ -71,7 +71,7 @@ test('classSignature notices a rewritten method and ignores data properties', ()
   class Before { hit() { return 1; } }
   class After { hit() { return 2; } }
   assert.notEqual(classSignature(Before.prototype), classSignature(After.prototype));
-  // A property whose value is not a function is not part of the hash.
+  // 值不是函数的属性不计入哈希。
   class Holder { hit() { return 1; } }
   const before = classSignature(Holder.prototype);
   Object.defineProperty(Holder.prototype, 'speed', { value: 10, writable: true });

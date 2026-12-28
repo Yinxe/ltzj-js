@@ -1,4 +1,4 @@
-// Sinks: the console, a JSON-lines file with size rolling, and an in-memory ring.
+// Sink：控制台、带大小滚动的 JSON 行文件，以及内存环形缓冲。
 
 import { appendFileSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -6,13 +6,13 @@ import { fileURLToPath } from 'node:url';
 import type { LogRecord, Sink } from './types.ts';
 
 export interface ConsoleSinkOptions {
-  /** Default `process.stderr`, so that stdout stays free for program output. */
+  /** 默认 `process.stderr`，从而让 stdout 留给程序输出。 */
   stream?: NodeJS.WritableStream;
-  /** `text` or `json`; default `text`. */
+  /** `text` 或 `json`；默认 `text`。 */
   format?: 'text' | 'json';
-  /** Default: on when the stream is a TTY. */
+  /** 默认：流为 TTY 时开启。 */
   colors?: boolean;
-  /** Records longer than this have their data cut; default 4000 characters, 0 for no limit. */
+  /** 超过该长度的记录会截断数据；默认 4000 个字符，0 表示不限制。 */
   maxLineChars?: number;
 }
 
@@ -39,7 +39,7 @@ export function formatText(record: LogRecord, colors = false, maxLineChars = 400
   return maxLineChars > 0 && line.length > maxLineChars ? `${line.slice(0, maxLineChars)}…(+${line.length - maxLineChars})` : line;
 }
 
-/** One JSON object per line: what `jq`, Loki or a notebook expects. */
+/** 每行一个 JSON 对象：`jq`、Loki 或 notebook 所要的格式。 */
 export function formatJson(record: LogRecord): string {
   return JSON.stringify(record);
 }
@@ -56,11 +56,11 @@ export function consoleSink(options: ConsoleSinkOptions = {}): (record: LogRecor
 }
 
 export interface FileSinkOptions {
-  /** Roll to `<path>.1` once the file is this big; default 8 MiB. */
+  /** 文件达到该大小时滚动到 `<path>.1`；默认 8 MiB。 */
   maxSizeBytes?: number;
 }
 
-/** Appends JSON lines; a write failure is reported once and then the sink stays quiet. */
+/** 追加 JSON 行；写入失败只报告一次，之后该 sink 保持静默。 */
 export function fileSink(file: string | URL, options: FileSinkOptions = {}): (record: LogRecord) => void {
   const target = typeof file === 'string' ? file : fileURLToPath(file);
   const maxSizeBytes = options.maxSizeBytes ?? 8 * 1024 * 1024;
@@ -95,13 +95,13 @@ export function fileSink(file: string | URL, options: FileSinkOptions = {}): (re
 }
 
 export interface MemorySink extends Sink {
-  /** A copy of the records kept, oldest first. */
+  /** 已保存记录的副本，最旧的在前。 */
   records(): LogRecord[];
   clear(): void;
   readonly size: number;
 }
 
-/** The last `limit` records, for tests and for dumping what led up to an error. */
+/** 最后 `limit` 条记录，用于测试以及导出错误发生前的记录。 */
 export function memorySink(limit = 500): MemorySink {
   const kept: LogRecord[] = [];
   const sink = (record: LogRecord): void => {

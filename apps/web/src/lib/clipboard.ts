@@ -1,5 +1,5 @@
-// Copying text to the clipboard: the async Clipboard API where the page is a secure context
-// (localhost counts), and the old selection trick where it is not — a plain-http LAN address.
+// 将文本复制到剪贴板：页面处于安全上下文（localhost 也算）时使用异步 Clipboard API，
+// 否则（普通 HTTP 的局域网地址）使用旧式的选区技巧。
 
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -8,7 +8,7 @@ export async function copyText(text: string): Promise<boolean> {
       return true;
     }
   } catch {
-    // permission or focus refused: try the selection fallback below
+    // 权限或焦点被拒绝：尝试下方的选区回退方案
   }
   const area = document.createElement('textarea');
   area.value = text;

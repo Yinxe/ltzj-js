@@ -1,30 +1,30 @@
-// The store: everything the console keeps in SQLite (node:sqlite, built into Node — nothing to
-// install). Console accounts, their login sessions and email codes; game accounts (the UG SDK's
-// `loginResult`, the game session of each, and its own device id). Time is always passed in as
-// `now` (Unix ms) so that expiry rules can be tested without fake timers.
+// 存储层：控制台保存在 SQLite 中的所有内容（node:sqlite，Node 内置——无需安装任何
+// 依赖）。控制台账号、其登录会话和邮箱验证码；游戏账号（UG SDK 的 `loginResult`、
+// 每个账号的游戏会话及其自己的设备 id）。时间始终以 `now`（Unix 毫秒）传入，
+// 以便不用假定时器也能测试过期规则。
 
 import { DatabaseSync } from 'node:sqlite';
 import type { Cdkey } from '@ltzj/cdkey';
 import type { User, UserRole } from '../shared/schemas.ts';
 
 export interface StoreOptions {
-  /** A file path or ':memory:'. */
+  /** 文件路径或 ':memory:'。 */
   path: string;
 }
 
-/** A console user as the row is stored; the hash never leaves this module's callers. */
+/** 存储行对应的控制台用户；哈希永远不会离开本模块的调用方。 */
 export interface StoredUser extends User {
   passwordHash: string;
 }
 
-/** A game account row, credentials included. Callers turn it into the public shape themselves. */
+/** 游戏账号行，包含凭据。调用方自行将其转为公开结构。 */
 export interface GameAccountRow {
   id: number;
-  /** The console user who bound it. */
+  /** 绑定它的控制台用户。 */
   userId: number;
-  /** `DownCmdAppLogin.openId`: what `UpCmdLogin` is sent with. Renewed by the server at every login — not an identity. */
+  /** `DownCmdAppLogin.openId`：发送 `UpCmdLogin` 时使用。服务端每次登录都会更新——不是身份标识。 */
   openId: string;
-  /** The zone url the session was opened on. */
+  /** 开启会话所用的区服 url。 */
   url: string;
   /** `DownCmdLogin.uid` */
   uid: string;
@@ -34,17 +34,17 @@ export interface GameAccountRow {
   flowType: number | null;
   registered: number | null;
   loggedInAt: number | null;
-  /** This account's own `ug_device_id`: one per game account, never shared, kept across re-logins. */
+  /** 此账号自己的 `ug_device_id`：每个游戏账号一个，永不共享，重新登录后保持不变。 */
   deviceId: string;
-  /** The UG SDK identity from the QR login's `loginResult`: several rows may share it, each with its own device id. */
+  /** 扫码登录 `loginResult` 中的 UG SDK 身份：多行可以共享它，每行各有自己的设备 id。 */
   xsdkUid: string;
-  /** What `UpCmdAppLogin` needs; refreshed by `/user/autoLogin` on every 「上线」. */
+  /** `UpCmdAppLogin` 所需的内容；每次「上线」时由 `/user/autoLogin` 刷新。 */
   xsdkToken: string;
   name: string;
   loginName: string;
   wxOpenId: string | null;
   accountType: string;
-  /** `loginResult.newAccount`, as 0 or 1; null before the first QR login. */
+  /** 首次扫码登录前为 null 的 `loginResult.newAccount`，以 0 或 1 表示。 */
   newAccount: number | null;
   createdAt: number;
   updatedAt: number;
@@ -91,17 +91,17 @@ export interface GameAccountUpdate {
   now: number;
 }
 
-/** A code kept server-side; the full `Cdkey` object is stored as JSON so the shape follows the source. */
+/** 服务端保存的一个兑换码；完整的 `Cdkey` 对象以 JSON 存储，因此结构跟随来源。 */
 export interface StoredCdkeyRow {
   code: string;
   dataJson: string;
   firstSeenAt: number;
   lastSeenAt: number;
-  /** Whether the latest successful fetch still lists the code. */
+  /** 最近一次成功抓取是否仍列出该兑换码。 */
   listed: boolean;
 }
 
-/** Metadata of the server-side cdkey catalog. */
+/** 服务端兑换码目录的元数据。 */
 export interface CdkeyCatalogRow {
   fetchedAt?: number;
   updatedAtText: string;
@@ -120,7 +120,7 @@ export interface SaveCdkeyFetchInput {
   attemptAt: number;
 }
 
-/** A code one game account redeemed successfully. */
+/** 某个游戏账号成功兑换过的一个兑换码。 */
 export interface UsedCdkeyRow {
   code: string;
   usedAt: number;
@@ -132,15 +132,15 @@ export const CODE_RESEND_AFTER_SECONDS = 60;
 export const CODE_MAX_ATTEMPTS = 5;
 
 /**
- * The last player snapshot of an account: the raw `DownCmdIndex`, the self friend entry, `sysMsgs`,
- * and the answers of the main-page batch behind the daily items (`MainPage.fetch`), by `DownCmd` name.
+ * 账号的最近一次玩家快照：原始 `DownCmdIndex`、自己的好友条目、`sysMsgs`，
+ * 以及每日物品背后的主页批次应答（`MainPage.fetch`），按 `DownCmd` 名称索引。
  */
 export interface PlayerSnapshot {
   accountId: number;
   indexJson: string;
   friendJson: string;
   messagesJson: string;
-  /** A `PanelData` as JSON; `{}` before the panels were ever asked. */
+  /** 作为 JSON 的 `PanelData`；从未请求过面板前为 `{}`。 */
   panelsJson: string;
   updatedAt: number;
 }
@@ -326,7 +326,7 @@ export class Store {
         primary key (account_id, code)
       );
     `);
-    // tables created before these columns existed get them added in place
+    // 在这些列存在之前创建的表会在原表中补上缺少的列
     const columns = new Set((this.#db.prepare('pragma table_info(game_accounts)').all() as Array<{ name: string }>).map((column) => column.name));
     if (!columns.has('device_id')) this.#db.exec("alter table game_accounts add column device_id text not null default ''");
     if (!columns.has('xsdk_token')) this.#db.exec("alter table game_accounts add column xsdk_token text not null default ''");
@@ -364,7 +364,7 @@ export class Store {
     this.#gameAccountById = this.#db.prepare('select * from game_accounts where id = ?');
     this.#gameAccountByOpenId = this.#db.prepare('select * from game_accounts where open_id = ?');
     this.#gameAccountBySdkUid = this.#db.prepare("select * from game_accounts where xsdk_uid = ? and xsdk_uid <> ''");
-    // a row from before accounts had an SDK uid is recognised by its game uid
+    // 账号还没有 SDK uid 之前的行通过游戏 uid 来识别
     this.#gameAccountByGameUid = this.#db.prepare("select * from game_accounts where uid = ? and xsdk_uid = ''");
     this.#insertGameAccount = this.#db.prepare(`
       insert into game_accounts (
@@ -438,9 +438,9 @@ export class Store {
     this.#insertUsedCdkey = this.#db.prepare(
       'insert into game_account_cdkeys (account_id, code, used_at, message) values (?, ?, ?, ?) on conflict(account_id, code) do nothing',
     );
-    // rows that were re-scanned before 2026-12-28 are one account under different open_ids: fold those
-    // into one once (user_version 0 → 1), then drop the unique index so an SDK account can be added
-    // again with its own device id
+    // 2026-12-28 之前重新扫码产生的行是同一账号在不同 open_ids 下的多个行：
+    // 一次性将它们合并为一行（user_version 0 → 1），然后删除唯一索引，
+    // 以便同一 SDK 账号可以用自己的设备 id 再次添加
     this.mergeDuplicateGameAccounts();
     this.#db.exec('drop index if exists game_accounts_sdk_uid');
     this.#db.exec("create index if not exists game_accounts_sdk_uid on game_accounts(xsdk_uid) where xsdk_uid <> ''");
@@ -451,7 +451,7 @@ export class Store {
     this.#db.close();
   }
 
-  /** The user with that (already lowercased) email, hash included — for the login check. */
+  /** 具有该（已小写化的）邮箱的用户，包含哈希——用于登录校验。 */
   userByEmail(email: string): StoredUser | undefined {
     return this.#stored(this.#byEmail.get(email) as UserRow | undefined);
   }
@@ -471,15 +471,15 @@ export class Store {
   }
 
   /**
-   * The account policy in one place: the configured admin email wins, otherwise the first user
-   * ever registered becomes the admin, and everyone after that is a regular user.
+   * 账号策略集中在一处：配置的管理员邮箱优先，否则有史以来注册的第一个用户
+   * 成为管理员，之后注册的所有人都是普通用户。
    */
   roleFor(email: string, adminEmail: string | undefined): UserRole {
     if (adminEmail !== undefined) return email === adminEmail ? 'admin' : 'user';
     return this.userCount() === 0 ? 'admin' : 'user';
   }
 
-  /** Inserts the row and returns the public user: the hash is only ever read back for login. */
+  /** 插入该行并返回公开用户：哈希只会为登录而读回。 */
   createUser(input: { email: string; name: string; passwordHash: string; role: UserRole; now: number }): User {
     const result = this.#insertUser.run(input.email, input.name, input.passwordHash, input.role, input.now);
     const user = this.userById(Number(result.lastInsertRowid));
@@ -491,7 +491,7 @@ export class Store {
     this.#insertSession.run(input.tokenHash, input.userId, input.now);
   }
 
-  /** The user a session token belongs to, via its hash. */
+  /** 会话令牌（通过其哈希）所属的用户。 */
   userByTokenHash(tokenHash: string): User | undefined {
     const row = this.#sessionUser.get(tokenHash) as Omit<UserRow, 'password_hash'> | undefined;
     return row === undefined ? undefined : this.#public(row as UserRow);
@@ -502,8 +502,8 @@ export class Store {
   }
 
   /**
-   * A new code for that email, honouring the resend cooldown. Old codes are swept as a side
-   * effect — one cheap `delete` per request is plenty for a table with at most a few rows.
+   * 为该邮箱生成新验证码，遵守重发冷却时间。作为副作用会清理旧验证码——
+   * 对最多只有几行的表来说，每个请求一次廉价的 `delete` 就足够了。
    */
   requestCode(input: { email: string; codeHash: string; now: number }): CodeRequest {
     this.#deleteOldCodes.run(input.now - CODE_TTL_SECONDS * 1000);
@@ -519,8 +519,8 @@ export class Store {
   }
 
   /**
-   * Checks a code against the pending one. A wrong one burns one of the attempts; with the last
-   * attempt gone the row is deleted, so the next try asks for a fresh code.
+   * 将验证码与待验证的那个比对。错误会消耗一次尝试机会；最后一次尝试用完
+   * 后该行被删除，因此下次重试会要求新的验证码。
    */
   consumeCode(input: { email: string; codeHash: string; now: number }): CodeConsumption {
     const row = this.#codeByEmail.get(input.email) as CodeRow | undefined;
@@ -552,9 +552,9 @@ export class Store {
   }
 
   /**
-   * Finds the legacy row of a UG SDK user by its only identity fields, used by the one-time
-   * duplicate migration. Two rows may now share an `xsdk_uid` (two devices), so regular callers
-   * address an account by id instead.
+   * 通过仅有的身份字段查找 UG SDK 用户的旧行，仅供一次性去重迁移使用。
+   * 现在两行可以共享一个 `xsdk_uid`（两台设备），因此常规调用方改为按 id
+   * 定位账号。
    */
   gameAccountByIdentity(xsdkUid: string, gameUid: string): GameAccountRow | undefined {
     if (xsdkUid !== '') {
@@ -569,11 +569,11 @@ export class Store {
   }
 
   /**
-   * One-time migration of rows this console once told apart by `open_id`, which the server renews at
-   * every login, so that re-scanning before 2026-12-28 made a second row. Per identity (SDK uid, else
-   * game uid) the oldest row stays and keeps its id and owner; the credentials of the newest login and
-   * the newest snapshot move onto it, the other rows go. Runs once (user_version 0 → 1) when the store
-   * opens on a database that still has the old unique index on `xsdk_uid`; returns how many rows went.
+   * 一次性迁移：本控制台曾用 `open_id` 来区分这些行，而服务端每次登录都会更新
+   * `open_id`，因此在 2026-12-28 之前重新扫码会多生成一行。按身份（SDK uid，否则
+   * 游戏 uid）保留最旧的一行及其 id 和所有者；最新登录的凭据和最新快照移到它
+   * 上面，其余行删除。当存储打开一个仍带有旧 `xsdk_uid` 唯一索引的数据库时运行
+   * 一次（user_version 0 → 1）；返回删除的行数。
    */
   mergeDuplicateGameAccounts(): number {
     const version = Number((this.#db.prepare('pragma user_version').get() as { user_version: number | bigint }).user_version);
@@ -605,7 +605,7 @@ export class Store {
       const [keeper, ...others] = [...group].sort((a, b) => Number(a.id) - Number(b.id));
       if (keeper === undefined) continue;
       const newest = this.#gameRow([...group].reduce((best, row) => (Number(row.updated_at) > Number(best.updated_at) ? row : best)));
-      // the newest snapshot of the group ends up on the keeper (`open_id` is unique, so the others go first)
+      // 组内最新的快照最终落到保留行上（`open_id` 唯一，所以先删除其它行）
       for (const row of [...others].sort((a, b) => timeOf(Number(a.id)) - timeOf(Number(b.id)))) {
         moveSnapshot.run({ keeper: keeper.id, other: Number(row.id) });
       }
@@ -645,7 +645,7 @@ export class Store {
     this.#deleteGameAccount.run(id);
   }
 
-  /** A new index; the panels are kept when `panelsJson` is left out. */
+  /** 新的 index；省略 `panelsJson` 时保留现有面板。 */
   saveSnapshot(input: { accountId: number; indexJson: string; friendJson: string; messagesJson: string; panelsJson?: string; updatedAt: number }): void {
     const panelsJson = input.panelsJson ?? this.snapshot(input.accountId)?.panelsJson ?? '{}';
     this.#upsertSnapshot.run(input.accountId, input.indexJson, input.friendJson, input.messagesJson, panelsJson, input.updatedAt);
@@ -666,20 +666,20 @@ export class Store {
     };
   }
 
-  /** The heartbeat brought new `sysMsgs`: update only the messages of an existing snapshot. */
+  /** 心跳带来了新的 `sysMsgs`：只更新现有快照的消息。 */
   saveSnapshotMessages(accountId: number, messagesJson: string, updatedAt: number): void {
     this.#updateSnapshotMessages.run(messagesJson, updatedAt, accountId);
   }
 
-  /** The panels were asked (or brought up to date after a claim): update only those. */
+  /** 面板已被请求（或在领取后更新）：只更新这些面板。 */
   saveSnapshotPanels(accountId: number, panelsJson: string, updatedAt: number): void {
     this.#updateSnapshotPanels.run(panelsJson, updatedAt, accountId);
   }
 
   /**
-   * Stores one successful fetch of the public list: every code the source listed is upserted
-   * (`first_seen_at` kept for known ones), codes it no longer lists stay in the table as history
-   * with `listed = 0`, and the catalog metadata records the fetch time.
+   * 保存一次公开列表的成功抓取：来源列出的每个兑换码都 upsert
+   * （已知的保留 `first_seen_at`），不再列出的兑换码留在表中作为历史并置
+   * `listed = 0`，目录元数据记录抓取时间。
    */
   saveCdkeyFetch(input: SaveCdkeyFetchInput): void {
     this.#db.exec('begin immediate');
@@ -696,7 +696,7 @@ export class Store {
     }
   }
 
-  /** The latest fetch failed: keep the stored codes and metadata, record why. */
+  /** 最近一次抓取失败：保留已存储的兑换码和元数据，记录失败原因。 */
   saveCdkeyFetchError(input: { attemptAt: number; error: string }): void {
     this.#cdkeyCatalogError.run(input.attemptAt, input.error);
   }
@@ -724,7 +724,7 @@ export class Store {
     }));
   }
 
-  /** The codes this game account redeemed successfully, newest first. */
+  /** 此游戏账号成功兑换过的兑换码，最新的在前。 */
   usedCdkeys(accountId: number): UsedCdkeyRow[] {
     return (this.#usedCdkeysByAccount.all(accountId) as unknown as UsedCdkeyDbRow[]).map((row) => ({
       code: row.code,
@@ -733,13 +733,13 @@ export class Store {
     }));
   }
 
-  /** Records a successful redemption; a repeated call for the same account and code keeps the first. */
+  /** 记录一次成功兑换；对同一账号和兑换码重复调用会保留第一次的记录。 */
   markCdkeyUsed(input: { accountId: number; code: string; usedAt: number; message?: string }): boolean {
     const result = this.#insertUsedCdkey.run(input.accountId, input.code, input.usedAt, input.message ?? '');
     return Number(result.changes) > 0;
   }
 
-  /** The in-game nickname (`friendJson.nick`) of every account that has a snapshot, by account id. */
+  /** 每个有快照的账号的游戏内昵称（`friendJson.nick`），按账号 id 索引。 */
   playerNicknames(): Map<number, string> {
     const names = new Map<number, string>();
     for (const row of this.#snapshotSelves.all() as Array<{ account_id: number; friend_json: string }>) {
@@ -747,7 +747,7 @@ export class Store {
         const nick = (JSON.parse(row.friend_json) as { nick?: unknown }).nick;
         if (typeof nick === 'string' && nick !== '') names.set(Number(row.account_id), nick);
       } catch {
-        // a snapshot without a readable self entry has no nickname to show
+        // 没有可读自己条目的快照没有昵称可展示
       }
     }
     return names;

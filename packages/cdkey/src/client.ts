@@ -1,19 +1,19 @@
-// RunJS's transformer endpoint: `GET https://runjs.work/transformer/project?id=<id>` answers a project
-// as `{ code, data }` JSON, the JS editor's text in `data.js.source`. It is public, answers any origin
-// (`access-control-allow-origin: *`) and needs no header but the id, so nothing here is Node's own.
+// RunJS 的 transformer 端点：`GET https://runjs.work/transformer/project?id=<id>` 以
+// `{ code, data }` JSON 返回项目，JS 编辑器中的文本位于 `data.js.source`。它是公开的，应答任何来源
+// （`access-control-allow-origin: *`），除 id 外不需要任何请求头，因此这里没有任何 Node 专有的东西。
 //
-// Every request is answered in full. RunJS does answer `If-None-Match` with 304, but a fetch that
-// sends it adds `Cache-Control: no-cache`, as the Fetch spec has it, and RunJS honours that over the
-// ETag (measured on 2026-12-26); the answer is 4 KB.
+// 每次请求都会完整返回。RunJS 确实会对 `If-None-Match` 返回 304，但发送它的 fetch 会按 Fetch 规范
+// 加上 `Cache-Control: no-cache`，而 RunJS 会优先遵循该头而非 ETag（2026-12-26 实测）；
+// 响应大小为 4 KB。
 
 import { CdkeyError, describeError } from './errors.ts';
 import { parseCdkeys, parseEnvelope } from './parse.ts';
 import type { CdkeyList, Fetch } from './types.ts';
 
-/** 「数据备份-ltzj」, the RunJS project the list is kept in (created 2024-12-06). */
+/** 「数据备份-ltzj」，存放该列表的 RunJS 项目（创建于 2024-12-06）。 */
 export const CDKEY_PROJECT_ID = 'e73c35';
 export const RUNJS_TRANSFORMER_URL = 'https://runjs.work/transformer/project';
-/** The server hangs on a request it cannot make sense of (`?` without an id), and the answer is 4 KB: 10 s is plenty. */
+/** 服务器遇到无法理解的请求（没有 id 的 `?`）时会挂起，而响应只有 4 KB：10 秒绰绰有余。 */
 export const CDKEY_TIMEOUT_MS = 10_000;
 
 /** `GET <baseUrl>?id=<projectId>`. */
@@ -22,25 +22,25 @@ export function projectUrl(projectId: string = CDKEY_PROJECT_ID, baseUrl: string
 }
 
 export interface CdkeyClientOptions {
-  /** Default `CDKEY_PROJECT_ID`. */
+  /** 默认为 `CDKEY_PROJECT_ID`。 */
   projectId?: string;
-  /** Default `RUNJS_TRANSFORMER_URL`. */
+  /** 默认为 `RUNJS_TRANSFORMER_URL`。 */
   baseUrl?: string;
-  /** Default the global `fetch`. */
+  /** 默认为全局 `fetch`。 */
   fetch?: Fetch;
-  /** Default `CDKEY_TIMEOUT_MS`. */
+  /** 默认为 `CDKEY_TIMEOUT_MS`。 */
   timeoutMs?: number;
-  /** For tests; default `Date.now`. */
+  /** 用于测试；默认为 `Date.now`。 */
   now?: () => number;
 }
 
 export interface ListOptions {
-  /** Stops the request; its error is thrown as it is. */
+  /** 中止请求；其错误会原样抛出。 */
   signal?: AbortSignal;
 }
 
 export class CdkeyClient {
-  /** Where the list is read from. */
+  /** 读取列表的地址。 */
   readonly url: string;
 
   private readonly fetch: Fetch;
@@ -54,13 +54,13 @@ export class CdkeyClient {
     this.now = options.now ?? (() => Date.now());
   }
 
-  /** The list as the source holds it now. */
+  /** 来源当前保存的列表。 */
   async list(options: ListOptions = {}): Promise<CdkeyList> {
     const body = await this.get(options.signal);
     return { ...parseCdkeys(parseEnvelope(body)), url: this.url, fetchedAt: this.now() };
   }
 
-  /** The project's answer, once it is a 200. */
+  /** 项目的应答，仅在状态码为 200 时返回。 */
   private async get(signal: AbortSignal | undefined): Promise<string> {
     let response: Response;
     try {
@@ -86,7 +86,7 @@ export class CdkeyClient {
 
 export type FetchCdkeysOptions = CdkeyClientOptions & ListOptions;
 
-/** `new CdkeyClient(options).list()` in one step. */
+/** 一步完成 `new CdkeyClient(options).list()`。 */
 export async function fetchCdkeys(options: FetchCdkeysOptions = {}): Promise<CdkeyList> {
   return new CdkeyClient(options).list({ signal: options.signal });
 }

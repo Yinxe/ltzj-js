@@ -1,6 +1,6 @@
-// The 兑换码 card on the overview page: the community list on RunJS, fetched straight by the
-// browser through @ltzj/cdkey. Every code this browser has seen is remembered in localStorage,
-// deduplicated by code; copying one marks it used for good.
+// 概览页上的兑换码卡片：来自 RunJS 的社区列表，由浏览器通过 @ltzj/cdkey 直接获取。
+// 浏览器见过的每个兑换码都记在 localStorage 中，按兑换码去重；
+// 复制一次即永久标记为已使用。
 
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -28,14 +28,14 @@ import {
   type StoredCdkey,
 } from '@/lib/cdkeys';
 
-/** How long the button keeps saying 已复制 after a successful copy. */
+/** 成功复制后按钮保持显示 已复制 的时长。 */
 const COPIED_MS = 1500;
 
 function loadLocalStore(): CdkeyStore {
   try {
     return loadStore(window.localStorage);
   } catch {
-    return emptyStore(); // storage disabled (some private modes): the list still works for this visit
+    return emptyStore(); // 存储被禁用（某些隐私模式）：本次访问期间列表仍可使用
   }
 }
 
@@ -43,7 +43,7 @@ function saveLocalStore(store: CdkeyStore): void {
   try {
     saveStore(window.localStorage, store);
   } catch {
-    // storage full or disabled: keep the in-memory state and move on
+    // 存储已满或被禁用：保留内存中的状态并继续
   }
 }
 
@@ -122,20 +122,20 @@ export function CdkeyCard() {
   const [copyError, setCopyError] = useState<string | undefined>(undefined);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  // straight from the browser to RunJS via the package: no API of this server is involved
+  // 由浏览器通过该包直接请求 RunJS：不涉及本服务器的任何 API
   const cdkeys = useQuery({
     queryKey: ['cdkeys'],
     queryFn: ({ signal }) => fetchCdkeys({ signal }),
     staleTime: 5 * 60_000,
   });
 
-  // fold every successful fetch into what this browser already remembers
+  // 将每次成功获取的结果合并进浏览器已记录的数据
   useEffect(() => {
     if (cdkeys.data === undefined) return;
     setStore((previous) => mergeCdkeys(previous, cdkeys.data, Date.now()));
   }, [cdkeys.data]);
 
-  // one place that persists every change: a merge or a copy
+  // 所有变更（合并或复制）都在此处统一持久化
   useEffect(() => {
     saveLocalStore(store);
   }, [store]);

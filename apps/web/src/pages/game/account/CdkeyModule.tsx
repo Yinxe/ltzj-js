@@ -1,6 +1,6 @@
-// The account CDKEY module: the server-maintained list of public codes, showing the ones this
-// account can still redeem and the ones it already did. Each redemption is the client's own
-// `UpCmdCdKey`; 「一键使用全部」 sends them as our own concurrent jittered pool on the server.
+// 账号 CDKEY 模块：由服务器维护的公开兑换码列表，展示该账号仍可兑换的
+// 以及已经兑换过的兑换码。每次兑换都对应真实客户端的 `UpCmdCdKey`；
+// 「一键使用全部」会在服务器上以我们自己的带抖动并发池发送它们。
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,7 +18,7 @@ import { describeExpiry, describeRewards, isExpiringSoon } from '@/lib/cdkeys';
 import type { AccountCdkey, CdkeyRedeemResult, RedeemCdkeysInput } from '@shared/schemas';
 import { time } from './format';
 
-/** Shared query key so the account shell can show a badge and the module can reuse the same cache. */
+/** 共享的查询 key，使账号外壳可以显示徽章，模块也能复用同一份缓存。 */
 export const accountCdkeysKey = (accountId: number) => ['game', 'account', accountId, 'cdkeys'] as const;
 
 function errorText(err: unknown): string {

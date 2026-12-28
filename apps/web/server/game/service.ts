@@ -1,16 +1,16 @@
-// What the game routes need from the game layer, and the error that carries an HTTP status.
+// 游戏路由从游戏层需要的接口，以及携带 HTTP 状态码的错误。
 
 import type {
   AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, AccountGuild, ClaimInput, GameAccount, GameLogEntry,
   GameNotices, GameVersion, GuildActionInput, GuildActionOutcome, QrState, RedeemCdkeysInput,
 } from '../../shared/schemas.ts';
 
-/** The console user making the call. Every account and QR login is visible and controllable only by its owner. */
+/** 发起调用的控制台用户。每个账号和扫码登录仅对其所有者可见且可控。 */
 export interface GameActor {
   id: number;
 }
 
-/** A refusal or failure with the status the API should answer: 400, 403, 404, 409, 502. */
+/** 带 API 应答状态码的拒绝或失败：400、403、404、409、502。 */
 export class GameError extends Error {
   readonly status: number;
 
@@ -23,37 +23,37 @@ export class GameError extends Error {
 
 export interface GameService {
   accounts(actor: GameActor): GameAccount[];
-  /** Starts a QR login that binds a new game account and returns once the QR code is ready (or it failed). */
+  /** 启动绑定新游戏账号的扫码登录，二维码就绪（或失败）后返回。 */
   startQr(actor: GameActor): Promise<QrState>;
-  /** Starts a QR login for an existing account, keeping its device id; returns once the QR code is ready (or it failed). */
+  /** 为已有账号启动扫码登录，保留其设备 id；二维码就绪（或失败）后返回。 */
   startRelogin(accountId: number, actor: GameActor): Promise<QrState>;
   qr(loginId: string, actor: GameActor): QrState | undefined;
   cancelQr(loginId: string, actor: GameActor): boolean;
-  /** Opens the front connection with the stored `openId` and starts the heartbeat. */
+  /** 用已保存的 `openId` 打开前置连接并启动心跳。 */
   online(accountId: number, actor: GameActor): Promise<GameAccount>;
   offline(accountId: number, actor: GameActor): GameAccount;
   remove(accountId: number, actor: GameActor): void;
-  /** Account info plus the last stored player snapshot and claimable rewards. */
+  /** 账号信息，加上最近保存的玩家快照和可领取奖励。 */
   detail(accountId: number, actor: GameActor): AccountDetail;
-  /** Recent protocol traffic captured for this account in this server process. */
+  /** 本服务进程内为该账号捕获的最近协议流量。 */
   logs(accountId: number, actor: GameActor): GameLogEntry[];
-  /** Asks the online account for a fresh `UpCmdIndex` (the client's refreshIndex) and stores it. */
+  /** 请求在线账号发送新的 `UpCmdIndex`（客户端 refreshIndex 的动作）并存储。 */
   refresh(accountId: number, actor: GameActor): Promise<AccountDetail>;
-  /** Claims one reward / action award / system mail with the client's own request, then refreshes. */
+  /** 用客户端自己的请求领取一项奖励/行动奖励/系统邮件，然后刷新。 */
   claim(accountId: number, actor: GameActor, input: ClaimInput): Promise<AccountDetail>;
-  /** The account's CDKEY view: valid codes not yet used by it, and the codes it redeemed. */
+  /** 账号的 CDKEY 视图：其尚未使用的有效兑换码，以及已兑换的兑换码。 */
   accountCdkeys(accountId: number, actor: GameActor): AccountCdkeys;
-  /** Redeems one code or all valid unused ones as individual UpCmdCdKey requests; records only successes. */
+  /** 将单个或全部有效未使用的兑换码作为独立的 UpCmdCdKey 请求兑换；只记录成功的。 */
   redeemCdkeys(accountId: number, actor: GameActor, input: RedeemCdkeysInput): Promise<AccountCdkeyRedeemResult>;
-  /** The account's 战队 view: guild info, boss state/rewards, sweep conditions and contribution options. */
+  /** 账号的战队视图：战队信息、BOSS 状态/奖励、扫荡条件和捐献选项。 */
   accountGuild(accountId: number, actor: GameActor): AccountGuild;
-  /** Refreshes guild info/detail and the guild boss info for an online account. */
+  /** 为在线账号刷新战队信息和详情以及战队 BOSS 信息。 */
   refreshGuild(accountId: number, actor: GameActor): Promise<AccountGuild>;
-  /** Sweeps the guild boss, claims a boss reward, or contributes to the guild. */
+  /** 扫荡战队 BOSS、领取 BOSS 奖励或向战队捐献。 */
   guildAction(accountId: number, actor: GameActor, input: GuildActionInput): Promise<GuildActionOutcome>;
-  /** The CDN announcements; no login involved. */
+  /** CDN 公告；无需登录。 */
   notices(): Promise<GameNotices>;
   version(): GameVersion;
-  /** Stops every online account (graceful shutdown). */
+  /** 停止所有在线账号（优雅关闭）。 */
   close(): void;
 }

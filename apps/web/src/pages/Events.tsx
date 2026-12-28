@@ -1,6 +1,6 @@
-// The live event stream: every event the server publishes, newest first, plus the form that posts
-// `/api/echo`. The template of a page that talks while it is open — the QR login will look like
-// this: a form up top, and the stream of what the server says below.
+// 实时事件流：服务器发布的每个事件，最新的在最前，外加提交
+// `/api/echo` 的表单。这是运行期间持续通信的页面的模板 —— 扫码登录会
+// 与此类似：上方是表单，下方是服务器输出的事件流。
 
 import { useState, type FormEvent } from 'react';
 import { LoaderCircle, Radio, Send, Sparkles } from 'lucide-react';
@@ -14,7 +14,7 @@ import { api, ApiError } from '@/lib/api';
 import { useServerEvents, type StreamStatus } from '@/lib/sse';
 import type { ServerEvent } from '@shared/schemas';
 
-/** How many events the page keeps, newest first. */
+/** 页面保留的事件数量，最新的在最前。 */
 const MAX_EVENTS = 100;
 
 const STATUS_LABEL: Record<StreamStatus, string> = { connecting: '连接中', open: '已连接', closed: '已断开' };

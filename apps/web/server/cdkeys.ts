@@ -1,16 +1,16 @@
-// The server-side cdkey catalog: fetches the community list every 10 minutes and keeps every code
-// it has ever seen in SQLite. A code the source later drops stays as history (`listed = false`);
-// the latest successful fetch time and the last failure are kept next to the codes.
+// 服务端兑换码目录：每 10 分钟抓取一次社区列表，并把见过的所有兑换码保存在 SQLite 中。
+// 来源后来下架的兑换码会作为历史保留（`listed = false`）；
+// 最近一次成功抓取的时间和最近一次失败记录与兑换码放在一起。
 
 import { CdkeyClient, describeError, isExpired, type Cdkey } from '@ltzj/cdkey';
 import type { Logger } from '@ltzj/features';
 import type { Fetch } from '@ltzj/protocol';
 import type { Store } from './store.ts';
 
-/** The server refreshes the public list every 10 minutes. */
+/** 服务端每 10 分钟刷新一次公开列表。 */
 export const CDKEY_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 
-/** One code in the server catalog, plus the bookkeeping of when it was seen and whether it is still listed. */
+/** 服务端目录中的一个兑换码，外加首次/最近看到的时间以及是否仍在列表中的记录。 */
 export interface CdkeyCatalogEntry extends Cdkey {
   firstSeenAt: number;
   lastSeenAt: number;
@@ -18,20 +18,20 @@ export interface CdkeyCatalogEntry extends Cdkey {
 }
 
 export interface CdkeyCatalogMeta {
-  /** Unix ms of the last successful fetch; absent before the first one. */
+  /** 最近一次成功抓取的 Unix 毫秒时间；首次抓取前不存在。 */
   fetchedAt?: number;
-  /** The source's `updateTime`, e.g. `2026/12/27`. */
+  /** 来源的 `updateTime`，例如 `2026/12/27`。 */
   updatedAtText: string;
   pageUrl: string;
   url: string;
   lastAttemptAt?: number;
-  /** Why the last attempt failed; cleared by the next success. */
+  /** 最近一次尝试失败的原因；下次成功后清除。 */
   error?: string;
 }
 
 export interface CdkeyRefreshResult {
   ok: boolean;
-  /** How many codes the source listed, when ok. */
+  /** ok 时来源列出的兑换码数量。 */
   count?: number;
   fetchedAt?: number;
   error?: string;
@@ -39,10 +39,10 @@ export interface CdkeyRefreshResult {
 
 export interface CdkeyServiceOptions {
   store: Store;
-  /** Default the global fetch; tests inject theirs. */
+  /** 默认为全局 fetch；测试可注入自己的实现。 */
   fetch?: Fetch;
   now?: () => number;
-  /** Default `CDKEY_REFRESH_INTERVAL_MS` (10 minutes). */
+  /** 默认 `CDKEY_REFRESH_INTERVAL_MS`（10 分钟）。 */
   intervalMs?: number;
   projectId?: string;
   baseUrl?: string;
@@ -54,14 +54,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Rebuilds a stored code defensively: a row written by this service is valid, but a damaged one is skipped. */
+/** 防御性地重建已存储的兑换码：本服务写入的行是有效的，但损坏的行会被跳过。 */
 function parseEntry(row: { code: string; dataJson: string; firstSeenAt: number; lastSeenAt: number; listed: boolean }): CdkeyCatalogEntry {
   let data: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(row.dataJson);
     if (isRecord(parsed)) data = parsed;
   } catch {
-    // keep the code with empty metadata rather than dropping a used code from history
+    // 保留兑换码但元数据为空，而不是让已使用的兑换码从历史中消失
   }
   const rewards = Array.isArray(data.rewards)
     ? data.rewards
@@ -94,9 +94,9 @@ function parseEntry(row: { code: string; dataJson: string; firstSeenAt: number; 
 }
 
 /**
- * Server-side cdkey data: fetch on `start()` and every `intervalMs` (10 minutes by default), store
- * every code in SQLite. `refresh()` is safe to call manually (tests and tools); concurrent calls
- * share one fetch.
+ * 服务端兑换码数据：在 `start()` 时抓取一次，之后每 `intervalMs`（默认 10 分钟）抓取，
+ * 把所有兑换码存入 SQLite。手动调用 `refresh()` 是安全的（测试和工具会这样做）；并发调用
+ * 共享同一次抓取。
  */
 export class CdkeyService {
   readonly #store: Store;
@@ -121,7 +121,7 @@ export class CdkeyService {
     });
   }
 
-  /** Starts the periodic fetch: once right away, then every `intervalMs`; the timer does not hold Node up. */
+  /** 启动定时抓取：立即一次，之后每 `intervalMs` 一次；定时器不会阻止 Node 退出。 */
   start(): void {
     if (this.#timer !== undefined) return;
     void this.refresh();
@@ -137,7 +137,7 @@ export class CdkeyService {
     this.#timer = undefined;
   }
 
-  /** Fetches the public list once; failures are recorded and returned rather than thrown. */
+  /** 抓取一次公开列表；失败会被记录并返回，而不是抛出。 */
   refresh(): Promise<CdkeyRefreshResult> {
     if (this.#inFlight !== undefined) return this.#inFlight;
     const task = this.#refresh().finally(() => {
@@ -168,7 +168,7 @@ export class CdkeyService {
     }
   }
 
-  /** Every code ever seen, in first-seen order (the latest listed ones included). */
+  /** 见过的所有兑换码，按首次发现顺序（包括最新列表中的）。 */
   entries(): CdkeyCatalogEntry[] {
     return this.#store.cdkeyRows().map(parseEntry);
   }
@@ -185,7 +185,7 @@ export class CdkeyService {
     };
   }
 
-  /** Codes the latest list still carries and that have not expired at `at` (permanent codes included). */
+  /** 最新列表仍包含且在 `at` 时未过期的兑换码（包含永久兑换码）。 */
   valid(at: number = this.#now()): CdkeyCatalogEntry[] {
     return this.entries().filter((entry) => entry.listed && !isExpired(entry, at));
   }

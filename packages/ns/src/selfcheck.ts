@@ -13,14 +13,14 @@ export interface SelfCheckResult {
   size: number;
   sha256: string;
   checks: Check[];
-  /** True when every check passed. */
+  /** 所有检查都通过时为 true。 */
   ok: boolean;
 }
 
 const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
 const differs = (a: Uint8Array, b: Uint8Array): boolean => !Buffer.from(a).equals(Buffer.from(b));
 
-/** Offline checks of the wasm: load two instances, encrypt, exercise the other exports. */
+/** wasm 的离线检查：加载两个实例、加密，并试用其他导出。 */
 export async function selfCheck(wasmPath?: string): Promise<SelfCheckResult> {
   const path = resolveWasmPath(wasmPath);
   const bytes = readFileSync(path);
@@ -67,7 +67,7 @@ export async function selfCheck(wasmPath?: string): Promise<SelfCheckResult> {
   };
 }
 
-/** The self-check as the lines the CLI prints. */
+/** 自检结果，即 CLI 打印的各行内容。 */
 export function formatSelfCheck(result: SelfCheckResult): string {
   const lines = [`wasm     ${result.path}`, `         ${result.size} bytes, sha256 ${result.sha256}`];
   for (const c of result.checks) {

@@ -1,5 +1,5 @@
-// Toast notifications for account operations: success / error feedback that does not push the
-// page layout around. Built on Base UI's toast primitive.
+// 账号操作的 Toast 通知：成功 / 错误反馈，不会撑动
+// 页面布局。基于 Base UI 的 toast 原语构建。
 
 import { Toast as ToastPrimitive } from '@base-ui/react/toast';
 import { CircleAlert, CircleCheck, Info, X } from 'lucide-react';

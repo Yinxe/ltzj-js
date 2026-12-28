@@ -1,6 +1,6 @@
-// The account 战队 (guild) module: guild overview, the guild boss (status, sweep and damage/stage
-// rewards) and the daily contributions. Every action is the real client's own request and is gated
-// by the same conditions the client checks before sending it.
+// 账号战队模块：战队概览、战队 BOSS（状态、扫荡以及伤害/阶段
+// 奖励）和每日捐献。每个操作都是真实客户端自身的请求，并经过与客户端
+// 发送前检查的相同条件校验。
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,10 +21,10 @@ import type {
 import { ClaimRow } from './ClaimRow';
 import { fmt, time } from './format';
 
-/** Shared query key so the account shell can show a badge and the module can reuse the same cache. */
+/** 共享的查询 key，使账号外壳可以显示徽章，模块也能复用同一份缓存。 */
 export const accountGuildKey = (accountId: number) => ['game', 'account', accountId, 'guild'] as const;
 
-/** How many boss rewards can be claimed right now; used by the module nav badge. */
+/** 当前可领取的 BOSS 奖励数量；用于模块导航徽章。 */
 export function claimableGuildCount(guild: AccountGuild | undefined): number {
   const boss = guild?.boss;
   if (boss === undefined || boss === null) return 0;
@@ -331,8 +331,8 @@ export function GuildModule({ accountId, online, player }: { accountId: number; 
   });
   const refreshGuild = refresh.mutate;
 
-  // Opening the guild screens on the real client sends GuildInfo/Detail/BossInfo; do it once when
-  // the stored snapshot does not have them yet.
+  // 在真实客户端打开战队界面会发送 GuildInfo/Detail/BossInfo；若已存储的快照
+  // 尚无这些数据，则执行一次。
   useEffect(() => {
     if (!online || query.data === undefined || autoRefreshed.current) return;
     const data = query.data;
@@ -351,7 +351,7 @@ export function GuildModule({ accountId, online, player }: { accountId: number; 
     onSuccess: (outcome, input) => {
       queryClient.setQueryData(accountGuildKey(accountId), outcome.guild);
       if (outcome.ok) {
-        // the action changed the player snapshot too (coins, sweep cards, snapshot time)
+        // 该操作也改变了玩家快照（金币、扫荡卡、快照时间）
         void queryClient.invalidateQueries({ queryKey: ['game', 'account', accountId], exact: true });
       }
       if (!outcome.ok) {

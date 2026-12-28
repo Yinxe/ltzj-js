@@ -14,7 +14,7 @@ interface ScriptOptions {
   clientDataNew?: string;
 }
 
-/** Answers the whole post-login sequence, and records the `key` of every `UpCmdGetClientVars`. */
+/** 应答整个登录后序列，并记录每次 `UpCmdGetClientVars` 的 `key`。 */
 function clientScript(options: ScriptOptions = {}): {
   script: (request: { cmdId: number }) => { status: number; bytes: Uint8Array };
   varKeys: string[];
@@ -44,7 +44,7 @@ function clientScript(options: ScriptOptions = {}): {
   return { script, varKeys };
 }
 
-/** The stub answers `DownCmdGetClientVars` with the value of the key that was asked for. */
+/** 替身用所请求 key 对应的值应答 `DownCmdGetClientVars`。 */
 function valuesScript(options: ScriptOptions = {}): { script: (request: { cmdId: number; body: Record<string, unknown> }) => { status: number; bytes: Uint8Array }; varKeys: string[] } {
   const { script: base, varKeys } = clientScript(options);
   const values: Record<string, string> = {
@@ -66,7 +66,7 @@ function valuesScript(options: ScriptOptions = {}): { script: (request: { cmdId:
   };
 }
 
-/** Records the pauses the pacing asked for instead of sleeping. */
+/** 记录节奏控制所要求的停顿，而不是真正休眠。 */
 function recordingPacing(minMs: number, maxMs: number): { pacing: Pacing; slept: number[] } {
   const slept: number[] = [];
   const pacing = new Pacing({
@@ -185,7 +185,7 @@ test('loginWithXsdk with pipeline runs the whole post-login sequence instead of 
   assert.equal(outcome.pipeline?.steps.length, 10);
   assert.equal(outcome.index?.head.cmdId, 1001);
   assert.equal(features.heartbeat.isRunning, false, 'heartbeat: false of the constructor kept it off');
-  // front sequence: the handshake is 0, the pipeline counts up from there
+  // 前台序号：握手为 0，pipeline 从那里开始递增
   assert.deepEqual(sent.map((s) => headOf(s).cmdSequence), [0, 0, 1, 2, 3, 4, 5, 0, 6, 7, 8, 9]);
   assert.deepEqual(Object.keys(requestJson(sent[3]!)), ['head', 'key'], 'UpCmdGetClientVars carries only its key');
   await flush();

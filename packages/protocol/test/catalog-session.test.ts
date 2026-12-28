@@ -53,7 +53,7 @@ test('session: credentials, url and clear, all in memory', () => {
   assert.equal(session.data.loggedInAt, 1_700_000_000_000);
   assert.equal(session.data.url, 'https://zone.example/p.f');
 
-  // a session rebuilt from stored data is what the web console hands back to a ProtocolClient
+  // 从已存储数据重建的会话就是网页控制台交还给 ProtocolClient 的会话
   const restored = new Session({ ...session.data });
   assert.equal(restored.isLoggedIn, true);
   assert.equal(restored.url, 'https://zone.example/p.f');

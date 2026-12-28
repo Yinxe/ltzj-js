@@ -130,7 +130,7 @@ test('ProtocolClient sends through the fingerprint transport by default', async 
 
 test('http1Transport gives up after the timeout', async () => {
   const server = http.createServer(() => {
-    // never answers
+    // 永不响应
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {

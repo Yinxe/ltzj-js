@@ -1,11 +1,11 @@
-// Test doubles for the QR login: a scripted `fetch` that records every call.
+// 二维码登录的测试替身：记录每次调用的脚本化 `fetch`。
 
 import type { Fetch } from '../src/types.ts';
 
 export interface Call {
   url: URL;
   method: string;
-  /** The form of a POST. */
+  /** POST 的表单内容。 */
   body: URLSearchParams | null;
   headers: Headers;
   signal: AbortSignal | null | undefined;
@@ -13,7 +13,7 @@ export interface Call {
 
 export type Responder = (call: Call, index: number) => Response | Promise<Response> | undefined;
 
-/** A `fetch` that hands each request to `respond`; an answer it does not give is an empty `{`. */
+/** 把每个请求交给 `respond` 的 `fetch`；它未给出的响应为空对象 `{}`。 */
 export function stubFetch(respond: Responder): { fetch: Fetch; calls: Call[] } {
   const calls: Call[] = [];
   const fetch: Fetch = async (input, init) => {
@@ -34,19 +34,19 @@ export function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 }
 
-/** A request that never comes back, except through its signal. */
+/** 永远不会返回的请求，除非通过其 signal 中止。 */
 export function hang(signal: AbortSignal | null | undefined): Promise<Response> {
   return new Promise((_, reject) => {
     signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
 }
 
-/** Lets queued work (microtasks) finish. */
+/** 让排队的工作（微任务）执行完。 */
 export function flush(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-/** Resolves once `ready()` holds; rejects after a second so that a stuck flow fails instead of hanging. */
+/** 在 `ready()` 为真后 resolve；一秒后 reject，使卡住的流程失败而不是一直挂起。 */
 export async function until(ready: () => boolean): Promise<void> {
   const deadline = Date.now() + 1000;
   while (!ready()) {

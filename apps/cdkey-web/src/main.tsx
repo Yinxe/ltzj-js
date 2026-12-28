@@ -1,4 +1,4 @@
-// The entry of the standalone 兑换码 page: React 19 and one query client. No router, no server.
+// 独立兑换码页面的入口：React 19 和一个 query client。没有路由，没有服务器。
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';

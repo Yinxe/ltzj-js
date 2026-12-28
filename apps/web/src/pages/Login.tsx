@@ -1,5 +1,5 @@
-// Login: email + password → `POST /api/auth/login`, then the header's account area picks the
-// session up from the `me` query. A link to registration for the visiting-without-an-account case.
+// 登录：邮箱 + 密码 → `POST /api/auth/login`，随后页头的账号区域根据
+// `me` 查询获取会话。为未注册访客提供注册链接。
 
 import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';

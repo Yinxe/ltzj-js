@@ -1,29 +1,29 @@
-// Why a QR login ended early. The codes follow `OAuthErrCode` of the WeChat OpenSDK, with the UG SDK's
-// two calls and the library's own stops added.
+// 二维码登录为何提前结束。错误码遵循微信 OpenSDK 的 `OAuthErrCode`，并补充了 UG SDK 的
+// 两次调用以及本库自身的停止原因。
 
 export type QrLoginErrorCode =
-  /** `/user/wxLoginTicket` failed, or came back without a ticket. */
+  /** `/user/wxLoginTicket` 失败，或返回时没有 ticket。 */
   | 'ticket'
-  /** `WechatAuth_Err_NetworkErr` at `OpenSdkGetQRCodeTask`: WeChat did not answer. */
+  /** `OpenSdkGetQRCodeTask` 处的 `WechatAuth_Err_NetworkErr`：微信没有应答。 */
   | 'qrcode-network'
-  /** `WechatAuth_Err_NormalErr` / `JsonDecodeErr` at `OpenSdkGetQRCodeTask`: `errcode` is not 0, or the answer is unusable. */
+  /** `OpenSdkGetQRCodeTask` 处的 `WechatAuth_Err_NormalErr` / `JsonDecodeErr`：`errcode` 不为 0，或返回内容不可用。 */
   | 'qrcode-failed'
-  /** `WechatAuth_Err_NetworkErr` at `OpenSdkNoopingTask`. */
+  /** `OpenSdkNoopingTask` 处的 `WechatAuth_Err_NetworkErr`。 */
   | 'poll-network'
-  /** `WechatAuth_Err_NormalErr` at `OpenSdkNoopingTask`: `wx_errcode` 500, an unknown one, or an unreadable answer. */
+  /** `OpenSdkNoopingTask` 处的 `WechatAuth_Err_NormalErr`：`wx_errcode` 为 500、未知值，或返回内容无法读取。 */
   | 'poll-failed'
-  /** `WechatAuth_Err_Timeout`: `wx_errcode` 402, the QR code was not confirmed in time. */
+  /** `WechatAuth_Err_Timeout`：`wx_errcode` 402，二维码未及时确认。 */
   | 'expired'
-  /** `WechatAuth_Err_Cancel`: `wx_errcode` 403, refused on the phone. */
+  /** `WechatAuth_Err_Cancel`：`wx_errcode` 403，在手机上被拒绝。 */
   | 'cancelled'
-  /** `WechatAuth_Err_Auth_Stopped`: `cancel()` or the timeout of this library. */
+  /** `WechatAuth_Err_Auth_Stopped`：调用了 `cancel()` 或本库超时。 */
   | 'stopped'
-  /** `/user/wxLogin` failed, or came back without a user. */
+  /** `/user/wxLogin` 失败，或返回时没有用户。 */
   | 'ug-login';
 
 export class QrLoginError extends Error {
   readonly code: QrLoginErrorCode;
-  /** `errcode` of WeChat's QR answer or `wx_errcode` of a poll. */
+  /** 微信二维码应答的 `errcode` 或一次轮询的 `wx_errcode`。 */
   readonly status?: number;
 
   constructor(code: QrLoginErrorCode, message: string, options: { status?: number; cause?: unknown } = {}) {
@@ -35,21 +35,21 @@ export class QrLoginError extends Error {
 }
 
 export type UgApiErrorKind =
-  /** `R_CODE_NETWORK_ERROR`: the request did not get through. */
+  /** `R_CODE_NETWORK_ERROR`：请求未能送达。 */
   | 'network'
-  /** `HttpPost.execute` only reads a 200. */
+  /** `HttpPost.execute` 只接收 200。 */
   | 'http'
-  /** `R_CODE_RESPONSE_ERROR`: the answer is not the JSON `{ code, msg, data }`. */
+  /** `R_CODE_RESPONSE_ERROR`：返回内容不是 JSON `{ code, msg, data }`。 */
   | 'parse'
-  /** `R_CODE_FAIL`, `R_CODE_TOKEN_INVALID`: `code` is not 0. */
+  /** `R_CODE_FAIL`、`R_CODE_TOKEN_INVALID`：`code` 不为 0。 */
   | 'failed';
 
-/** A UG SDK API call that did not succeed. */
+/** 一次未成功的 UG SDK API 调用。 */
 export class UgApiError extends Error {
   readonly kind: UgApiErrorKind;
-  /** The API path, `/user/…`. */
+  /** API 路径，`/user/…`。 */
   readonly path: string;
-  /** HTTP status, or the UG result `code` for `failed`. */
+  /** HTTP 状态码，或 `failed` 时的 UG 结果 `code`。 */
   readonly code?: number;
 
   constructor(kind: UgApiErrorKind, message: string, options: { path: string; code?: number; cause?: unknown }) {
@@ -61,7 +61,7 @@ export class UgApiError extends Error {
   }
 }
 
-/** One line for an error, whether or not it has a `code`. */
+/** 为错误生成一行描述，无论它是否有 `code`。 */
 export function describeError(err: unknown): string {
   return err instanceof Error ? (err.message || err.name) : String(err);
 }

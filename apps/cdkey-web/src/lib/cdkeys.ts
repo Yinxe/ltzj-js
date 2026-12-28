@@ -1,6 +1,6 @@
-// What this standalone page keeps in localStorage: which codes this browser has copied (by code,
-// with the moment of the first copy) and the last list fetched, so a phone with no signal still
-// shows something instead of an empty screen. Nothing else is stored.
+// 此独立页面在 localStorage 中保存的内容：当前浏览器复制过的兑换码（按兑换码记录，
+// 并记录首次复制的时间）以及最近一次获取的列表，以便没有信号的手机仍能
+// 显示内容而非空屏。不保存其他任何内容。
 
 import { isExpired } from '@ltzj/cdkey';
 import type { Cdkey, CdkeyList, Expiry, Reward } from '@ltzj/cdkey';
@@ -9,7 +9,7 @@ const USED_KEY = 'ltzj-cdkey-web-used';
 const CACHE_KEY = 'ltzj-cdkey-web-cache';
 const CACHE_VERSION = 1 as const;
 
-/** How close to expiry a code must be to get the 即将过期 badge: 24 hours. */
+/** 兑换码距离过期多近时会获得 即将过期 徽章：24 小时。 */
 export const EXPIRING_SOON_MS = 24 * 60 * 60 * 1000;
 
 export type UsedMap = Record<string, number>;
@@ -70,11 +70,11 @@ export function saveUsed(storage: Storage, used: UsedMap): void {
   try {
     storage.setItem(USED_KEY, JSON.stringify(used));
   } catch {
-    // storage full or disabled: the in-memory state still marks it for this visit
+    // 存储已满或被禁用：内存状态在本次访问期间仍会标记
   }
 }
 
-/** Copying a code marks it used the first time; later copies leave that moment as it was. */
+/** 复制兑换码时首次将其标记为已使用；之后的复制不改变该时间点。 */
 export function markUsed(used: UsedMap, code: string, now: number): UsedMap {
   if (used[code] !== undefined) return used;
   return { ...used, [code]: now };
@@ -115,18 +115,18 @@ export function saveCachedList(storage: Storage, list: CdkeyList): void {
       }),
     );
   } catch {
-    // storage full or disabled: the list still shows for this visit
+    // 存储已满或被禁用：本次访问期间列表仍会显示
   }
 }
 
 export interface ValidPartition {
-  /** Limited-time codes that have not expired: new ones first, then latest expiry first. */
+  /** 尚未过期的限时兑换码：新的在前，其次按过期时间从晚到早。 */
   limited: Cdkey[];
-  /** Permanent codes: new ones first, then in source order. */
+  /** 永久兑换码：新的在前，其次按来源顺序。 */
   permanent: Cdkey[];
 }
 
-/** The codes still worth copying: not expired (permanent ones never expire), split by kind. */
+/** 仍值得复制的兑换码：未过期（永久码永不过期），按类别拆分。 */
 export function partitionValid(codes: readonly Cdkey[], now: number): ValidPartition {
   const byNewFirst = (a: Cdkey, b: Cdkey): number => Number(b.isNew) - Number(a.isNew);
   const byExpiryDesc = (a: Cdkey, b: Cdkey): number => {
@@ -143,13 +143,13 @@ export function partitionValid(codes: readonly Cdkey[], now: number): ValidParti
   return { limited, permanent };
 }
 
-/** True for a limited-time code that is still valid and ends within `EXPIRING_SOON_MS`. */
+/** 对于仍有效且在 `EXPIRING_SOON_MS` 内结束的限时兑换码返回 true。 */
 export function isExpiringSoon(entry: Pick<Cdkey, 'expiry'>, now: number): boolean {
   const endsAt = entry.expiry.endsAt;
   return !entry.expiry.permanent && endsAt !== undefined && endsAt > now && endsAt - now <= EXPIRING_SOON_MS;
 }
 
-/** `钻石×20、金币×2000（6烈火,6圣光）`; empty for a code with neither rewards nor a note. */
+/** `钻石×20、金币×2000（6烈火,6圣光）`；既无奖励也无备注的兑换码返回空字符串。 */
 export function describeRewards(entry: Pick<Cdkey, 'rewards' | 'note'>): string {
   const parts = entry.rewards.map((reward) => `${reward.name}×${reward.text ?? reward.amount}`);
   const rewards = parts.join('、');
@@ -157,7 +157,7 @@ export function describeRewards(entry: Pick<Cdkey, 'rewards' | 'note'>): string 
   return rewards === '' ? entry.note : `${rewards}（${entry.note}）`;
 }
 
-/** `永久`, or the source's expiry text as written, e.g. `2026/12/31`. */
+/** `永久`，或按原样显示来源的过期文本，例如 `2026/12/31`。 */
 export function describeExpiry(expiry: Expiry): string {
   if (expiry.permanent) return '永久';
   if (expiry.text !== '') return expiry.text;

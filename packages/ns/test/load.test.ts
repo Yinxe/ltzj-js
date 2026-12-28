@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadNs, NS_WASM_ENV, PACKAGED_WASM, resolveWasmPath, selfCheck } from '../src/index.ts';
 
-// docs/decrypt.md records this hash for the wasm of APK 1.30.5; the hot update to 1.33.1 did not replace it
+// docs/decrypt.md 记录了 APK 1.30.5 的 wasm 哈希；热更新到 1.33.1 并未替换它
 const DOCUMENTED_SHA256 = '8b400b2094161d0700f8a9a0a6213f962262f49f137d776663cdad3aeb804a7e';
 const packaged = fileURLToPath(PACKAGED_WASM);
 

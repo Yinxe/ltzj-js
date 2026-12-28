@@ -1,6 +1,6 @@
-// The game accounts page: WeChat QR login binds a new game account, and the accounts bound to this
-// console user (admins see every account). 上线 / 下线 / 移除 drive the server-side game sessions; QR
-// progress and account changes arrive over the SSE stream.
+// 游戏账号页面：微信扫码登录用于绑定新的游戏账号，列表则显示绑定到当前
+// 控制台用户的账号（管理员可看到所有账号）。上线 / 下线 / 移除 驱动服务器端的游戏会话；扫码
+// 进度和账号变化通过 SSE 流接收。
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -37,7 +37,7 @@ export function Accounts() {
   const [rowError, setRowError] = useState<{ id: number; message: string } | undefined>(undefined);
   const [confirmRemove, setConfirmRemove] = useState<number | undefined>(undefined);
 
-  // QR progress and account changes from the server's event stream
+  // 来自服务器事件流的扫码进度和账号变化
   useServerEvents((event) => {
     if (event.kind === 'qr') {
       const state = event.data as QrState;

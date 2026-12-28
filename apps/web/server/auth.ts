@@ -1,5 +1,5 @@
-// The crypto of the account system: password hashing, session tokens, verification codes.
-// Everything here is `node:crypto` — no dependency needed.
+// 账号系统的密码学部分：密码哈希、会话令牌、验证码。
+// 这里全部使用 `node:crypto`——无需额外依赖。
 
 import {
   createHash,
@@ -19,8 +19,8 @@ const scrypt = promisify(scryptCallback) as (
 const KEY_LENGTH = 64;
 
 /**
- * A password hash of the form `s2:<salt hex>:<hash hex>`. scrypt on its default parameters;
- * a prefix leaves room to move to another scheme without invalidating old hashes.
+ * 形如 `s2:<salt hex>:<hash hex>` 的密码哈希。使用 scrypt 默认参数；
+ * 前缀为将来切换到其它方案留出空间，而不会使旧哈希失效。
  */
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
@@ -38,17 +38,17 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return timingSafeEqual(actual, expected);
 }
 
-/** The opaque value that goes into the session cookie. Only its hash is stored. */
+/** 写入会话 Cookie 的不透明值。只存储其哈希。 */
 export function randomToken(): string {
   return randomBytes(32).toString('base64url');
 }
 
-/** The 6-digit verification code a registration has to present. */
+/** 注册时必须提供的 6 位验证码。 */
 export function newCode(): string {
   return String(randomInt(0, 1_000_000)).padStart(6, '0');
 }
 
-/** What is stored instead of a code or a token: a bare sha256, enough to foil a DB read. */
+/** 代替验证码或令牌存储的内容：裸 sha256，足以防止直接读取数据库泄露。 */
 export function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }

@@ -1,5 +1,5 @@
-// The server-side cdkey catalog: fetching, merging into SQLite, keeping delisted codes as history,
-// recording failed fetches without dropping old data, and per-account used-code rows.
+// 服务端的兑换码目录：获取、合并进 SQLite、将已下架的兑换码保留为历史、
+// 记录失败的获取而不丢弃旧数据，以及按账号记录已使用的兑换码。
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -64,7 +64,7 @@ test('CdkeyService.refresh keeps every code, marks delisted ones and records met
   assert.equal(meta.error, undefined);
   assert.equal(meta.url, 'https://runjs.work/transformer/project?id=e73c35');
 
-  // A is dropped by the source, B changed, C is new; all timestamps move with the mock clock
+  // A 被源数据移除，B 发生变化，C 是新增项；所有时间戳随模拟时钟推进
   now = NOW + 1000;
   rows = [
     { c: 'B', r: ['', '900', ''], e: '永久', n: true },
@@ -83,7 +83,7 @@ test('CdkeyService.refresh keeps every code, marks delisted ones and records met
   assert.equal(service.meta().fetchedAt, NOW + 1000);
   assert.deepEqual(service.valid(now).map((entry) => entry.code), ['B', 'C'], 'delisted A is not valid');
 
-  // a failed fetch keeps the codes and the last successful metadata, recording the error
+  // 获取失败时保留兑换码和上一次成功的元数据，同时记录错误
   now = NOW + 2000;
   fail = true;
   const failed = await service.refresh();
@@ -96,7 +96,7 @@ test('CdkeyService.refresh keeps every code, marks delisted ones and records met
   assert.deepEqual(service.entries().map((entry) => entry.code), ['A', 'B', 'C']);
   assert.equal(service.entries().find((entry) => entry.code === 'B')?.listed, true, 'B stays listed from the last success');
 
-  // the next success clears the error
+  // 下一次成功会清除错误
   now = NOW + 3000;
   fail = false;
   rows = [{ c: 'B', r: ['', '900', ''], e: '永久' }];
@@ -121,7 +121,7 @@ test('CdkeyService.start fetches immediately and stop clears the timer', async (
   };
   const service = new CdkeyService({ store, fetch, now: () => NOW, intervalMs: 60_000 });
   service.start();
-  service.start(); // idempotent: one timer, one initial fetch
+  service.start(); // 幂等：只有一个定时器、一次初始获取
   await waitFor(() => calls === 1);
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(calls, 1);

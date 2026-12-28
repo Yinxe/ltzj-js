@@ -1,5 +1,5 @@
-// A logger without dependencies: records are redacted once, then handed to every sink that wants
-// their level. External loggers (pino, winston, …) plug in as a `Sink`.
+// 无依赖的日志器：记录先脱敏一次，然后交给每个需要该级别的 sink。
+// 外部日志器（pino、winston 等）可作为 `Sink` 接入。
 
 export type LevelName = 'trace' | 'debug' | 'info' | 'warn' | 'error';
 export type LogLevel = LevelName | 'silent';
@@ -16,22 +16,22 @@ export const LEVEL_ORDER: Readonly<Record<LogLevel, number>> = {
 export const LEVEL_NAMES: readonly LevelName[] = ['trace', 'debug', 'info', 'warn', 'error'];
 
 export interface LogRecord {
-  /** Local time, `Date.now()`. */
+  /** 本地时间，`Date.now()`。 */
   time: number;
   level: LevelName;
-  /** The module that logged: `auth`, `heartbeat`, `notice`, `net`, … */
+  /** 记录日志的模块：`auth`、`heartbeat`、`notice`、`net` 等。 */
   scope: string;
-  /** What happened: `request`, `response`, `error`, `login.step`, `heartbeat.tick`, … */
+  /** 发生的事情：`request`、`response`、`error`、`login.step`、`heartbeat.tick` 等。 */
   event: string;
   message: string;
-  /** Already redacted. */
+  /** 已经脱敏。 */
   data?: Record<string, unknown>;
   durationMs?: number;
 }
 
 export interface LogFields {
   event?: string;
-  /** Redacted by the logger before any sink sees it. */
+  /** 在任意 sink 看到之前由日志器完成脱敏。 */
   data?: Record<string, unknown>;
   durationMs?: number;
 }
@@ -41,7 +41,7 @@ export type LogMethod = (message: string, fields?: LogFields) => void;
 export type Sink = (record: LogRecord) => void;
 
 export interface Logger {
-  /** The lowest level any sink takes. */
+  /** 所有 sink 中最低的接收级别。 */
   readonly level: LogLevel;
   readonly scope: string;
   trace: LogMethod;
@@ -49,9 +49,9 @@ export interface Logger {
   info: LogMethod;
   warn: LogMethod;
   error: LogMethod;
-  /** A logger for one module: its records carry `scope` appended to this one's. */
+  /** 为某个模块创建的日志器：其记录的 `scope` 会追加在当前 scope 之后。 */
   child(scope: string): Logger;
-  /** The level for sinks that follow the logger's default. */
+  /** 用于跟随日志器默认级别的 sink 的级别。 */
   setLevel(level: LogLevel): void;
 }
 
@@ -59,7 +59,7 @@ export function isLogLevel(value: unknown): value is LogLevel {
   return typeof value === 'string' && value in LEVEL_ORDER;
 }
 
-/** `'debug'`, `'warn'`, `'silent'`, …, or `'d'` / `'err'` initials; undefined for anything else. */
+/** `'debug'`、`'warn'`、`'silent'` 等，或首字母 `'d'` / `'err'`；其他值返回 undefined。 */
 export function parseLogLevel(value: string): LogLevel | undefined {
   const text = value.trim().toLowerCase();
   if (isLogLevel(text)) return text;

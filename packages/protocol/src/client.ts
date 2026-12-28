@@ -1,6 +1,6 @@
-// `ProtocolClient`: what a request needs to be built, encrypted, sent and decrypted, with the two
-// connections and the sequencing of `NetClientClover`. It does not know what any command means:
-// which request opens the front connection, or what a heartbeat is, is for the feature layer.
+// `ProtocolClient`：构建、加密、发送和解密请求所需的一切，包含 `NetClientClover` 的两条
+// 连接和序号机制。它不知道任何命令的含义：哪个请求打开前置连接，或者什么是心跳，
+// 都交由功能层决定。
 
 import { EventEmitter } from 'node:events';
 import {
@@ -17,50 +17,50 @@ import { Session } from './session.ts';
 import { http1Transport } from './transport-http1.ts';
 import { fetchTransport, HTTP_TIMEOUT_MS, SerialQueue, type Fetch, type PostResult, type Transport } from './transport.ts';
 
-/** The two connections of `NetClientClover`; both POST the same zone url. */
+/** `NetClientClover` 的两条连接；两者都 POST 到同一个区服 url。 */
 export type ChannelName = 'login' | 'front';
 
-/** A command name, request class name or id. */
+/** 命令名称、请求类名或 id。 */
 export type CommandKey = string | number;
 
 export interface ProtocolClientOptions {
   ns: NsCodec;
-  /** The catalog; default the one packaged with this package. */
+  /** 命令目录；默认为随本包打包的那份。 */
   catalog?: Catalog | string | URL;
-  /** Zone of `cfg_zone_data`; default 3, the release zone. Ignored when `url` is given. */
+  /** `cfg_zone_data` 中的区服；默认为 3，即正式区服。指定 `url` 时忽略此项。 */
   zone?: number;
-  /** Request url; default the session's url, else the zone's. */
+  /** 请求 url；默认为会话的 url，否则使用区服的 url。 */
   url?: string;
   session?: Session;
   /**
-   * Send with a `Fetch` instead of the default transport. The default already is the Android
-   * client's HTTP/TLS fingerprint (`http1Transport()`); this exists for tests and for code that
-   * brings a `fetch` of its own.
+   * 使用 `Fetch` 而非默认传输发送。默认传输本身就已经是 Android 客户端的
+   * HTTP/TLS 指纹（`http1Transport()`）；此项用于测试，以及自带 `fetch` 的
+   * 代码。
    */
   fetch?: Fetch;
-  /** Where the encrypted bodies go; default `http1Transport()`. */
+  /** 加密后请求体的发送方式；默认为 `http1Transport()`。 */
   transport?: Transport;
-  /** Request timeout; default 8000, `NetConstant.HTTP_TIMEOUT_SECS`. */
+  /** 请求超时；默认 8000，即 `NetConstant.HTTP_TIMEOUT_SECS`。 */
   timeoutMs?: number;
-  /** `head.os`; default `"Android"`. */
+  /** `head.os`；默认为 `"Android"`。 */
   os?: string;
-  /** `head.cmdVersion`; default the catalog's `buildVersion`. */
+  /** `head.cmdVersion`；默认为目录中的 `buildVersion`。 */
   buildVersion?: number;
   clock?: ServerClock;
 }
 
 export interface SendOptions {
-  /** Resolve with the response instead of throwing `ProtocolError` when `head.state` is not 0. */
+  /** 当 `head.state` 不为 0 时，以响应 resolve 而不是抛出 `ProtocolError`。 */
   allowFailure?: boolean;
-  /** `head.data2`; only `UpCmdIndex`, `UpCmdPveGame1` and `UpCmdPveGameEnd` carry it. */
+  /** `head.data2`；只有 `UpCmdIndex`、`UpCmdPveGame1` 和 `UpCmdPveGameEnd` 会携带它。 */
   data2?: string;
-  /** `head.cmdVersion` for this request only. */
+  /** 仅用于本次请求的 `head.cmdVersion`。 */
   buildVersion?: number;
-  /** `head.timestamp` for this request only. */
+  /** 仅用于本次请求的 `head.timestamp`。 */
   timestamp?: number;
 }
 
-/** A request as it goes over the wire. */
+/** 实际在网络上传输的请求。 */
 export interface PreparedRequest {
   cmd: Command;
   channel: ChannelName;
@@ -68,27 +68,27 @@ export interface PreparedRequest {
   seq: number;
   url: string;
   body: RequestBody;
-  /** `JSON.stringify(body)`, what gets encrypted */
+  /** `JSON.stringify(body)`，即被加密的内容 */
   json: string;
   plain: Uint8Array;
   cipher: Uint8Array;
   encrypt: Encrypt;
-  /** Local time when the request was built */
+  /** 构建请求时的本地时间 */
   startedAt: number;
 }
 
 export interface ResponseEvent {
   request: PreparedRequest;
   response: GameResponse;
-  /** Decrypted response text */
+  /** 解密后的响应文本 */
   text: string;
   status: number;
-  /** The encrypted response */
+  /** 加密的响应 */
   bytes: Uint8Array;
   durationMs: number;
 }
 
-/** No response could be decoded: network failure, timeout, HTTP status outside 2xx–3xx, or `ns.d` failed. */
+/** 无法解码任何响应：网络失败、超时、HTTP 状态不在 2xx–3xx，或 `ns.d` 失败。 */
 export interface ErrorEvent {
   request: PreparedRequest;
   error: Error;
@@ -104,57 +104,57 @@ export interface ProtocolEvents {
 }
 
 export interface LoginChannelApi {
-  /** Send over the login connection: at once, `cmdSequence` 0. */
+  /** 经登录连接发送：立即发送，`cmdSequence` 为 0。 */
   send(cmd: CommandKey, input?: RequestInput, options?: SendOptions): Promise<GameResponse>;
 }
 
-/** One request of a batch sent inside `UpCmdMultiRequest`. */
+/** `UpCmdMultiRequest` 内批量发送中的一个请求。 */
 export interface BatchItem {
   cmd: CommandKey;
   input?: RequestInput;
-  /** Per-request `head.timestamp` / `head.cmdVersion` / `head.data2`; the batch option when omitted. */
+  /** 每个请求各自的 `head.timestamp` / `head.cmdVersion` / `head.data2`；省略时使用批量选项。 */
   options?: SendOptions;
 }
 
-/** A child request of a batch and the response the server sent for it, when it did. */
+/** 批量请求中的子请求，以及服务器为其返回的响应（如果有）。 */
 export interface BatchChild {
   cmd: Command;
-  /** `head.cmdSequence` of the child request inside the outer batch. */
+  /** 子请求在外层批量请求中的 `head.cmdSequence`。 */
   seq: number;
   body: RequestBody;
   /** `JSON.stringify(body)` */
   json: string;
-  /** The child's `DownCmd` response, with its own `head`; undefined when the server left it out. */
+  /** 子请求的 `DownCmd` 响应，带有自己的 `head`；服务器未提供时为 undefined。 */
   response?: GameResponse;
 }
 
 export interface BatchResult {
-  /** The outer `UpCmdMultiRequest`. */
+  /** 外层的 `UpCmdMultiRequest`。 */
   request: PreparedRequest;
-  /** The outer `DownCmdMultiRequest`. */
+  /** 外层的 `DownCmdMultiRequest`。 */
   response: GameResponse;
-  /** The children in request order, with their responses matched by position and `cmdId`. */
+  /** 按请求顺序排列的子请求，其响应按位置和 `cmdId` 匹配。 */
   children: BatchChild[];
 }
 
 export interface FrontChannelApi {
   readonly isOpen: boolean;
-  /** Send the first request of the front connection, `cmdSequence` 0. It opens the connection. */
+  /** 发送前置连接的第一个请求，`cmdSequence` 为 0。它会打开连接。 */
   open(cmd: CommandKey, input?: RequestInput, options?: SendOptions): Promise<GameResponse>;
-  /** Send a later request, `cmdSequence` 1, 2, …, the same counter the heartbeat uses. */
+  /** 发送后续请求，`cmdSequence` 为 1、2、…，与心跳使用同一个计数器。 */
   send(cmd: CommandKey, input?: RequestInput, options?: SendOptions): Promise<GameResponse>;
   /**
-   * Send several requests in one `UpCmdMultiRequest`, as the client's main page does
-   * (`NetConnectionCloverFront.startRecordBatchRequests` / `finishRecordBatchRequests`): every child
-   * takes its own consecutive `cmdSequence` and is a full request body in `requests`, then the outer
-   * request takes the next number. A child that fails (`head.success` false) is returned in
-   * `children`, not thrown; the outer request's `head` decides whether this rejects.
+   * 在一次 `UpCmdMultiRequest` 中发送多个请求，与客户端主页的做法相同
+   * （`NetConnectionCloverFront.startRecordBatchRequests` / `finishRecordBatchRequests`）：每个子请求
+   * 各自占用连续的 `cmdSequence`，并作为完整请求体放入 `requests`，随后外层请求占用下一个编号。
+   * 失败的子请求（`head.success` 为 false）会放入 `children` 返回，而不会抛出；
+   * 本次调用是否 reject 由外层请求的 `head` 决定。
    */
   batch(items: readonly BatchItem[], options?: SendOptions): Promise<BatchResult>;
   /**
-   * Treat the connection as opened by a handshake that this process did not send, so that `send()`
-   * starts at 1. The client never does this — it always handshakes —; it is for tools that hold
-   * `uid` and `sid` from elsewhere.
+   * 将连接视为已由本进程未发送的握手打开，使 `send()` 从 1 开始。
+   * 客户端自身从不这样做——它总会执行握手——此项供持有别处所得
+   * `uid` 和 `sid` 的工具使用。
    */
   adopt(): void;
 }
@@ -208,7 +208,7 @@ export class ProtocolClient {
     };
   }
 
-  /** The zone url every request is POSTed to. */
+  /** 所有请求 POST 到的区服 url。 */
   get url(): string {
     return this.#url ?? this.session.url ?? zoneUrl(this.catalog, this.zone);
   }
@@ -217,7 +217,7 @@ export class ProtocolClient {
     this.#url = url;
   }
 
-  /** `head.cmdVersion` of requests that do not override it. */
+  /** 未覆盖此项的请求所使用的 `head.cmdVersion`。 */
   get buildVersion(): number {
     return this.#buildVersion;
   }
@@ -230,9 +230,9 @@ export class ProtocolClient {
   }
 
   /**
-   * Send a command. The sequence number is taken when this is called, as `NetConnection.send` does,
-   * and the request waits in its connection's queue for the one before it. An unknown command or a
-   * request on a closed front connection throws synchronously; `login.send` / `front.*` reject instead.
+   * 发送命令。与 `NetConnection.send` 一样，序号在调用时即被占用，请求会在其连接的
+   * 队列中等待前一个请求。未知命令，或在已关闭的前置连接上发送请求，会同步抛出；
+   * `login.send` / `front.*` 则会以 reject 返回。
    */
   send(
     channel: ChannelName,
@@ -249,8 +249,8 @@ export class ProtocolClient {
   }
 
   /**
-   * Build and encrypt a request without sending it or taking a sequence number: the sequence it
-   * would get, 0 on the login connection and for the front connection's first request.
+   * 构建并加密请求，但不发送、也不占用序号：返回的序号是它本应获得的序号，在登录连接上以及
+   * 前置连接的第一个请求均为 0。
    */
   prepare(channel: ChannelName, cmd: CommandKey, input?: RequestInput, options: SendOptions = {}, seq?: number): PreparedRequest {
     const command = this.command(cmd);
@@ -272,7 +272,7 @@ export class ProtocolClient {
     };
   }
 
-  /** Send a request built by `prepare()`, as it is: for a sequence number or timestamp of your choosing. */
+  /** 按原样发送由 `prepare()` 构建的请求：用于自选序号或时间戳的场景。 */
   sendPrepared(request: PreparedRequest, options: SendOptions = {}): Promise<GameResponse> {
     const queue = request.channel === 'login' ? this.#loginQueue : this.#frontQueue;
     return queue.add(() => this.perform(request, options));
@@ -285,13 +285,13 @@ export class ProtocolClient {
   }
 
   /**
-   * Build and queue one `UpCmdMultiRequest`. The child sequence numbers and the outer one are taken
-   * synchronously in call order, as `NetConnection.send` does for each recorded child and for the
-   * outer request (`finishRecordBatchRequests` assigns `++requestSequence`).
+   * 构建一个 `UpCmdMultiRequest` 并加入队列。子请求与外层请求的序号按调用顺序同步占用，
+   * 与 `NetConnection.send` 对每个已记录子请求及外层请求的做法一致
+   * （`finishRecordBatchRequests` 会赋值 `++requestSequence`）。
    */
   private batchFront(items: readonly BatchItem[], options: SendOptions): Promise<BatchResult> {
     const outerCmd = this.command('UpCmdMultiRequest');
-    // resolve every child command before taking a sequence number, so a typo leaves the counter untouched
+    // 在占用序号之前先解析所有子命令，这样拼写错误不会影响计数器
     const commands = items.map((item) => this.command(item.cmd));
     const startedAt = this.clock.localNow();
     const timestamp = options.timestamp ?? this.clock.currentTime;
@@ -339,8 +339,8 @@ export class ProtocolClient {
       const { cmdId: rawCmdId, data: rawData } = entry as { cmdId?: unknown; data?: unknown };
       const cmdId = Number(rawCmdId);
       if (!Number.isFinite(cmdId)) continue;
-      // the client looks at the same position first, then searches by cmdId; duplicates (two
-      // UpCmdRelationshipInfo in the main-page batch) are allowed
+      // 客户端先查看同一位置，再按 cmdId 搜索；允许重复（主页批量中有两个
+      // UpCmdRelationshipInfo）
       let target = -1;
       if (children[index]?.cmd.id === cmdId && !matched.has(index)) target = index;
       else target = children.findIndex((child, childIndex) => !matched.has(childIndex) && child.cmd.id === cmdId);
@@ -370,7 +370,7 @@ export class ProtocolClient {
       const cause = err instanceof Error ? err : undefined;
       return this.fail(request, new TransportError(`network error: ${String(err)}`, { cause }));
     }
-    // NetConnectionHttp accepts 200–399; anything else is a network error to the client
+    // NetConnectionHttp 接受 200–399；其他状态对客户端而言都是网络错误
     if (result.status < 200 || result.status >= 400) {
       return this.fail(request, new TransportError(`HTTP ${result.status}`, { status: result.status }), result);
     }
@@ -404,7 +404,7 @@ export class ProtocolClient {
       try {
         (listener as (payload: unknown) => void)(payload);
       } catch (err) {
-        // a listener must not break the request it observes
+        // 监听器不能破坏它所观察的请求
         process.emitWarning(`@ltzj/protocol "${event}" listener threw: ${String(err)}`);
       }
     }

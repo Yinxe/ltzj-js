@@ -1,10 +1,10 @@
-// Pacing: the pause between requests.
+// 请求间隔：请求之间的停顿。
 //
-// The real client sends the next request as soon as `NetConnection` is free, so the gaps on the wire
-// are round-trip time plus whatever the loading screen took — never a constant. A loop that fires
-// requests back to back at a fixed rate is the thing that does not look like a phone, which is why
-// the gaps here are drawn at random. The default range is a guess, not a measurement: nothing in
-// this repository has captured the gaps of a real client yet.
+// 真实客户端在 `NetConnection` 空闲时会立即发送下一个请求，因此线上的间隔是往返时间加上
+// 加载界面所花的时间——从来不是固定值。以固定频率连续发请求的循环才不像手机，
+// 这就是这里的间隔随机生成的原因。
+// 默认范围只是猜测，不是实测：本仓库尚未抓取到真实客户端的
+// 请求间隔。
 
 export type Sleep = (ms: number) => Promise<void>;
 
@@ -14,13 +14,13 @@ const realSleep: Sleep = (ms) => new Promise((resolve) => {
 });
 
 export interface PacingOptions {
-  /** Shortest pause; default 80 ms. */
+  /** 最短停顿；默认 80 ms。 */
   minMs?: number;
-  /** Longest pause; default 260 ms. */
+  /** 最长停顿；默认 260 ms。 */
   maxMs?: number;
-  /** `[0, 1)`, default `Math.random`. */
+  /** `[0, 1)`，默认 `Math.random`。 */
   random?: () => number;
-  /** Default `setTimeout`; the tests pass their own. */
+  /** 默认 `setTimeout`；测试会传入自己的实现。 */
   sleep?: Sleep;
 }
 
@@ -29,7 +29,7 @@ export class Pacing {
   readonly maxMs: number;
   readonly #random: () => number;
   readonly #sleep: Sleep;
-  /** Every pause that was asked for, in order; for the log and the tests. */
+  /** 请求过的每次停顿，按顺序记录；用于日志和测试。 */
   readonly delays: number[] = [];
 
   constructor(options: PacingOptions = {}) {
@@ -42,12 +42,12 @@ export class Pacing {
     this.#sleep = options.sleep ?? realSleep;
   }
 
-  /** The next pause, without waiting. */
+  /** 下一次停顿的时长，不实际等待。 */
   nextDelayMs(): number {
     return Math.round(this.minMs + (this.maxMs - this.minMs) * this.#random());
   }
 
-  /** Wait before the next request; resolves with how long it waited. */
+  /** 在下一个请求前等待；resolve 为实际等待的时长。 */
   async wait(): Promise<number> {
     const delayMs = this.nextDelayMs();
     this.delays.push(delayMs);
@@ -56,14 +56,14 @@ export class Pacing {
   }
 }
 
-/** No pause at all: what the client does when the network is the only delay. */
+/** 完全不等待：当网络是唯一延迟时客户端的行为。 */
 export class NoPacing extends Pacing {
   constructor() {
     super({ minMs: 0, maxMs: 0, sleep: () => Promise.resolve() });
   }
 }
 
-/** Deterministic `[0, 1)` from a seed (mulberry32), so that a run can be replayed in the tests. */
+/** 根据种子生成确定性的 `[0, 1)`（mulberry32），以便在测试中重放运行过程。 */
 export function seededRandom(seed: number): () => number {
   let state = seed >>> 0;
   return () => {

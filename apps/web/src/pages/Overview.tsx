@@ -1,5 +1,5 @@
-// The start page: what this process is, the game's announcements and versions (with the release
-// server address), and the 兑换码 of the day straight from the browser.
+// 起始页：本进程是什么、游戏的公告和版本（含正式服地址），
+// 以及由浏览器直接获取的当日兑换码。
 
 import { useQuery } from '@tanstack/react-query';
 import { Activity, LayoutDashboard } from 'lucide-react';

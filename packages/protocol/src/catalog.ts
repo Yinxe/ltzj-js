@@ -1,5 +1,5 @@
-// The command catalog: `data/api.json`, generated from the game's main bundle by
-// `python3 -I scripts/net/catalog.py`, plus the names in `generated/command-names.ts`.
+// 命令目录：`data/api.json`，由 `python3 -I scripts/net/catalog.py` 从游戏主包生成，
+// 外加 `generated/command-names.ts` 中的名称。
 
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -16,8 +16,8 @@ export type { ErrorCodeName, HttpCommandName, WsCommandName };
 export type Channel = 'http' | 'ws';
 export type Encrypt = 'e' | 'ge';
 
-/** `unset`: `void 0`, not sent unless the caller sets it; `literal`: the initializer is sent as is;
- * `expr` / `cmdname`: computed at runtime by the game. */
+/** `unset`：`void 0`，除非调用方设置，否则不发送；`literal`：初始化器按原样发送；
+ * `expr` / `cmdname`：由游戏在运行时计算。 */
 export type FieldKind = 'unset' | 'literal' | 'expr' | 'cmdname';
 
 export interface CommandField {
@@ -59,7 +59,7 @@ export interface Zone {
   wss: string;
 }
 
-/** `NetErrorCode.ts`: name → code. */
+/** `NetErrorCode.ts`：名称 → 错误码。 */
 export type ErrorCodes = Record<string, number>;
 
 export interface Constants {
@@ -86,10 +86,10 @@ export interface Catalog {
   handlers: Record<string, { module: string; fields: string[] }[]>;
 }
 
-/** The catalog shipped with this package. `dist/` and `src/` sit at the same depth, so this holds for both. */
+/** 随本包打包的目录。`dist/` 与 `src/` 处于同一深度，因此两者都适用。 */
 export const PACKAGED_CATALOG: URL = new URL('../data/api.json', import.meta.url);
 
-/** `NetClientClover.ZONE_RELEASE`: the zone the release build plays on. */
+/** `NetClientClover.ZONE_RELEASE`：正式版本所玩的区服。 */
 export const RELEASE_ZONE = 3;
 
 export const COMMAND_COUNTS = { http: HTTP_COMMAND_COUNT, ws: WS_COMMAND_COUNT } as const;
@@ -119,7 +119,7 @@ export async function loadCatalog(path?: string | URL): Promise<Catalog> {
   return catalog;
 }
 
-/** A command by name, request class name or id. HTTP commands win over WebSocket ones with the same key. */
+/** 按名称、请求类名或 id 查找命令。键相同时，HTTP 命令优先于 WebSocket 命令。 */
 export function findCommand(catalog: Catalog, key: string | number, channel?: Channel): Command | undefined {
   const httpFirst = channel === undefined
     ? [...catalog.commands.filter((c) => c.channel === 'http'), ...catalog.commands.filter((c) => c.channel !== 'http')]
@@ -140,7 +140,7 @@ export function zoneUrl(catalog: Catalog, zone: number): string {
   return z.url;
 }
 
-/** The name `NetErrorCode.ts` gives a `head.state`, e.g. 29 → `ClientVersionTooLow`. */
+/** `NetErrorCode.ts` 为 `head.state` 给出的名称，例如 29 → `ClientVersionTooLow`。 */
 export function errorCodeName(catalog: Pick<Catalog, 'constants'>, code: number): ErrorCodeName | undefined {
   return errorCodeNameOf(catalog.constants.errorCodes, code);
 }

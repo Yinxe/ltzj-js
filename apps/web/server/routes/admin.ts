@@ -1,5 +1,5 @@
-// The example of a permission-gated API: the user list is for admins only. A page or route that
-// wants its own rule follows this shape — read `c.get('user')`, answer 401 or 403, else serve.
+// 权限限制 API 的示例：用户列表仅管理员可见。需要自己的规则的页面或路由
+// 照此模式——读取 `c.get('user')`，返回 401 或 403，否则提供服务。
 
 import { Hono } from 'hono';
 import type { ApiError, UsersResult } from '../../shared/schemas.ts';

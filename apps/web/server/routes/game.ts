@@ -1,5 +1,5 @@
-// The game routes: QR login, game accounts (online / offline / remove), and the two public
-// endpoints the overview page reads — the CDN notices and the catalog's version numbers.
+// 游戏路由：扫码登录、游戏账号（上线 / 下线 / 移除），以及概览页读取的两个
+// 公开接口——CDN 公告和目录数据的版本号。
 
 import { Hono, type Context } from 'hono';
 import {
@@ -28,7 +28,7 @@ function accountIdOf(c: Context<AppEnv>): number | undefined {
 
 export function gameRoute(game: GameService): Hono<AppEnv> {
   return new Hono<AppEnv>()
-    // public: the announcements need no account
+    // 公开：公告无需账号
     .get('/notices', async (c) => {
       try {
         return c.json<GameNotices>(await game.notices());
@@ -36,7 +36,7 @@ export function gameRoute(game: GameService): Hono<AppEnv> {
         return handleError(c, err);
       }
     })
-    // public: read from the packaged catalog
+    // 公开：从打包的目录数据读取
     .get('/version', (c) => c.json<GameVersion>(game.version()))
     .get('/accounts', (c) => {
       const actor = actorOf(c);

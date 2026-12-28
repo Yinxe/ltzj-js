@@ -1,4 +1,4 @@
-// The game announcements from the CDN: no console login needed, so every visitor sees them.
+// 来自 CDN 的游戏公告：无需登录控制台，因此每位访客都能看到。
 
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, ExternalLink, Megaphone, RefreshCw } from 'lucide-react';
@@ -12,7 +12,7 @@ import type { GameNotice } from '@shared/schemas';
 
 const isUrl = (text: string): boolean => /^https?:\/\//i.test(text);
 
-/** The CDN content is the game's own markup (`<color=FFFFFF>…</color>`): drop the tags, keep the text. */
+/** CDN 内容是游戏自身的标记（`<color=FFFFFF>…</color>`）：去掉标签，保留文本。 */
 const plainText = (content: string): string => content.replace(/<\/?(?:color|size|b|i|u)[^>]*>/gi, '').trim();
 
 function NoticeRow({ notice }: { notice: GameNotice }) {

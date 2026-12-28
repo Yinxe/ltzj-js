@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import jsQRModule from 'jsqr';
 import { qrPlain, qrTerminal } from '../src/terminal.ts';
 
-// the package is CommonJS; see src/image.ts
+// 该包是 CommonJS 模块；见 src/image.ts
 const jsQR = jsQRModule as unknown as typeof jsQRModule.default;
 
 const TEXT = 'https://open.weixin.qq.com/connect/confirm?uuid=081jabcdefghjll2z';
 
-/** Terminal lines without colours as a picture, the way a screen shows them: a module is four pixels wide and four high. */
+/** 去除颜色后的终端行转成的图像，按屏幕显示的方式渲染：每个模块宽 4 像素、高 4 像素。 */
 function raster(plain: string): { width: number; height: number; data: Uint8ClampedArray } {
   const lines = plain.split('\n');
   const width = (lines[0]?.length ?? 0) * 4;
@@ -42,13 +42,13 @@ test('the terminal QR code scans back to its text', () => {
 });
 
 test('the layout: one character per module column, two module rows per line, colours explicit', () => {
-  // 65 bytes at level M make a version 5 code: 37 modules
+  // 65 字节在 M 级纠错下生成版本 5 二维码：37 个模块
   const lines = qrTerminal(TEXT).split('\n');
   assert.equal(lines.length, Math.ceil((37 + 2 * 4) / 2));
   for (const line of lines) {
     assert.match(line, /^\x1b\[30;47m[█▀▄ ]{45}\x1b\[0m$/);
   }
-  // the quiet zone is light, and so is the line under an odd number of module rows
+  // 空白区是浅色，模块行数为奇数时最下面一行也是浅色
   assert.equal(qrPlain(TEXT).split('\n')[0], ' '.repeat(45));
   assert.equal(qrPlain(TEXT).split('\n').at(-1), ' '.repeat(45));
   assert.equal(qrPlain(TEXT, { margin: 1 }).split('\n')[0]?.length, 39);

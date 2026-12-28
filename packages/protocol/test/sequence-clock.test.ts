@@ -38,25 +38,25 @@ test('server clock: local time until the first response, then offset by server t
 test('server clock keeps its offset unless it jumps by more than 30 s or a faster sample arrives', () => {
   let now = 1_000_050;
   const clock = new ServerClock(() => now);
-  clock.syncFromResponse(2_000_025, 1_000_000, now); // offset 1,000,000 with rtt 50
+  clock.syncFromResponse(2_000_025, 1_000_000, now); // 偏移 1,000,000，rtt 50
 
   now = 1_100_100;
-  clock.syncFromResponse(2_100_150, 1_100_000, now); // same offset (within 100 ms) but rtt 100: ignored
+  clock.syncFromResponse(2_100_150, 1_100_000, now); // 偏移相同（误差在 100 ms 内）但 rtt 为 100：忽略
   assert.equal(clock.offset, 1_000_000);
   assert.equal(clock.rtt, 50);
 
   now = 1_200_010;
-  clock.syncFromResponse(2_200_015, 1_200_000, now); // offset 1,000,010 with rtt 10: adopted, the faster sample
+  clock.syncFromResponse(2_200_015, 1_200_000, now); // 偏移 1,000,010，rtt 10：采纳，这是更快的样本
   assert.equal(clock.offset, 1_000_010);
   assert.equal(clock.rtt, 10);
 
   now = 1_300_020;
-  clock.syncFromResponse(2_500_030, 1_300_000, now); // offset 1,200,020: 200 s away from the one in use, adopted
+  clock.syncFromResponse(2_500_030, 1_300_000, now); // 偏移 1,200,020：与当前使用的偏移相差 200 秒，采纳
   assert.equal(clock.offset, 1_200_020);
   assert.equal(clock.rtt, 20);
 
   now = 1_400_020;
-  clock.syncFromResponse(2_602_030, 1_400_000, now); // offset 1,202,020: 2 s off with the same rtt, ignored
+  clock.syncFromResponse(2_602_030, 1_400_000, now); // 偏移 1,202,020：rtt 相同但相差 2 秒，忽略
   assert.equal(clock.offset, 1_200_020);
   assert.equal(clock.rtt, 20);
 

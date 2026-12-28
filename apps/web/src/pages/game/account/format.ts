@@ -1,4 +1,4 @@
-// Formatting shared by the account detail modules.
+// 账号详情各模块共用的格式化工具。
 
 export const fmt = (value: number): string => value.toLocaleString('zh-CN');
 
@@ -6,7 +6,7 @@ export const time = (ms: number | undefined): string => (ms === undefined ? '—
 
 const pad = (value: number): string => String(value).padStart(2, '0');
 
-/** A span of time as the game's countdowns read: `HH:MM:SS`, days in front when there are any. */
+/** 游戏倒计时样式的时长：`HH:MM:SS`，有天数时在前面加上天数。 */
 export function duration(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   const days = Math.floor(seconds / 86_400);

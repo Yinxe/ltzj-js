@@ -1,25 +1,25 @@
 #!/usr/bin/env node
 /**
- * Apply the game's hot update outside the game: the same steps as `HotUpdateMgr.ts`, on a desktop.
+ * 在游戏之外应用游戏的热更新：与 `HotUpdateMgr.ts` 相同的步骤，在桌面端执行。
  *
  *   node scripts/hotupdate/apply.mjs [--check] [--from HASH] [--to HASH] [--base URL]
  *                                  [--manifest FILE] [--root DIR] [--only REGEX]
  *                                  [--no-decrypt] [--no-catalog] [--key XXTEA_KEY]
  *
  * 1. GET <base>/top-version.json                -> { version, forceHotUpdate, forceUpgrade, packageUrl }
- * 2. local manifest.json gitHash vs version.hash -> no update / must install the APK / hot update
+ * 2. 本地 manifest.json 的 gitHash 与 version.hash 比较 -> 无更新 / 必须安装 APK / 热更新
  * 3. GET <base>/diff-ver/<from>-<to>.json       -> { zipMd5, zipSize }
- * 4. GET <base>/diff-pkg/<from>-<to>.diff       -> LZ4 frame holding a tar (reused if already on disk)
- * 5. verify md5, decode, extract to <root>/<to>/, check every file against the new manifest
- * 6. decrypt the *.jsc with scripts/decrypt/jsc_all.py into <root>/<to>.decrypted/
- * 7. rebuild packages/protocol/data/api.json (+ command-names.ts, docs/api-catalog.md) from the new
- *    main bundle (scripts/net/catalog.py), and the claim gate's tables
- *    (packages/features/src/generated/game-tables.ts, scripts/config/extract.mjs); a new ns wasm in
- *    the package replaces packages/ns/ns.wasm
+ * 4. GET <base>/diff-pkg/<from>-<to>.diff       -> 包含 tar 的 LZ4 frame（若磁盘上已有则复用）
+ * 5. 校验 md5，解码，解压到 <root>/<to>/，按新 manifest 检查每个文件
+ * 6. 用 scripts/decrypt/jsc_all.py 将 *.jsc 解密到 <root>/<to>.decrypted/
+ * 7. 从新的主 bundle 重建 packages/protocol/data/api.json（+ command-names.ts、docs/api-catalog.md）
+ *    （scripts/net/catalog.py），以及领取校验的表
+ *    （packages/features/src/generated/game-tables.ts、scripts/config/extract.mjs）；包中新的 ns wasm
+ *    会替换 packages/ns/ns.wasm
  *
- * <base> is cloverEnv.js's cdnBaseUrl/channel/env of the unpacked APK. The local version is the
- * one a previous run recorded in <root>/current.json, else the APK's, so a second run chains on.
- * `--check` stops after step 2. Nothing here talks to the game servers; only the CDN is read.
+ * <base> 是解包 APK 的 cloverEnv.js 中的 cdnBaseUrl/channel/env。本地版本是
+ * 上一次运行记录在 <root>/current.json 中的版本，否则是 APK 的版本，因此第二次运行可以接着来。
+ * `--check` 在第 2 步后停止。这里不访问游戏服务器；只读取 CDN。
  */
 
 import { spawnSync } from 'node:child_process';
@@ -38,8 +38,8 @@ const USTAR = Buffer.from('ustar\0', 'latin1');
 const WASM_MAGIC = Buffer.from([0, 0x61, 0x73, 0x6d]);
 const TYPE = { 0: 'file', 1: 'link', 2: 'symlink', 3: 'character-device', 4: 'block-device', 5: 'directory', 6: 'fifo', 7: 'contiguous-file', 72: 'pax-header', 55: 'pax-global-header', 27: 'gnu-long-link-path', 28: 'gnu-long-path', 30: 'gnu-long-path' };
 const CODE = /\.(jsc|js|mjs|cjs)$/i;
-const CONFIG_AUTO = /1bac6736-a930-4dfe-b683-82e9235c5094\.[0-9a-f]{5}\.bin$/; // uuid of config/auto never changes, its hash does
-// the ns wasm @ltzj/ns ships; its asset uuid, from the APK's assets/resources/native/07/076d9b02-…
+const CONFIG_AUTO = /1bac6736-a930-4dfe-b683-82e9235c5094\.[0-9a-f]{5}\.bin$/; // config/auto 的 uuid 从不变，变化的是它的 hash
+// @ltzj/ns 提供的 ns wasm；其资源 uuid 来自 APK 的 assets/resources/native/07/076d9b02-…
 const NS_WASM = path.join(ROOT, 'packages/ns/ns.wasm');
 const NS_WASM_UUID = '076d9b02-40fb-4e8c-adab-b6458c16c5a2';
 
@@ -65,7 +65,7 @@ const die = (message) => {
 const iso = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 16).replace('T', ' ');
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
-/** A wasm in the package is the ns wasm when it is the only one or sits under the ns asset's uuid: replace the copy @ltzj/ns ships. */
+/** 包内的 wasm 在只有一个或位于 ns 资源的 uuid 下时就是 ns wasm：替换 @ltzj/ns 自带的副本。 */
 function syncNsWasm(outDir, entries) {
   const pick = entries.length === 1 ? entries[0] : entries.find((entry) => entry.includes(NS_WASM_UUID));
   if (!pick) return log(`wasm     several wasm files and none under the ns asset uuid: copy the right one to ${path.relative(ROOT, NS_WASM)} by hand`);
@@ -130,7 +130,7 @@ async function ensurePackage(url, file, { zipSize, zipMd5 }) {
   log(`         ${(zipSize / 1048576).toFixed(1)} MB in ${((Date.now() - started) / 1000).toFixed(1)}s, md5 ${md5}`);
 }
 
-/** The game's tar reader (TarExtractor.ts) as a streaming state machine. */
+/** 游戏的 tar 读取器（TarExtractor.ts），以流式状态机实现。 */
 class TarStream {
   constructor(sink) {
     this.sink = sink; // { start(header), chunk(view), end() }
@@ -156,7 +156,7 @@ class TarStream {
       if (this.state === 'header') {
         const block = this.take(512);
         if (!block) return;
-        if (block.every((b) => b === 0)) { // end-of-archive marker
+        if (block.every((b) => b === 0)) { // 归档结束标记
           this.state = 'eof';
           return;
         }
@@ -196,7 +196,7 @@ class TarStream {
         this.padding = 0;
         this.state = 'header';
       } else {
-        return; // eof: ignore anything after the marker
+        return; // eof：忽略标记之后的任何内容
       }
     }
   }
@@ -231,7 +231,7 @@ function decodeStr(block, offset, length) {
 
 function decodeOct(block, offset, length) {
   const field = block.subarray(offset, offset + length);
-  if (field[0] & 0x80) { // GNU base-256 for sizes beyond 8 GB
+  if (field[0] & 0x80) { // 超过 8 GB 的大小使用 GNU base-256 编码
     let value = 0n;
     for (const b of field) value = (value << 8n) | BigInt(b);
     return Number(BigInt.asIntN(64, value));
@@ -243,7 +243,7 @@ function decodeOct(block, offset, length) {
 }
 
 function parseHeader(block, stream) {
-  let sum = 256; // the checksum field itself counts as eight spaces
+  let sum = 256; // 校验和字段本身按八个空格计算
   for (let i = 0; i < 148; i++) sum += block[i];
   for (let i = 156; i < 512; i++) sum += block[i];
   if (decodeOct(block, 148, 8) !== sum) throw new Error('tar: invalid header checksum');
@@ -258,7 +258,7 @@ function parseHeader(block, stream) {
   return { name, size: decodeOct(block, 124, 12), mtime: decodeOct(block, 136, 12), type };
 }
 
-/** Entry names are untrusted: keep them inside `root`, no absolute paths, no `..`. */
+/** 条目名称不可信：将其限制在 `root` 内，不允许绝对路径，不允许 `..`。 */
 function safeJoin(root, name) {
   const parts = [];
   for (const part of name.split(/[\\/]+/)) {
@@ -363,7 +363,7 @@ function versionOf(bundle) {
   };
 }
 
-/** The version installed locally: what a previous run applied (current.json), else the APK's. */
+/** 本地安装的版本：上一次运行应用的版本（current.json），否则是 APK 的版本。 */
 function localVersion(root, explicit) {
   if (explicit) return { ...JSON.parse(readFileSync(explicit, 'utf8')), file: explicit };
   const stateFile = path.join(root, 'current.json');
@@ -430,7 +430,7 @@ async function main() {
   let reshipped = 0;
   for (const [entry, md5] of stats.md5) {
     const expected = newManifest.files[entry];
-    if (expected === undefined) continue; // manifest.json itself and anything unlisted
+    if (expected === undefined) continue; // manifest.json 本身以及任何未列出的文件
     if (expected !== md5) mismatches.push(entry);
     else verified++;
     if (!changedSet.has(entry)) reshipped++;
@@ -457,7 +457,7 @@ async function main() {
   const launchers = [...stats.names].filter((f) => /^(realMain\.js(\.next)?|main\.js|application\.[^.]+\.js|cloverEnv\.js)$/.test(f));
   if (launchers.length) log(`launcher ${launchers.join(', ')}`);
 
-  // from here on this version counts as installed, so the next run chains from it
+  // 从这里开始该版本算作已安装，因此下一次运行会从它衔接
   const state = { hash: to, from, appliedAt: new Date().toISOString(), dir: path.relative(ROOT, outDir), partial: only ? flags.only : null };
   const stateFile = path.join(root, 'current.json');
   const saveState = () => writeFileSync(stateFile, JSON.stringify(state, null, 1) + '\n');
@@ -489,9 +489,9 @@ async function main() {
       const catalog = spawnSync('python3', ['-I', path.join(ROOT, 'scripts/net/catalog.py'), '--bundle', bundle, ...(auto ? ['--auto', path.join(outDir, auto)] : [])], { encoding: 'utf8' });
       if (catalog.status !== 0) die(`catalog.py exited with ${catalog.status}\n${catalog.stdout}${catalog.stderr}`);
       for (const line of catalog.stdout.split('\n').filter(Boolean)) log(`         ${line}`);
-      // the claim gate's tables (unlock stages, reward rows, action awards) come out of the same update
+      // 领取校验所需的表（解锁关卡、奖励行、动作奖励）来自同一次更新
       log('config   rebuilding packages/features/src/generated/game-tables.ts from the new config tables');
-      // current.json is only rewritten below, so name the new bundle and resources explicitly
+      // current.json 只会在下面重写，因此显式指定新的 bundle 和资源
       const tables = spawnSync(process.execPath, [
         path.join(ROOT, 'scripts/config/extract.mjs'), '--bundle', bundle, '--resources', path.join(outDir, 'assets/resources'),
       ], { encoding: 'utf8' });

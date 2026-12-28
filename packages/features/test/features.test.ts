@@ -8,7 +8,7 @@ import { failResponse, flush, harness, headOf, manualTimers, okResponse, request
 
 const loginResult = { uid: 'u1', name: 'n1', loginName: 'N1', accountType: '1', token: 'tok-1234567890', newAccount: '0' };
 
-/** The answers a successful Android login pipeline gets, by up cmd id. */
+/** Android 登录流程成功时各上行命令 id 对应的应答。 */
 function loginScript(request: { cmdId: number; seq: number }): { status: number; bytes: Uint8Array } {
   switch (request.cmdId) {
     case 301: return responseBytes(okResponse(1301, { openId: 'oid-1' }));
@@ -105,7 +105,7 @@ test('loginWith takes the loginResult from a CredentialProvider, then runs the s
   assert.equal(requestJson(sent[0]!).wxOpenID, 'wxo');
   assert.equal(features.heartbeat.isRunning, false, 'off unless asked for');
 
-  // nothing goes out until the provider has the loginResult
+  // 在提供方拿到 loginResult 之前不会发出任何请求
   const bare = harness(loginScript);
   const waiting = new Features({ protocol: bare.protocol, ns, heartbeat: false });
   await assert.rejects(waiting.loginWith({ kind: 'none', obtainLoginResult: () => Promise.reject(new Error('no QR code')) }), /no QR code/);
@@ -181,7 +181,7 @@ test('D007 in head.properties switches the anticheat flag once per change', asyn
 });
 
 test('heartbeat: timeout after three heartbeats that got no usable response', async () => {
-  // the transport answers each heartbeat with a 503: a TransportError, so the heartbeat stays unanswered
+  // 传输层对每次心跳都返回 503：这是 TransportError，因此心跳仍算未应答
   const { protocol, ns, sent } = harness((request) => (request.cmdId === 16 ? { status: 503, bytes: new Uint8Array() } : loginScript(request)));
   const timers = manualTimers();
   const memory = memorySink();

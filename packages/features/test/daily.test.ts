@@ -7,12 +7,12 @@ import {
 import type { GameResponse } from '@ltzj/protocol';
 import { harness, okResponse, requestJson, responseBytes } from './helpers.ts';
 
-// The shipped tables are the hot-update 1.33.1 ones; the numbers below are rows of them.
+// 内置表来自热更新 1.33.1；下面的数据即为其中的行。
 const NOW = Date.UTC(2026, 11, 27, 12);
 const veteran = stageCounts(GAME_TABLES, parseStageState('15-7'));
 const rookie = stageCounts(GAME_TABLES, parseStageState('0-5'));
 
-/** What the panels of a veteran answer, every daily item still to take; an `undefined` override leaves a panel without an answer. */
+/** 资深玩家各面板的应答，所有每日项都还可领取；覆盖值为 `undefined` 表示该面板没有应答。 */
 function panels(overrides: Record<string, Record<string, unknown> | undefined> = {}): PanelData {
   const data: PanelData = {
     DownCmdPrivilegeCardInfo: { privilegeCards: [{ id: 1, activating: false, days: 0, dailyCnt: 0, deadline: 0 }] },
@@ -112,7 +112,7 @@ test('商店: the 「免费」 goods are ad items marked 广告, the gift pack i
   assert.equal(pack?.name, '每日免费礼包');
   assert.equal(pack?.detail, '每日免费限购 1 次 · 钻石×10 · 道具#2×1 · 物品4#0×1');
   assert.deepEqual(pack?.judgment, { verdict: 'claimable' });
-  // sold out, and the period over
+  // 已售罄，以及周期结束
   assert.equal(entry(panels({ DownCmdStorePeriodInfo: { storePeriods: [{ id: 1, buyCnt: 1, refreshTime: NOW + 1 }] } }), 'storePeriod:1')?.judgment.verdict, 'claimed');
   assert.equal(entry(panels({ DownCmdStorePeriodInfo: { storePeriods: [{ id: 1, buyCnt: 0, refreshTime: NOW - 1_000 }] } }), 'storePeriod:1')?.judgment.verdict, 'ended');
   assert.equal(entry(panels({ DownCmdStorePeriodInfo: { storePeriods: [] } }), 'storePeriod:1')?.judgment.verdict, 'unknown');
@@ -124,14 +124,14 @@ test('商店基金: every fund with a node to gain, in one 一键领取', () => 
   assert.equal(fund?.detail, '闯关基金第一期 ×3');
   assert.equal(fund?.progress, 3);
   assert.deepEqual(fund?.judgment, { verdict: 'claimable' });
-  // nothing left: free halves claimed, paid halves claimed or never bought
+  // 无可领取：免费部分已领，付费部分已领或从未购买
   const done = panels({ DownCmdFundInfo: { funds: [
     { type: 0, phaseId: 1, status: 2, nodes: [{ id: 1, freeStatus: 1, status: 2 }, { id: 2, freeStatus: 1, status: 0 }] },
     { type: 1, phaseId: 2, status: 1, nodes: [{ id: 1, freeStatus: 1, status: 0 }] },
   ] } });
   assert.equal(entry(done, 'fund')?.judgment.verdict, 'claimed');
   assert.equal(entry(panels({ DownCmdFundInfo: undefined }), 'fund')?.judgment.verdict, 'unknown');
-  // the 超维 fund is not offered before 关卡 72
+  // 关卡 72 之前不提供 超维基金
   const hero = panels({ DownCmdFundInfo: { funds: [{ type: 2, phaseId: 1, status: 2, nodes: [{ id: 1, freeStatus: 0, status: 0 }] }] } });
   assert.equal(entry(hero, 'fund', INDEX, stageCounts(GAME_TABLES, parseStageState('8-7')))?.judgment.verdict, 'claimed');
   assert.equal(entry(hero, 'fund')?.detail, '超维基金第一期 ×1');
@@ -147,7 +147,7 @@ test('寻宝: the free draw counts down to adsCdTime, then is claimable behind t
   assert.deepEqual(entry(data, 'treasureAd:71')?.judgment, { verdict: 'claimable' });
   assert.equal(entry(data, 'treasureAd:71')?.ad, true);
   assert.equal(entry(withCard(data), 'treasureAd:71')?.judgment.verdict, 'claimable', '免看广告得奖励');
-  // out of draws for the day, and no answer at all
+  // 今日次数已用完，以及完全没有应答
   const out = panels({ DownCmdTreasureHunt: { explores: [{ boxType: 70, adsCdTime: 0, dayLeftNum: 0, keyNum: 0 }] } });
   assert.equal(entry(out, 'treasureAd:70')?.judgment.verdict, 'claimed');
   assert.equal(entry(out, 'treasureAd:71')?.judgment.verdict, 'unknown');
@@ -186,11 +186,11 @@ test('星辉兑换 and 星际探索', () => {
   assert.equal(entry(usedUp, 'idleQuick')?.judgment.verdict, 'claimed');
   assert.deepEqual(entry(usedUp, 'idleQuickAd')?.judgment, { verdict: 'claimable' }, 'the ad button, claimable here');
   assert.equal(entry(usedUp, 'idleQuickAd')?.ad, true);
-  // the card grants a second free spin too, so the ad one only comes after that
+  // 该卡片还会额外给一次免费次数，因此广告按钮要在那之后才出现
   assert.equal(entry(withCard(usedUp), 'idleQuickAd')?.judgment.verdict, 'incomplete');
   assert.equal(entry(withCard(panels({ DownCmdIdleBonusInfo: { ...panels().DownCmdIdleBonusInfo, quickFreeCnt: 2 } })), 'idleQuickAd')?.judgment.verdict, 'claimable');
   assert.equal(entry(withCard(data), 'idleQuick')?.max, 2, '每天免费快速探索次数+1');
-  // `setCardInfo` reads `activating` off the answer: 1 is true as well; the ad items need no card state
+  // `setCardInfo` 从应答中读取 `activating`：1 也视为 true；广告项不需要卡片状态
   assert.equal(entry(panels({ DownCmdPrivilegeCardInfo: { privilegeCards: [{ id: 1, activating: 1 }] } }), 'storeFree:1')?.judgment.verdict, 'claimable');
   assert.equal(entry(panels({ DownCmdPrivilegeCardInfo: undefined }), 'storeFree:1')?.judgment.verdict, 'claimable');
   assert.equal(entry(panels({ DownCmdPrivilegeCardInfo: undefined }), 'storeFree:1')?.ad, true);
@@ -222,7 +222,7 @@ test('what the stage progress locks', () => {
   assert.equal(at('treasureAd:70')?.verdict, 'cooldown', '寻宝 opens at 关卡 2');
 });
 
-// ── the requests ─────────────────────────────────────────────────────────────
+// ── 请求 ─────────────────────────────────────────────────────────────────────
 
 function recorder(answers: Record<string, Record<string, unknown>> = {}): {
   send: (cmd: string, input: Record<string, unknown>) => Promise<GameResponse>;
@@ -239,7 +239,7 @@ function recorder(answers: Record<string, Record<string, unknown>> = {}): {
 
 test('claimDaily sends what the panel sends, in its order', async () => {
   const data = { index: INDEX, panels: panels(), counts: veteran, now: NOW };
-  // 转盘: the refresh time first; the table again only when it changed since
+  // 转盘：先查刷新时间；仅当自那之后有变化时才重新拉取转盘表
   const same = recorder({ UpCmdTurnTableLastRefreshTime: { refreshMillis: 1_700_000_000_000 } });
   await claimDaily(GAME_TABLES, 'wheel', data, same.send);
   assert.deepEqual(same.calls.map((call) => call.cmd), ['UpCmdTurnTableLastRefreshTime', 'UpCmdTurnTableBuy']);
@@ -251,14 +251,14 @@ test('claimDaily sends what the panel sends, in its order', async () => {
     { cmd: 'UpCmdTurnTableBuy', input: {} },
   ]);
 
-  // 基金: one GainFund per fund, its gainable nodes with both halves marked
+  // 基金：每个基金发一次 GainFund，可领取节点同时标记免费和付费两部分
   const fund = recorder();
   await claimDaily(GAME_TABLES, 'fund', data, fund.send);
   assert.deepEqual(fund.calls, [{ cmd: 'UpCmdGainFund', input: { type: 0, phaseId: 1, nodes: [
     { id: 1, freeBonus: true, bonus: false }, { id: 2, freeBonus: true, bonus: false }, { id: 3, freeBonus: false, bonus: true },
   ] } }]);
 
-  // 寻宝: the ad draw is an UpCmdBuy for the box's single draw
+  // 寻宝：广告抽奖是对该宝箱单次抽取的 UpCmdBuy
   const treasure = recorder();
   await claimDaily(GAME_TABLES, 'treasureAd:71', data, treasure.send);
   assert.deepEqual(treasure.calls, [{ cmd: 'UpCmdBuy', input: {
@@ -288,7 +288,7 @@ test('claimDaily sends what the panel sends, in its order', async () => {
     { cmd: 'UpCmdSEquipShopBuy', input: { shopItemId: 1 } },
     { cmd: 'UpCmdGainDecadeUniteInviteReward', input: {} },
   ], 'without 「免看广告」 the free good is taken one at a time');
-  // with 「免看广告得奖励」 the whole rest of the day goes in the one request
+  // 拥有 「免看广告得奖励」 时，当天剩余的领取全部放在一个请求里
   const carded = recorder();
   await claimDaily(GAME_TABLES, 'storeFree:4', { ...data, panels: withCard(panels()) }, carded.send);
   assert.deepEqual(carded.calls, [{ cmd: 'UpCmdBuyStoreFree', input: { id: 4, num: 5 } }]);
@@ -311,7 +311,7 @@ test('applyDailyClaim keeps the stored panels and index at what the client would
     { id: 1, freeStatus: 1, status: 2 }, { id: 2, freeStatus: 1, status: 2 }, { id: 3, freeStatus: 1, status: 2 },
   ]);
   assert.equal(entry(base, 'fund', index)?.judgment.verdict, 'claimed');
-  // the answer's `num` is the day's total taken (`refreshStoreFrees(id, num)`): one per ad, then the rest
+  // 应答中的 `num` 是当天已领取的总数（`refreshStoreFrees(id, num)`）：先每次广告一个，再一次性领剩余
   await claim('storeFree:4', { UpCmdBuyStoreFree: { id: 4, num: 1 } });
   assert.deepEqual((index.storeFrees as unknown[]).find((item) => (item as { id: number }).id === 4), { id: 4, buyCnt: 1 });
   assert.equal(entry(base, 'storeFree:4', index)?.judgment.verdict, 'claimable', 'four left of five');
@@ -345,7 +345,7 @@ test('applyDailyClaim keeps the stored panels and index at what the client would
   assert.equal(entry(base, 'treasureAd:71', index)?.judgment.verdict, 'cooldown');
 });
 
-// ── the main-page batch ──────────────────────────────────────────────────────
+// ── 主页批量请求 ─────────────────────────────────────────────────────────────
 
 const CMD = {
   multi: 300, idleBonusInfo: 86, fundInfo: 111, privilegeCardInfo: 113, treasureHunt: 112,
@@ -353,7 +353,7 @@ const CMD = {
 };
 const fields = (body: Record<string, unknown>) => Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'head'));
 
-/** Answers one UpCmdMultiRequest: bodies by child cmdId, `failing` children with state 172. */
+/** 应答一个 UpCmdMultiRequest：按子 cmdId 返回内容，`failing` 中的子命令返回 state 172。 */
 function batchScript(bodies: Record<number, Record<string, unknown>>, failing: ReadonlySet<number>) {
   return (request: { cmdId: number; body: Record<string, unknown> }) => {
     assert.equal(request.cmdId, CMD.multi, 'the whole main page is one UpCmdMultiRequest');
@@ -380,7 +380,7 @@ test('MainPage.fetch sends the main-page requests in one UpCmdMultiRequest, each
     [CMD.decadeUniteInfo]: { firstSend: true },
     [CMD.turnTableShow]: { freeTime: 0 },
   };
-  // the one that fails is left out, as the client leaves that panel's data unset
+  // 失败的那个会被略过，就像客户端不会设置该面板的数据
   const { protocol, sent } = harness(batchScript(bodies, new Set([CMD.sEquipShopInfo])));
   protocol.front.adopt();
   const page = new MainPage(protocol);

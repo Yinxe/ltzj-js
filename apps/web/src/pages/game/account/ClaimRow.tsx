@@ -1,4 +1,4 @@
-// Shared claim-row primitives for the rewards and shop modules.
+// 奖励和商店模块共用的领取行基础组件。
 
 import type { ReactNode } from 'react';
 import { Clapperboard, Clock, Gift, LoaderCircle, Sparkles } from 'lucide-react';
@@ -8,7 +8,7 @@ import type { ClaimVerdict } from '@shared/schemas';
 import { cn } from 'cn';
 import { duration } from './format';
 
-/** What the claim gate says, in a word; the item's `reason` has the details. */
+/** 领取校验结果的简述；详情见条目的 `reason`。 */
 export const VERDICT_LABEL: Record<ClaimVerdict, string> = {
   claimable: '可领取',
   locked: '功能未解锁',
@@ -23,7 +23,7 @@ export const VERDICT_LABEL: Record<ClaimVerdict, string> = {
   unknown: '无法确认',
 };
 
-/** The badge tone of each verdict, shared by the row and the pass cells. */
+/** 每种结果对应的徽章色调，行和通行证单元格共用。 */
 export const VERDICT_VARIANT: Record<
   ClaimVerdict,
   'success' | 'secondary' | 'destructive' | 'warning' | 'info' | 'violet' | 'outline'
@@ -57,9 +57,9 @@ export function ClaimRow({
   detail?: string;
   verdict: ClaimVerdict;
   reason?: string;
-  /** A line under the reason: a countdown to when the item is free again. */
+  /** 原因下方的一行：距离物品再次可领取的倒计时。 */
   note?: ReactNode;
-  /** The client's button is an ad button: mark it 「广告」. */
+  /** 客户端按钮是广告按钮：标记为「广告」。 */
   ad?: boolean;
   pending: boolean;
   disabled: boolean;
@@ -118,8 +118,8 @@ export function ClaimRow({
 }
 
 /**
- * `availableAt` against the ticking server clock: how long until the item is free again, in a
- * tabular line so that the digits do not jump.
+ * 将 `availableAt` 与走动的服务器时钟比较：距离物品再次可领取还有多久，
+ * 使用等宽数字排版，避免数字跳动。
  */
 export function Countdown({ availableAt, serverNow }: { availableAt: number; serverNow: number | undefined }) {
   const left = serverNow === undefined ? undefined : availableAt - serverNow;

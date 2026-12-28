@@ -1,6 +1,6 @@
-// The rewards module: 活跃度 (daily task stages), 战令 / 基金 passes and their task rewards, the
-// reward center split into 日常任务 / 任务 / 成就 / 活动, action awards, system mail and the
-// non-shop daily items. Each row carries the claim gate's verdict; only `claimable` sends a request.
+// 奖励模块：活跃度（每日任务阶段）、战令 / 基金通行证及其任务奖励、
+// 分为 日常任务 / 任务 / 成就 / 活动 的奖励中心、行动奖励、系统邮件以及
+// 非商店类的每日条目。每一行都带有领取校验的结果；只有 `claimable` 会发起请求。
 
 import { useState, type ReactNode } from 'react';
 import {
@@ -50,7 +50,7 @@ function RewardSection({
   );
 }
 
-/** 活跃度: the daily task list and the five activity-value stage rewards. */
+/** 活跃度：每日任务列表以及五个活跃度阶段奖励。 */
 function ActivityCard({
   activity,
   online,
@@ -318,7 +318,7 @@ const REWARD_TABS: ReadonlyArray<{
   { category: 'activity', title: '活动', icon: PartyPopper, tone: 'rose' },
 ];
 
-/** The reward groups of one tab's lists (already filtered by verdict). Empty groups are omitted. */
+/** 某个标签页列表的奖励分组（已按结果筛选）。空分组会被省略。 */
 function RewardGroups({
   rewards,
   online,
@@ -329,7 +329,7 @@ function RewardGroups({
 }: {
   rewards: RewardLists;
   online: boolean;
-  /** The game server's time, ticking; for the countdowns of the daily items. */
+  /** 走动的游戏服务器时间；用于每日条目的倒计时。 */
   serverNow: number | undefined;
   pendingKey: string | undefined;
   claimError: { key: string; message: string } | undefined;
@@ -489,7 +489,7 @@ type RewardsTab = 'claimable' | 'blocked';
 
 const isClaimable = (item: { judgment: { verdict: ClaimVerdict } }): boolean => item.judgment.verdict === 'claimable';
 
-/** One tab's share of the lists: the entries whose verdict passes `keep`, per group. */
+/** 某个标签页对应的列表：按分组保留通过 `keep` 判断结果的条目。 */
 function pick(rewards: AccountRewards, keep: (item: { judgment: { verdict: ClaimVerdict } }) => boolean): RewardLists {
   return {
     rewards: rewards.rewards.filter(keep),
@@ -503,7 +503,7 @@ const countOf = (rewards: RewardLists): number =>
   rewards.rewards.length + rewards.actionAwards.length + rewards.mails.length + rewards.daily.length;
 const NO_REWARDS: RewardLists = { rewards: [], actionAwards: [], mails: [], daily: [] };
 
-/** Distinct pass claim keys whose verdict is claimable (shared quick-claim keys count once). */
+/** 结果为可领取的通行证领取 key（去重；共享的快捷领取 key 只算一次）。 */
 function passClaimableKeys(passes: readonly BattlePassView[]): Set<string> {
   const keys = new Set<string>();
   for (const pass of passes) {
@@ -520,7 +520,7 @@ function passClaimableKeys(passes: readonly BattlePassView[]): Set<string> {
   return keys;
 }
 
-/** How many reward entries the account can claim right now; used by the module nav badge. */
+/** 账号当前可领取的奖励条目数量；用于模块导航徽章。 */
 export function claimableRewardCount(rewards: AccountRewards | null): number {
   if (rewards === null) return 0;
   return countOf(pick(rewards, isClaimable))
@@ -546,7 +546,7 @@ export function RewardsModule({
   const [rewardsTab, setRewardsTab] = useState<RewardsTab | undefined>(undefined);
   const claimable = rewards === null ? undefined : pick(rewards, isClaimable);
   const blocked = rewards === null ? undefined : pick(rewards, (item) => !isClaimable(item));
-  // until the user picks a tab: the one that has something in it
+  // 用户选择标签页之前：选择有内容的那个
   const tab: RewardsTab = rewardsTab ?? (claimable !== undefined && countOf(claimable) > 0 ? 'claimable' : 'blocked');
 
   return (

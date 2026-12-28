@@ -1,17 +1,17 @@
-/** The exports of the game's `ns` wasm, as wrapped by the in-game module `ns.ts`. */
+/** 游戏 `ns` wasm 的导出，由游戏内模块 `ns.ts` 包装。 */
 export interface Ns {
-  /** Decrypt a response body. Rejects the output of `e()` / `ge()`. */
+  /** 解密响应体。会拒绝 `e()` / `ge()` 的输出。 */
   d(bytes: Uint8Array): Uint8Array;
-  /** Encrypt a request body. */
+  /** 加密请求体。 */
   e(bytes: Uint8Array): Uint8Array;
-  /** Encrypt a `PveGameRequestDataBase` request body. */
+  /** 加密 `PveGameRequestDataBase` 请求体。 */
   ge(bytes: Uint8Array): Uint8Array;
-  /** Hand over the battle data JSON and the `battleMode`. */
+  /** 传入战斗数据 JSON 和 `battleMode`。 */
   gs(bytes: Uint8Array, mode: number): void;
-  /** Report a battle event (0..7) or a class code signature (10001..). */
+  /** 上报战斗事件（0..7）或类代码签名（10001..）。 */
   ga(code: number, value: number): void;
-  /** Same channel as `ga`, second registry. */
+  /** 与 `ga` 相同的通道，第二个注册表。 */
   fp(code: number, value: number): void;
-  /** Running value the game uses as an obfuscation seed (`EA.ts`). */
+  /** 游戏用作混淆种子的运行值（`EA.ts`）。 */
   n(): number;
 }

@@ -170,7 +170,7 @@ test('fileSink appends JSON lines, creates the directory and rolls at the size l
 test('a file sink that cannot write is reported once and stays quiet', async (context) => {
   const dir = tempDir(context);
   const file = path.join(dir, 'ltzj.log');
-  mkdirSync(file); // a directory where the file should be: every append fails
+  mkdirSync(file); // 在文件应在的位置建了个目录：每次追加都会失败
   const warnings: string[] = [];
   const onWarning = (warning: Error): void => { warnings.push(warning.message); };
   process.on('warning', onWarning);

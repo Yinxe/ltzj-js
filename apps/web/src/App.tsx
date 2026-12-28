@@ -1,5 +1,5 @@
-// The routes of the console. A new page goes here, under the AppShell route so that it gets the
-// header and the navigation.
+// 控制台的路由。新增页面放在这里，置于 AppShell 路由之下，以便获得
+// 页头和导航。
 
 import { RequireAdmin, RequireLogin } from '@/components/auth/RouteGuard';
 import { AppShell } from '@/components/layout/AppShell';

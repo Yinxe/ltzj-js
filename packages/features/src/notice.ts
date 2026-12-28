@@ -1,30 +1,30 @@
-// Game announcements. They are not a protocol command: `NoticeData.loadNewsDataFromCdn` fetches a
-// JSON list from the CDN and `getCurrentNews` filters it. (`UpCmdGetNotice` and `UpCmdTopBulletin`
-// exist in the enum, but the client never sends them.)
+// 游戏公告。它们不是协议命令：`NoticeData.loadNewsDataFromCdn` 从 CDN 获取 JSON 列表，
+// `getCurrentNews` 对其进行过滤。（`UpCmdGetNotice` 和 `UpCmdTopBulletin` 在枚举中存在，
+// 但客户端从不发送它们。）
 
 import { HTTP_TIMEOUT_MS, type Fetch } from '@ltzj/protocol';
 import type { Logger } from './log/types.ts';
 
 /** `Common.cdnUrl` */
 export const NOTICE_CDN_URL = 'https://wxmini-cdn.jj5agame.com/clover';
-/** `TimeTool.SERVER_TIMEZONE_OFFSET_HOURS`: config dates are server time, UTC+8. */
+/** `TimeTool.SERVER_TIMEZONE_OFFSET_HOURS`：配置日期使用服务器时间，UTC+8。 */
 export const SERVER_TIMEZONE_OFFSET_HOURS = 8;
 
-/** `NoticeChannel` of NoticeData.ts: which build an announcement is for. */
+/** NoticeData.ts 的 `NoticeChannel`：公告面向哪个构建版。 */
 export const NOTICE_CHANNEL = { All: -1, Wechat: 0, App: 1, DouYin: 2, Alipay: 3 } as const;
 export type NoticeChannelName = keyof typeof NOTICE_CHANNEL;
 
 export interface NoticeEntry {
   title: string;
   content: string;
-  /** `NOTICE_CHANNEL`, or -1 for every build. */
+  /** `NOTICE_CHANNEL`，或 -1 表示所有构建版。 */
   channel: number;
-  /** -1 every device, 0 not iOS, 1 iOS. */
+  /** -1 所有设备，0 非 iOS，1 iOS。 */
   device: number;
-  /** `YYYY-MM-DD HH:mm:ss`, server time. */
+  /** `YYYY-MM-DD HH:mm:ss`，服务器时间。 */
   startDate?: string;
   endDate?: string;
-  /** Seconds; filled in by `filterNotices()` as `getCurrentNews` does. */
+  /** 秒；由 `filterNotices()` 填充，与 `getCurrentNews` 一致。 */
   startTimestamp?: number;
   endTimestamp?: number;
   type: number;
@@ -37,7 +37,7 @@ export interface NoticeEntry {
   updateTime?: string | null;
 }
 
-/** `TimeTool.convertStringToTimestamp`: `YYYY-MM-DD HH:mm[:ss]` in server time → seconds; 0 when there is nothing to parse. */
+/** `TimeTool.convertStringToTimestamp`：服务器时间的 `YYYY-MM-DD HH:mm[:ss]` → 秒；没有可解析内容时返回 0。 */
 export function convertStringToTimestamp(text: string | null | undefined): number {
   if (!text || text.length <= 1) return 0;
   const [date = '', time = ''] = text.split(' ');
@@ -51,15 +51,15 @@ export function convertStringToTimestamp(text: string | null | undefined): numbe
 }
 
 export interface NoticeFilter {
-  /** Default `App`: the Android build. */
+  /** 默认 `App`：Android 构建版。 */
   channel?: number;
-  /** 1 on iOS, 0 elsewhere; default 0. */
+  /** iOS 上为 1，其他为 0；默认 0。 */
   device?: number;
-  /** Default now. */
+  /** 默认当前时间。 */
   now?: number;
 }
 
-/** `NoticeData.getCurrentNews`: channel, device and time window; fills in the timestamps of the entries. */
+/** `NoticeData.getCurrentNews`：按渠道、设备和时间窗口过滤；并填充条目的时间戳。 */
 export function filterNotices(entries: readonly NoticeEntry[], filter: NoticeFilter = {}): NoticeEntry[] {
   const channel = filter.channel ?? NOTICE_CHANNEL.App;
   const device = filter.device ?? 0;
@@ -84,20 +84,20 @@ export function filterNotices(entries: readonly NoticeEntry[], filter: NoticeFil
 
 export interface FetchNoticesOptions extends NoticeFilter {
   fetch?: Fetch;
-  /** Default `NOTICE_CDN_URL`. */
+  /** 默认 `NOTICE_CDN_URL`。 */
   baseUrl?: string;
-  /** `excel.news`: used when the CDN cannot be reached, as the client falls back to the config table. */
+  /** `excel.news`：CDN 无法访问时使用，与客户端回退到配置表一致。 */
   fallback?: NoticeEntry[];
 }
 
 export interface NoticesResult {
-  /** What `getCurrentNews` would show now. */
+  /** `getCurrentNews` 现在会显示的内容。 */
   shown: NoticeEntry[];
-  /** The whole list as it came from the CDN. */
+  /** 从 CDN 获取的完整列表原样。 */
   all: NoticeEntry[];
   url: string;
   fetchedAt: number;
-  /** Where `all` came from. */
+  /** `all` 的来源。 */
   source: 'cdn' | 'fallback';
 }
 
@@ -113,7 +113,7 @@ export class Notices {
     this.baseUrl = options.baseUrl ?? NOTICE_CDN_URL;
   }
 
-  /** `loadNewsDataFromCdn` + `getCurrentNews`. */
+  /** `loadNewsDataFromCdn` + `getCurrentNews`。 */
   async fetch(options: FetchNoticesOptions = {}): Promise<NoticesResult> {
     const now = options.now ?? Date.now();
     const url = `${options.baseUrl ?? this.baseUrl}/notice/cfg_news_news.json?t=${now}`;

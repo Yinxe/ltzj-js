@@ -1,7 +1,7 @@
-// `cmdSequence` follows the connection a request goes over (`NetClientClover` keeps two):
-// the login connection and the front connection.
+// `cmdSequence` 跟随请求所经过的连接（`NetClientClover` 维护两条）：
+// 登录连接和前置连接。
 
-/** Login connection (`NetClient.sendLogin` → `NetProtocolType.Direct`): every request is sent at once with `cmdSequence` 0. */
+/** 登录连接（`NetClient.sendLogin` → `NetProtocolType.Direct`）：每个请求都立即发送，`cmdSequence` 为 0。 */
 export class LoginSequence {
   next(): number {
     return 0;
@@ -9,9 +9,9 @@ export class LoginSequence {
 }
 
 /**
- * Front connection (`NetConnection.send`): the first request of the connection — the handshake, which
- * the game sends as `UpCmdLogin` — is 0; every later one is `++requestSequence`, heartbeats included
- * because they go through the same `send()`.
+ * 前置连接（`NetConnection.send`）：连接的第一个请求——即握手，游戏以 `UpCmdLogin`
+ * 发送——序号为 0；之后的每个请求都是 `++requestSequence`，包括心跳，因为
+ * 心跳也经由同一个 `send()` 发送。
  */
 export class FrontSequence {
   #seq = 0;
@@ -21,14 +21,14 @@ export class FrontSequence {
     return this.#opened;
   }
 
-  /** The sequence of the handshake request. */
+  /** 握手请求的序号。 */
   open(): number {
     this.#seq = 0;
     this.#opened = true;
     return 0;
   }
 
-  /** The sequence `next()` would return, without taking it: 0 while the connection is closed. */
+  /** `next()` 将返回的序号，但不占用它：连接关闭时为 0。 */
   peek(): number {
     return this.#opened ? this.#seq + 1 : 0;
   }

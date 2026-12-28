@@ -1,6 +1,6 @@
-// The QR-code OAuth of the WeChat OpenSDK (`com.tencent.mm.opensdk.diffdev`, classes4.dex), the way
-// `WXLoginPlugin.requireQRCode` drives it: one GET for the QR code, then long-polls until the phone
-// confirms.
+// 微信 OpenSDK 的二维码 OAuth（`com.tencent.mm.opensdk.diffdev`，classes4.dex），
+// `WXLoginPlugin.requireQRCode` 的驱动方式：一次 GET 获取二维码，然后长轮询
+// 直到手机确认。
 
 import { createHash, randomInt } from 'node:crypto';
 import { QrLoginError, describeError } from './errors.ts';
@@ -12,7 +12,7 @@ export const WECHAT_QRCONNECT_URL = 'https://open.weixin.qq.com/connect/sdk/qrco
 export const WECHAT_QR_POLL_URL = 'https://long.open.weixin.qq.com/connect/l/qrconnect';
 /** `WXLoginPlugin.requireQRCode` */
 export const WECHAT_QR_SCOPE = 'snsapi_userinfo';
-/** `NetUtil.httpGet`: connect and read timeout of both GETs. The server holds a poll open, so it is long. */
+/** `NetUtil.httpGet`：两次 GET 的连接和读取超时。服务器会让轮询保持打开，因此超时较长。 */
 export const WECHAT_TIMEOUT_MS = 60_000;
 
 const NONCE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -27,26 +27,26 @@ export const WX_QR_STATUS = {
   KEEP_CONNECT: 408,
 } as const;
 
-/** `WechatAuth_Err_Auth_Stopped`, as `IDiffDevOAuth.stopAuth` ends a running authentication. */
+/** `WechatAuth_Err_Auth_Stopped`，`IDiffDevOAuth.stopAuth` 以此结束正在运行的认证。 */
 export function stoppedError(cause?: unknown, message = 'the QR login was stopped'): QrLoginError {
   return new QrLoginError('stopped', message, { cause });
 }
 
-/** `EncryptUtils.generateRandomString(8)`: eight characters of `A–Z a–z 0–9`. */
+/** `EncryptUtils.generateRandomString(8)`：`A–Z a–z 0–9` 中的八个字符。 */
 export function randomNonce(random: (maxExclusive: number) => number = randomInt): string {
   let nonce = '';
   for (let i = 0; i < 8; i++) nonce += NONCE_ALPHABET[random(NONCE_ALPHABET.length)] ?? 'A';
   return nonce;
 }
 
-/** `EncryptUtils.sha1` of the string `WXLoginPlugin.requireQRCode` signs; lower-case hex. */
+/** `EncryptUtils.sha1`，作用于 `WXLoginPlugin.requireQRCode` 签名的字符串；小写十六进制。 */
 export function qrSignature(appId: string, nonce: string, ticket: string, timestamp: string): string {
   return createHash('sha1')
     .update(`appid=${appId}&noncestr=${nonce}&sdk_ticket=${ticket}&timestamp=${timestamp}`, 'utf8')
     .digest('hex');
 }
 
-/** `OpenSdkGetQRCodeTask`: the five values go into the query as `String.format` wrote them, unencoded. */
+/** `OpenSdkGetQRCodeTask`：五个值按 `String.format` 的原样放入查询串，不做编码。 */
 export function qrConnectUrl(input: {
   appId: string;
   nonce: string;
@@ -59,7 +59,7 @@ export function qrConnectUrl(input: {
     + `&scope=${scope}&signature=${input.signature}`;
 }
 
-/** `OpenSdkNoopingTask`: `last` is the `wx_errcode` of the poll before; the first poll leaves it out. */
+/** `OpenSdkNoopingTask`：`last` 是上一次轮询的 `wx_errcode`；首次轮询不带它。 */
 export function pollUrl(uuid: string, last?: number): string {
   const tail = last === undefined || last === 0 ? '' : `&last=${last}`;
   return `${WECHAT_QR_POLL_URL}?f=json&uuid=${encodeURIComponent(uuid)}${tail}`;
@@ -82,20 +82,20 @@ export interface QrCodeAnswer {
   uuid: string;
   /** `appname`: 雷霆战机集结 */
   appName: string;
-  /** `qrcode.qrcodebase64`, decoded. A JPEG today; `WXQRCodeFragment` hands it to `BitmapFactory` as it is. */
+  /** `qrcode.qrcodebase64`，已解码。如今是 JPEG；`WXQRCodeFragment` 原样交给 `BitmapFactory`。 */
   image: Uint8Array;
 }
 
-/** One poll: the `wx_errcode`, and `wx_code` once it is 405. */
+/** 一次轮询：`wx_errcode`，以及为 405 时的 `wx_code`。 */
 export interface QrPoll {
   status: number;
   code?: string;
 }
 
 export interface WeChatQrClientOptions {
-  /** Default the global `fetch`. */
+  /** 默认为全局 `fetch`。 */
   fetch?: Fetch;
-  /** Default `WECHAT_TIMEOUT_MS`. */
+  /** 默认 `WECHAT_TIMEOUT_MS`。 */
   timeoutMs?: number;
 }
 
@@ -108,7 +108,7 @@ export class WeChatQrClient {
     this.timeoutMs = options.timeoutMs ?? WECHAT_TIMEOUT_MS;
   }
 
-  /** `OpenSdkGetQRCodeTask.doInBackground` and `GetQRCodeResult`. */
+  /** `OpenSdkGetQRCodeTask.doInBackground` 和 `GetQRCodeResult`。 */
   async fetchQrcode(
     input: { appId: string; nonce: string; timestamp: string; ticket: string },
     signal?: AbortSignal,
@@ -116,7 +116,7 @@ export class WeChatQrClient {
     const signature = qrSignature(input.appId, input.nonce, input.ticket, input.timestamp);
     const bytes = await this.get(qrConnectUrl({ ...input, signature }), 'qrcode', signal);
     const answer = parseJson(bytes, 'qrcode');
-    // `getInt("errcode")`: anything but 0 is `WechatAuth_Err_NormalErr`, with WeChat's `errmsg`
+    // `getInt("errcode")`：任何非 0 值都是 `WechatAuth_Err_NormalErr`，并带上微信的 `errmsg`
     const errcode = answer.errcode;
     if (typeof errcode !== 'number') throw new QrLoginError('qrcode-failed', "WeChat's QR answer has no errcode");
     if (errcode !== 0) {
@@ -133,7 +133,7 @@ export class WeChatQrClient {
     return { uuid: answer.uuid, appName: answer.appname, image };
   }
 
-  /** One `OpenSdkNoopingTask` round: a long-poll that returns with the next `wx_errcode`. */
+  /** `OpenSdkNoopingTask` 的一轮：一次长轮询，带着下一个 `wx_errcode` 返回。 */
   async poll(uuid: string, last?: number, signal?: AbortSignal): Promise<QrPoll> {
     const bytes = await this.get(pollUrl(uuid, last), 'poll', signal);
     const answer = parseJson(bytes, 'poll');
@@ -157,7 +157,7 @@ export class WeChatQrClient {
     }
   }
 
-  /** `NetUtil.httpGet`: nothing on any failure or a status from 300 up, which both tasks report as a network error. */
+  /** `NetUtil.httpGet`：任何失败或状态码从 300 起都返回空，这两个任务都会把它当作网络错误。 */
   private async get(url: string, stage: 'qrcode' | 'poll', signal?: AbortSignal): Promise<Uint8Array> {
     let response: Response;
     try {

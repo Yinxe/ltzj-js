@@ -1,6 +1,6 @@
-// The request log module: the account's protocol traffic, newest first, with filters and
-// expandable redacted JSON bodies. It reads the initial buffer from the API and appends live
-// `game-log` SSE events for this account.
+// 请求日志模块：账号的协议流量，最新的在最前，带筛选和
+// 可展开的已脱敏 JSON 正文。它从 API 读取初始缓冲，并追加此账号的
+// 实时 `game-log` SSE 事件。
 
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, ScrollText, Search, Trash2, TriangleAlert } from 'lucide-react';

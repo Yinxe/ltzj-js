@@ -8,7 +8,7 @@ import {
 } from '../src/wechat.ts';
 import { hang, json, stubFetch } from './helpers.ts';
 
-/** A stand-in for the appid: the real one is a public identifier, but there is no reason to keep it in a test. */
+/** appid 的替代值：真实 appid 虽是公开标识，但没必要把它留在测试里。 */
 const TEST_APP_ID = 'wx_test_app_id';
 
 const ticketInput = { appId: TEST_APP_ID, nonce: 'Ab12Cd34', timestamp: '1700000000', ticket: 'ticket-86-chars' };
@@ -33,7 +33,7 @@ test('the two URLs are the ones the OpenSDK tasks build', () => {
     qrConnectUrl({ ...ticketInput, signature: 'sig' }),
     `${WECHAT_QRCONNECT_URL}?appid=wx_test_app_id&noncestr=Ab12Cd34&timestamp=1700000000&scope=snsapi_userinfo&signature=sig`,
   );
-  // the first poll has no `last`; then it is the `wx_errcode` of the poll before
+  // 第一次轮询没有 `last`；之后是上一次轮询的 `wx_errcode`
   assert.equal(pollUrl('u1'), `${WECHAT_QR_POLL_URL}?f=json&uuid=u1`);
   assert.equal(pollUrl('u1', 0), `${WECHAT_QR_POLL_URL}?f=json&uuid=u1`);
   assert.equal(pollUrl('u1', WX_QR_STATUS.KEEP_CONNECT), `${WECHAT_QR_POLL_URL}?f=json&uuid=u1&last=408`);

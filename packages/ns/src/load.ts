@@ -1,22 +1,22 @@
-// Loads the game's `ns` wasm (Rust crate `wasm_encrypt`) and exposes it with the interface of the
-// in-game module `ns.ts`.
+// 加载游戏的 `ns` wasm（Rust crate `wasm_encrypt`），并以游戏内模块 `ns.ts` 的
+// 接口对外暴露。
 //
-// The wasm-bindgen glue below transcribes the `ns.ts` module of the main bundle. Import names carry
-// a build hash suffix (`__wbg_random_dcc13e3a22966e32`), so they are matched by prefix; an unknown
-// import is an error. See docs/decrypt.md for how the wasm was located and what each export does.
+// 下面的 wasm-bindgen 胶水代码转写自主包的 `ns.ts` 模块。导入名称带有构建哈希
+// 后缀（`__wbg_random_dcc13e3a22966e32`），因此按前缀匹配；未知导入会报错。
+// wasm 的定位过程及各导出的作用见 docs/decrypt.md。
 
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import type { Ns } from './types.ts';
 
-/** Environment variable that points at a wasm to use instead of the packaged copy. */
+/** 环境变量，指向要使用的 wasm，以替代打包的副本。 */
 export const NS_WASM_ENV = 'LTZJ_NS_WASM';
 
-/** The wasm shipped with this package. `dist/` and `src/` sit at the same depth, so this holds for both. */
+/** 随本包提供的 wasm。`dist/` 与 `src/` 处于同一深度，因此两者都适用。 */
 export const PACKAGED_WASM: URL = new URL('../ns.wasm', import.meta.url);
 
-/** Explicit argument, then `$LTZJ_NS_WASM`, then the packaged copy. */
+/** 优先显式参数，其次 `$LTZJ_NS_WASM`，最后使用打包的副本。 */
 export function resolveWasmPath(wasmPath?: string): string {
   if (wasmPath !== undefined) return requireFile(wasmPath, 'the path passed to loadNs()');
   const fromEnv = process.env[NS_WASM_ENV];
@@ -48,7 +48,7 @@ interface NsExports {
 
 type ImportHandler = (...args: number[]) => unknown;
 
-/** A buffer as the DataView sees it: `detached` tells a grown-away buffer apart, where the engine has it. */
+/** DataView 视角下的缓冲区：`detached` 用于区分已随内存增长而失效的缓冲区（引擎支持该属性时）。 */
 type MaybeDetached = ArrayBuffer & { detached?: boolean };
 
 const require = createRequire(import.meta.url);
@@ -63,17 +63,17 @@ export async function loadNs(wasmPath?: string): Promise<Ns> {
 async function instantiate(module: WebAssembly.Module): Promise<Ns> {
   let wasm!: NsExports;
 
-  // One deliberate difference to plain Node: the wasm is shown a global without `crypto`. On its
-  // browser path (crypto.getRandomValues into a JS array, copied back into wasm memory) the glue
-  // hands that array over as owned while the wasm keeps using its slot, which corrupts the externref
-  // heap and never delivers the random bytes. That is plain JS semantics, so the path is broken
-  // wherever it is taken. Without `crypto` the wasm detects Node instead and
-  // require('crypto').randomFillSync writes straight into wasm memory.
+  // 与普通 Node 环境的一处刻意差异：向 wasm 展示的全局对象不含 `crypto`。
+  // 在其浏览器路径上（用 crypto.getRandomValues 写入 JS 数组，再复制回 wasm 内存），
+  // 胶水代码会在 wasm 仍使用该槽位时就把数组作为所有权对象交出，从而破坏 externref 堆，
+  // 导致随机字节永远无法送达。这是纯 JS 语义问题，因此只要走这条路径就会出错。
+  // 没有 `crypto` 时，wasm 会转而识别为 Node 环境，并由
+  // require('crypto').randomFillSync 直接写入 wasm 内存。
   const withoutWebCrypto = (global: object): object => new Proxy(global, {
     get: (target, key) => (key === 'crypto' || key === 'msCrypto' ? undefined : Reflect.get(target, key)),
   });
 
-  // wasm-bindgen externref heap: 128 free slots, then undefined / null / true / false
+  // wasm-bindgen 的 externref 堆：128 个空闲槽位，随后是 undefined / null / true / false
   const heap: unknown[] = new Array<unknown>(128).fill(undefined);
   heap.push(undefined, null, true, false);
   let heapNext = heap.length;
@@ -94,7 +94,7 @@ async function instantiate(module: WebAssembly.Module): Promise<Ns> {
     return value;
   };
 
-  // the wasm reads a thrown JS exception back through __wbindgen_exn_store
+  // wasm 通过 __wbindgen_exn_store 读回抛出的 JS 异常
   const guard = (fn: () => unknown): unknown => {
     try {
       return fn();
@@ -147,7 +147,7 @@ async function instantiate(module: WebAssembly.Module): Promise<Ns> {
     __wbindgen_throw: (ptr, len) => {
       throw new Error(text(ptr, len));
     },
-    // environment probes of the getrandom JS shim
+    // getrandom JS shim 的环境探测
     __wbg_random_: () => Math.random(),
     __wbg_crypto_: (a) => add((getObject(a) as { crypto: unknown }).crypto),
     __wbg_msCrypto_: (a) => add((getObject(a) as { msCrypto: unknown }).msCrypto),
@@ -163,7 +163,7 @@ async function instantiate(module: WebAssembly.Module): Promise<Ns> {
     __wbg_window_: () => guard(() => add((globalThis as unknown as { window: { window: unknown } }).window.window)),
     __wbg_globalThis_: () => guard(() => add(withoutWebCrypto(globalThis.globalThis))),
     __wbg_global_: () => guard(() => add(withoutWebCrypto((globalThis as unknown as { global: object }).global))),
-    // generic JS reflection helpers
+    // 通用的 JS 反射辅助函数
     __wbg_newnoargs_: (ptr, len) => add(new Function(text(ptr, len))),
     __wbg_call_: (fn, thisArg, ...args) => guard(
       () => (getObject(fn) as (...rest: unknown[]) => unknown).call(getObject(thisArg), ...args.map(getObject))),
@@ -193,7 +193,7 @@ async function instantiate(module: WebAssembly.Module): Promise<Ns> {
   }
   wasm = (await WebAssembly.instantiate(module, imports)).exports as unknown as NsExports;
 
-  // Result<Vec<u8>, JsValue> comes back as (ptr, len, error, error_flag) through a 16 byte stack slot
+  // Result<Vec<u8>, JsValue> 通过 16 字节栈槽以 (ptr, len, error, error_flag) 形式返回
   const readVector = (ret: number): Uint8Array => {
     const dv = dataView();
     const ptr = dv.getInt32(ret, true);

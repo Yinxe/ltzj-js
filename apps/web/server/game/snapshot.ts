@@ -1,8 +1,8 @@
-// What the console reads out of the game's own data: the player summary and the rewards, parsed
-// from `DownCmdIndex`, the self entry of `DownCmdFriendList` and the heartbeat's `sysMsgs` the same
-// way the client reads them (`NetHandleCloverImpl`, `RewardMgr`, `MessageMgr`), each reward with
-// the claim gate's verdict. Pure functions over unknown JSON: missing or malformed fields never
-// throw.
+// 控制台从游戏自身数据中读取的内容：玩家摘要和奖励，解析自 `DownCmdIndex`、
+// `DownCmdFriendList` 自己的条目以及心跳的 `sysMsgs`，读取方式与客户端一致
+// （`NetHandleCloverImpl`、`RewardMgr`、`MessageMgr`），每项奖励都带有
+// 领取校验的判定。这些是作用于未知 JSON 的纯函数：缺失或格式错误的字段
+// 永不抛出。
 
 import {
   activityRewards, analyzeRewards, DAILY_GROUP_NAME, dailyEntries, GAME_TABLES, judgeActionAward, judgeMail, judgeReward,
@@ -12,7 +12,7 @@ import type {
   AccountRewards, ActionAwardItem, PlayerSummary, RewardCenterItem, SystemMail,
 } from '../../shared/schemas.ts';
 
-/** The player's own entry of `DownCmdFriendList.friendsBaseInfo`, plus how many friends there are. */
+/** 玩家在 `DownCmdFriendList.friendsBaseInfo` 中的自己条目，以及好友数量。 */
 export interface SelfFriend {
   uid: string;
   nick: string;
@@ -20,14 +20,14 @@ export interface SelfFriend {
   friends: number;
 }
 
-/** `RewardServerType` segment index of `rewardStatePo.doing` → the `RewardType` the claim takes. */
+/** `rewardStatePo.doing` 的 `RewardServerType` 分段索引 → 领取时使用的 `RewardType`。 */
 const REWARD_CATEGORIES: ReadonlyArray<{ type: RewardType; category: RewardCenterItem['category']; name: string }> = [
   { type: REWARD_TYPE.Task, category: 'task', name: '任务' },
   { type: REWARD_TYPE.Achievement, category: 'achievement', name: '成就' },
   { type: REWARD_TYPE.Activity, category: 'activity', name: '活动' },
 ];
 
-/** `ActionAwardIdType` of `ActionAward.ts`; 8–10 have no name in the build's enum, these are what they are. */
+/** `ActionAward.ts` 的 `ActionAwardIdType`；8–10 在该构建的枚举中没有名称，这里按实际含义列出。 */
 const ACTION_AWARD_NAMES: Record<number, string> = {
   0: '游戏俱乐部',
   1: '添加到桌面',
@@ -52,12 +52,12 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** The object itself, or `{}` when it is not one. */
+/** 对象本身；不是对象时返回 `{}`。 */
 export function recordOf(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {};
 }
 
-/** The player's stage counters of a `DownCmdIndex`. */
+/** `DownCmdIndex` 中玩家的关卡计数器。 */
 export function stageCountsOf(index: unknown): StageCounts {
   return stageCounts(GAME_TABLES, parseStageState(isRecord(index) && isRecord(index.playerPo) ? index.playerPo.stageState : undefined));
 }
@@ -90,7 +90,7 @@ export function parseJson(raw: string): unknown {
   }
 }
 
-/** The player's own entry in a `DownCmdFriendList` response (`FriendData.getMe()` reads it the same way). */
+/** `DownCmdFriendList` 应答中玩家自己的条目（`FriendData.getMe()` 也以同样方式读取）。 */
 export function selfFromFriendList(friendList: unknown, uid: string): SelfFriend {
   const base = list(isRecord(friendList) ? friendList.friendsBaseInfo : undefined);
   const me = base.find((item) => isRecord(item) && text(item.uid) === uid);
@@ -102,7 +102,7 @@ export function selfFromFriendList(friendList: unknown, uid: string): SelfFriend
   };
 }
 
-/** Reads back what `saveSnapshot` stored as `friendJson`. */
+/** 读取 `saveSnapshot` 存为 `friendJson` 的内容。 */
 export function parseSelf(raw: unknown): SelfFriend {
   const record = isRecord(raw) ? raw : {};
   return {
@@ -113,7 +113,7 @@ export function parseSelf(raw: unknown): SelfFriend {
   };
 }
 
-/** Reads back what `saveSnapshotPanels` stored: the panels' answers, by `DownCmd` name. */
+/** 读取 `saveSnapshotPanels` 存储的内容：各面板的应答，按 `DownCmd` 名称索引。 */
 export function parsePanels(raw: unknown): PanelData {
   const panels: PanelData = {};
   if (!isRecord(raw)) return panels;
@@ -123,13 +123,13 @@ export function parsePanels(raw: unknown): PanelData {
   return panels;
 }
 
-/** `playerPo.nick` of `DownCmdIndex`: the nickname when `DownCmdFriendList` has no self entry. */
+/** `DownCmdIndex` 的 `playerPo.nick`：`DownCmdFriendList` 没有自己条目时使用的昵称。 */
 export function indexNickname(index: unknown): string {
   if (!isRecord(index) || !isRecord(index.playerPo)) return '';
   return text(index.playerPo.nick);
 }
 
-/** `DownCmdIndex` → the player stats the client shows (currencies, power, vip, stage, pack, …). */
+/** `DownCmdIndex` → 客户端展示的玩家数据（货币、战力、vip、关卡、背包等）。 */
 export function playerSummary(index: unknown, self: SelfFriend): PlayerSummary {
   const root = isRecord(index) ? index : {};
   const po = isRecord(root.playerPo) ? root.playerPo : {};
@@ -163,8 +163,8 @@ export function playerSummary(index: unknown, self: SelfFriend): PlayerSummary {
 }
 
 /**
- * The daily free items (`@ltzj/features` `daily.ts`): each with the name of where it lives in
- * the game. `panels` are the answers stored by `MainPage.fetch`; without them every item is `unknown`.
+ * 每日免费物品（`@ltzj/features` 的 `daily.ts`）：每一项都附带其在游戏中所在位置的名称。
+ * `panels` 是 `MainPage.fetch` 存储的应答；没有它们时每项均为 `unknown`。
  */
 function dailyItems(index: unknown, panels: PanelData, now: number): AccountRewards['daily'] {
   return dailyEntries(GAME_TABLES, { index, panels, counts: stageCountsOf(index), now })
@@ -172,10 +172,10 @@ function dailyItems(index: unknown, panels: PanelData, now: number): AccountRewa
 }
 
 /**
- * `rewardStatePo.doing` is `"taskIds#achievementIds#activityIds#marsIds"`: the segment index is the
- * `RewardServerType` (0..3), mapped by `RewardMgr` to `RewardType` 1..4. Each segment is a
- * comma-separated id list. Mars (segment 3) is left out: `RewardMgr._rewardTypeMap` has no Mars,
- * the reward center never shows or claims it.
+ * `rewardStatePo.doing` 形如 `"taskIds#achievementIds#activityIds#marsIds"`：分段索引即
+ * `RewardServerType`（0..3），由 `RewardMgr` 映射为 `RewardType` 1..4。每个分段是
+ * 逗号分隔的 id 列表。Mars（第 3 段）不处理：`RewardMgr._rewardTypeMap` 中没有 Mars，
+ * 奖励中心永远不会显示或领取它。
  */
 interface DoingEntry {
   type: RewardType;
@@ -200,7 +200,7 @@ function parseDoing(doing: string): DoingEntry[] {
   return out;
 }
 
-/** `rewardList` entry progress for a reward: `collect`, matched by id and type (or server type). */
+/** 奖励在 `rewardList` 中的进度：`collect`，按 id 和 type（或服务端 type）匹配。 */
 function progressOf(rewardList: unknown[], type: number, id: number): number | undefined {
   for (const entry of rewardList) {
     if (!isRecord(entry)) continue;
@@ -219,9 +219,9 @@ function rewardRow(type: RewardType, id: number): RewardRow | undefined {
 }
 
 /**
- * The reward center, the unclaimed action awards and the unclaimed system mail, each with the
- * verdict of the claim gate (`@ltzj/features` `rewards.ts`): `claimable` only when the real client
- * would send the request too. `now` is the server time in ms.
+ * 奖励中心、未领取的行动奖励和未领取的系统邮件，每项都带有领取校验的判定
+ * （`@ltzj/features` 的 `rewards.ts`）：只有真实客户端也会发送请求时才为 `claimable`。
+ * `now` 为服务器时间（毫秒）。
  */
 export function accountRewards(index: unknown, sysMsgs: readonly unknown[], now: number, panels: PanelData = {}): AccountRewards {
   const root = isRecord(index) ? index : {};
@@ -260,8 +260,8 @@ export function accountRewards(index: unknown, sysMsgs: readonly unknown[], now:
       judgment: judgeReward(GAME_TABLES, type, id, data, now),
     });
   };
-  // `RewardMgr`: Task/Achievement are rebuilt from config by `updateRewardDoing` (and a full
-  // reward with state 1 moves from finished to doing); Activity keeps the server's doing list.
+  // `RewardMgr`：任务/成就会由 `updateRewardDoing` 从配置重建（状态为 1 的完整
+  // 奖励会从 finished 移到 doing）；活动则保留服务端的 doing 列表。
   const tables: ReadonlyArray<[RewardType, Record<string, RewardRow> | undefined]> = [
     [REWARD_TYPE.Task, GAME_TABLES.rewards.task],
     [REWARD_TYPE.Achievement, GAME_TABLES.rewards.achievement],
@@ -278,7 +278,7 @@ export function accountRewards(index: unknown, sysMsgs: readonly unknown[], now:
   }
   rows.sort((a, b) => a.row.sort - b.row.sort || a.order - b.order || a.id - b.id);
   for (const { type, id, row } of rows) pushReward(type, id, row);
-  // A server doing id the config does not know still shows as an unknown entry.
+  // 配置未知的服务端 doing id 仍显示为未知条目。
   const unknown: Array<{ type: RewardType; id: number }> = [];
   for (const entry of parseDoing(text(state.doing))) {
     if (rewardRow(entry.type, entry.id) !== undefined) continue;

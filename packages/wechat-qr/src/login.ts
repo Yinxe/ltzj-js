@@ -1,6 +1,6 @@
-// The SDK's QR login as one `CredentialProvider`: `PhoneLoginFragment`'s QR button →
+// SDK 的扫码登录作为一个 `CredentialProvider`：`PhoneLoginFragment` 的二维码按钮 →
 // `WXLoginPlugin.requireQRCode` → `LoginActivity.onWxQRCodeAuthFinish` → `WXLoginPlugin.onQRCodeLogin`
-// → `UserApi.wxLogin`.
+// → `UserApi.wxLogin`。
 
 import { randomInt } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -14,8 +14,8 @@ import { UgClient, type UgCredentials } from './ug.ts';
 import { WeChatQrClient, WX_QR_STATUS, randomNonce, stoppedError, type QrPoll } from './wechat.ts';
 
 /**
- * `wxAppID` of the UG config (`/user/device/init`), as read on 2026-12-26: the 移动应用 the Android
- * build of this game logs in with.
+ * UG 配置（`/user/device/init`）中的 `wxAppID`，读取于 2026-12-26：本游戏 Android
+ * 版本登录时使用的移动应用。
  *
  * 公开标识符，不是密钥：它就在每个微信 OAuth 链接的 `appid=` 里（包括扫码确认页），也在 APK 里。
  * GitHub 的 secret scanning 会把它当 “Tencent WeChat API App ID” 报出来，那是误报——它没有可泄露的
@@ -23,60 +23,60 @@ import { WeChatQrClient, WX_QR_STATUS, randomNonce, stoppedError, type QrPoll } 
  */
 export const DEFAULT_WECHAT_APP_ID = 'wx6673370e24cf0f9f';
 
-/** How long to wait before a lost poll is tried again. */
+/** 丢失的轮询重试前等待多久。 */
 export const POLL_RETRY_DELAY_MS = 1000;
 
 export interface WeChatQrLoginOptions extends DeviceIdOptions {
-  /** Default `DEFAULT_WECHAT_APP_ID`. */
+  /** 默认 `DEFAULT_WECHAT_APP_ID`。 */
   appId?: string;
-  /** `UpCmdXsdkConfig`: `{ baseUrl: url, appId: id, appKey: key }`. */
+  /** `UpCmdXsdkConfig`：`{ baseUrl: url, appId: id, appKey: key }`。 */
   ug: UgCredentials;
-  /** `XSDK_CHANNEL_ID` of the manifest; absent in this game, so 0. */
+  /** manifest 的 `XSDK_CHANNEL_ID`；本游戏里没有，因此为 0。 */
   channelId?: number;
-  /** For both the UG and the WeChat requests; default the global `fetch`. */
+  /** UG 和微信请求都使用它；默认为全局 `fetch`。 */
   fetch?: Fetch;
-  /** Quiet zone of `terminal`, in modules; `qrTerminal`'s default. */
+  /** `terminal` 的静区，单位为模块；默认取 `qrTerminal` 的默认值。 */
   margin?: number;
-  /** Default: logs nothing. */
+  /** 默认：不记录任何日志。 */
   log?: Logger;
-  /** Give up waiting for the scan after this many ms. Default: until WeChat expires the QR code. */
+  /** 等待扫码超过这么多毫秒后放弃。默认：等到微信使二维码过期。 */
   timeoutMs?: number;
-  /** Lost long-polls to try again before giving up. Default 2. */
+  /** 放弃前对丢失的长轮询的重试次数。默认 2。 */
   pollRetries?: number;
-  /** For tests; default the global timers and `crypto.randomInt`. */
+  /** 用于测试；默认使用全局定时器和 `crypto.randomInt`。 */
   now?: () => number;
   random?: (maxExclusive: number) => number;
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** `onAuthGotQrcode`: what the SDK would show. */
+/** `onAuthGotQrcode`：SDK 会展示的内容。 */
 export interface QrCodeEvent {
   uuid: string;
   /** `appname`: 雷霆战机集结 */
   appName: string;
-  /** `qrcodebase64`, decoded. What `WXQRCodeFragment` shows; a JPEG today. */
+  /** `qrcodebase64`，已解码。`WXQRCodeFragment` 展示的内容；如今是 JPEG。 */
   image: Uint8Array;
-  /** The same image for an `<img src>`, for a browser. */
+  /** 同一张图片用于 `<img src>`，供浏览器使用。 */
   dataUrl: string;
-  /** What the QR code encodes, when the image could be read: `https://open.weixin.qq.com/connect/confirm?uuid=…`. */
+  /** 二维码编码的内容（当图片可读取时）：`https://open.weixin.qq.com/connect/confirm?uuid=…`。 */
   url?: string;
-  /** The QR code as lines for a colour terminal, when the image could be read. */
+  /** 二维码以适合彩色终端的行形式表示（当图片可读取时）。 */
   terminal?: string;
-  /** Why `url` and `terminal` are missing, when they are. */
+  /** 为什么缺少 `url` 和 `terminal`（当它们确实缺失时）。 */
   error?: string;
 }
 
 export interface WeChatQrLoginEvents {
-  /** The QR code is ready to be scanned. */
+  /** 二维码已准备好可供扫描。 */
   qrcode: (qr: QrCodeEvent) => void;
-  /** `onQrcodeScanned`: scanned, waiting for the confirmation on the phone. */
+  /** `onQrcodeScanned`：已扫描，正在等待手机上的确认。 */
   scanned: () => void;
 }
 
 export class WeChatQrLogin implements CredentialProvider {
   readonly kind = 'wechat-qr' as const;
   readonly appId: string;
-  /** The `deviceID` sent with `/user/wxLogin`. */
+  /** 随 `/user/wxLogin` 发送的 `deviceID`。 */
   readonly deviceId: string;
 
   private readonly log: Logger;
@@ -114,14 +114,14 @@ export class WeChatQrLogin implements CredentialProvider {
     };
   }
 
-  /** `IDiffDevOAuth.stopAuth`: the running `obtainLoginResult()` rejects with `stopped`. */
+  /** `IDiffDevOAuth.stopAuth`：运行中的 `obtainLoginResult()` 会以 `stopped` 拒绝。 */
   cancel(): void {
     this.running?.abort();
   }
 
   /**
-   * The whole flow: ticket → QR code (`qrcode` event) → polls (`scanned` event) → the WeChat OAuth
-   * `code` → `/user/wxLogin` → the `loginResult` the game's `UpCmdAppLogin` takes.
+   * 整个流程：ticket → 二维码（`qrcode` 事件）→ 轮询（`scanned` 事件）→ 微信 OAuth
+   * `code` → `/user/wxLogin` → 游戏的 `UpCmdAppLogin` 所接收的 `loginResult`。
    */
   async obtainLoginResult(): Promise<XsdkLoginResult> {
     if (this.running) throw new Error('a QR login is already running');
@@ -149,7 +149,7 @@ export class WeChatQrLogin implements CredentialProvider {
     }
   }
 
-  /** `UserApi.wxLoginTicket`. */
+  /** `UserApi.wxLoginTicket`。 */
   private async ticket(signal: AbortSignal): Promise<string> {
     this.throwIfStopped(signal);
     const startedAt = this.now();
@@ -164,7 +164,7 @@ export class WeChatQrLogin implements CredentialProvider {
     return ticket;
   }
 
-  /** `WXLoginPlugin.requireQRCode` → `onAuthGotQrcode` → `LoginActivity.onGetWxQRCode`. */
+  /** `WXLoginPlugin.requireQRCode` → `onAuthGotQrcode` → `LoginActivity.onGetWxQRCode`。 */
   private async qrcode(ticket: string, signal: AbortSignal): Promise<{ uuid: string }> {
     const startedAt = this.now();
     const answer = await this.wechat.fetchQrcode({
@@ -192,7 +192,7 @@ export class WeChatQrLogin implements CredentialProvider {
     return answer;
   }
 
-  /** `OpenSdkNoopingTask` until `onAuthFinish` with the `wx_code`. */
+  /** `OpenSdkNoopingTask` 直到带 `wx_code` 的 `onAuthFinish`。 */
   private async confirmation(uuid: string, signal: AbortSignal): Promise<string> {
     let last: number | undefined;
     let retries = this.pollRetries;
@@ -203,7 +203,7 @@ export class WeChatQrLogin implements CredentialProvider {
         poll = await this.wechat.poll(uuid, last, signal);
       } catch (err) {
         if (signal.aborted) throw stoppedError(err);
-        // a long-poll that broke off says nothing about the QR code: ask again
+        // 中断的长轮询并不能说明二维码的状态：再次请求
         if (err instanceof QrLoginError && err.code === 'poll-network' && retries > 0) {
           retries -= 1;
           this.log.warn(`poll lost, asking again (${retries} left): ${describeError(err)}`, { event: 'poll.retry' });
@@ -225,7 +225,7 @@ export class WeChatQrLogin implements CredentialProvider {
     }
   }
 
-  /** `WXLoginPlugin.onQRCodeLogin` → `UserApi.wxLogin`. */
+  /** `WXLoginPlugin.onQRCodeLogin` → `UserApi.wxLogin`。 */
   private async exchange(code: string, signal: AbortSignal): Promise<XsdkLoginResult> {
     this.throwIfStopped(signal);
     const startedAt = this.now();

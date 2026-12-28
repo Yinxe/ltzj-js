@@ -1,5 +1,5 @@
-// The account routes: registration with a mailed verification code, login, logout, and who the
-// session cookie belongs to. The session itself never expires server-side — only logout ends it.
+// 账号路由：通过邮件验证码注册、登录、登出，以及会话 Cookie 属于谁。
+// 会话在服务端永不过期——只有登出才会结束它。
 
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { Hono, type Context } from 'hono';
@@ -21,20 +21,20 @@ import type { Mailer } from '../mailer.ts';
 import { SESSION_COOKIE, type AppEnv } from '../middleware.ts';
 import { CODE_RESEND_AFTER_SECONDS, CODE_TTL_SECONDS, type Store } from '../store.ts';
 
-/** A year. The server keeps the session until logout; the cookie is what eventually forgets it. */
+/** 一年。服务端会保留会话直到登出；Cookie 才是最终让它被遗忘的地方。 */
 const COOKIE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60;
 
 export interface AuthRouteOptions {
   store: Store;
   mailer: Mailer;
-  /** When set, this email registers as admin; otherwise the first user does. */
+  /** 设置后，该邮箱注册为管理员；否则第一个用户成为管理员。 */
   adminEmail?: string;
 }
 
 export function authRoute(options: AuthRouteOptions): Hono<AppEnv> {
   const { store, mailer, adminEmail } = options;
   return new Hono<AppEnv>()
-    // ask for a code: throttled per email, handed to the mailer, and (in dev) echoed in the answer
+    // 请求验证码：按邮箱限流，交给 mailer 发送，并（在开发模式下）在应答中回显
     .post('/request-code', async (c) => {
       const body = await parse(c, requestCodeInput);
       if (!body.ok) return body.response;
@@ -49,7 +49,7 @@ export function authRoute(options: AuthRouteOptions): Hono<AppEnv> {
       if (mailer.mode === 'dev') result.devCode = code;
       return c.json<RequestCodeResult>(result);
     })
-    // register: code checked first, then the account; the first user (or the configured email) is admin
+    // 注册：先校验验证码，再创建账号；第一个用户（或已配置的邮箱）成为管理员
     .post('/register', async (c) => {
       const body = await parse(c, registerInput);
       if (!body.ok) return body.response;
@@ -69,7 +69,7 @@ export function authRoute(options: AuthRouteOptions): Hono<AppEnv> {
       });
       return c.json<AuthResult>(withSession(c, store, user));
     })
-    // login: one answer for a bad email and a bad password alike
+    // 登录：邮箱错误与密码错误返回同一个应答
     .post('/login', async (c) => {
       const body = await parse(c, loginInput);
       if (!body.ok) return body.response;
@@ -81,14 +81,14 @@ export function authRoute(options: AuthRouteOptions): Hono<AppEnv> {
       const { passwordHash: _hash, ...user } = stored;
       return c.json<AuthResult>(withSession(c, store, user));
     })
-    // logout: the session row is gone, the browser forgets the cookie
+    // 登出：会话行被删除，浏览器忘记 Cookie
     .post('/logout', (c) => {
       const token = getCookie(c, SESSION_COOKIE);
       if (token !== undefined) store.deleteSession(sha256(token));
       deleteCookie(c, SESSION_COOKIE, { path: '/' });
       return c.json<{ ok: true }>({ ok: true });
     })
-    // who am I: 401 for anonymous requests, the user for a valid session cookie
+    // 我是谁：匿名请求返回 401，有效会话 Cookie 返回用户
     .get('/me', (c) => {
       const user = c.get('user');
       if (user === undefined) return c.json<ApiError>({ error: '未登录' }, 401);
@@ -96,7 +96,7 @@ export function authRoute(options: AuthRouteOptions): Hono<AppEnv> {
     });
 }
 
-/** Issues a session for that user, sets the cookie, and returns the answer body. */
+/** 为该用户签发会话、设置 Cookie，并返回应答体。 */
 function withSession(c: Context<AppEnv>, store: Store, user: User): AuthResult {
   const token = randomToken();
   store.createSession({ tokenHash: sha256(token), userId: user.id, now: Date.now() });
@@ -109,7 +109,7 @@ function withSession(c: Context<AppEnv>, store: Store, user: User): AuthResult {
   return { ok: true, user };
 }
 
-/** The JSON body run through a zod schema — or the 400 answer, in which case nothing else happens. */
+/** 用 zod schema 校验 JSON 请求体——或者返回 400 应答，此时不再执行其它操作。 */
 type ParsedBody<T> = { ok: true; data: T } | { ok: false; response: Response };
 
 async function parse<T extends z.ZodType>(c: Context, schema: T): Promise<ParsedBody<z.output<T>>> {
@@ -117,7 +117,7 @@ async function parse<T extends z.ZodType>(c: Context, schema: T): Promise<Parsed
   try {
     raw = await c.req.json();
   } catch {
-    // a body that is not JSON at all is the client's mistake, not an internal error
+    // 完全不是 JSON 的请求体是客户端的错误，不是内部错误
     return { ok: false, response: c.json<ApiError>({ error: 'invalid JSON body' }, 400) };
   }
   const parsed = schema.safeParse(raw);

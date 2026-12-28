@@ -1,20 +1,20 @@
-// What the Android client looks like on the wire.
+// Android 客户端在网络上的表现。
 //
-// Two fingerprints, both read out of the APK rather than captured from a phone:
+// 两个指纹都来自对 APK 的读取，而非对真机的抓包：
 //
-// - HTTP: the request headers `com.cocos.lib.CocosHttpURLConnection` (`classes2.dex`) puts on the
-//   request, plus what the game's JS sets through `XMLHttpRequest.setRequestHeader`.
-// - TLS: what Android's `HttpsURLConnection` does — its `SSLContext` is the platform default, which
-//   on Android 10+ is Conscrypt with the platform cipher/group/signature-algorithm order.
+// - HTTP：`com.cocos.lib.CocosHttpURLConnection`（`classes2.dex`）加到请求上的
+//   请求头，以及游戏 JS 通过 `XMLHttpRequest.setRequestHeader` 设置的内容。
+// - TLS：Android 的 `HttpsURLConnection` 的行为——它的 `SSLContext` 是平台默认值，
+//   在 Android 10+ 上即 Conscrypt，采用平台的密码套件/组/签名算法顺序。
 //
-// Neither has been checked against a packet capture of a real phone. The header *values* are facts
-// from the code; the header *order* is inferred (Android's `HttpURLConnectionImpl` keeps user headers
-// in insertion order, then adds `Host`, `Connection`, `User-Agent`, `Content-Length`).
+// 两者都未与真机抓包核对过。请求头的*值*是来自代码的事实；
+// 请求头的*顺序*是推断的（Android 的 `HttpURLConnectionImpl` 按插入顺序保留
+// 用户请求头，然后添加 `Host`、`Connection`、`User-Agent`、`Content-Length`）。
 //
-// The server accepts what the library sends now without any of this, so it is an option, not a
-// default; see docs/api.md, 「指纹」.
+// 服务器目前不加这些也能接受该库发送的请求，因此它是一个可选项，
+// 而非默认项；见 docs/api.md 的「指纹」。
 
-/** `http.agent` of an Android device: `Dalvik/2.1.0 (Linux; U; Android 13; 2201123C Build/TP1A…)`. */
+/** Android 设备的 `http.agent`：`Dalvik/2.1.0 (Linux; U; Android 13; 2201123C Build/TP1A…)`。 */
 export function dalvikUserAgent(device: AndroidDevice = {}): string {
   const { release = '13', model = '2201123C', build = 'TP1A.220624.014' } = device;
   return `Dalvik/2.1.0 (Linux; U; Android ${release}; ${model} Build/${build})`;
@@ -29,7 +29,7 @@ export interface AndroidDevice {
   build?: string;
 }
 
-/** A few devices to pass off as; the default is a common Xiaomi on Android 13. */
+/** 几个可供伪装的设备；默认是 Android 13 上常见的小米机型。 */
 export const ANDROID_DEVICES: Readonly<Record<string, AndroidDevice>> = {
   'xiaomi-13': { release: '13', model: '2201123C', build: 'TP1A.220624.014' },
   'pixel-6': { release: '14', model: 'Pixel 6', build: 'AP2A.240605.024' },
@@ -38,34 +38,34 @@ export const ANDROID_DEVICES: Readonly<Record<string, AndroidDevice>> = {
 
 export interface HeaderContext {
   url: URL;
-  /** Length of the encrypted request body. */
+  /** 加密后请求体的长度。 */
   bodyLength: number;
 }
 
 export interface HeaderSpec {
   name: string;
-  /** A fixed value, or one made from the request. */
+  /** 固定值，或根据请求生成的值。 */
   value: string | ((ctx: HeaderContext) => string);
 }
 
 export interface HttpFingerprint {
   name: string;
-  /** In the order they go out on the wire. */
+  /** 按它们在网络上发送的顺序排列。 */
   headers: readonly HeaderSpec[];
 }
 
 /**
- * The headers of one `/p.f` request, in the order they go out.
+ * 一个 `/p.f` 请求的请求头，按发送顺序排列。
  *
- * - `Accept-Encoding: identity` — `CocosHttpURLConnection.createHttpURLConnection`, set when the
- *   connection is made (`httpURLConnection.setRequestProperty("Accept-Encoding", "identity")`), which
- *   is why the client does not take gzip on the game channel.
- * - `content-type: application/octet-stream` — the game's JS, `NetConnectionHttp.ts`
- *   (`t.setRequestHeader("content-type", "application/octet-stream")`), lowercase as written there.
- * - `Host`, `Connection: Keep-Alive`, `User-Agent: Dalvik/…`, `Content-Length` — added by Android's
- *   `HttpURLConnectionImpl`. Order inferred.
+ * - `Accept-Encoding: identity` —— 在建立连接时由 `CocosHttpURLConnection.createHttpURLConnection`
+ *   设置（`httpURLConnection.setRequestProperty("Accept-Encoding", "identity")`），这也是客户端在
+ *   游戏通道上不接受 gzip 的原因。
+ * - `content-type: application/octet-stream` —— 游戏 JS，`NetConnectionHttp.ts`
+ *   （`t.setRequestHeader("content-type", "application/octet-stream")`），保持那里的全小写写法。
+ * - `Host`、`Connection: Keep-Alive`、`User-Agent: Dalvik/…`、`Content-Length` —— 由 Android 的
+ *   `HttpURLConnectionImpl` 添加。顺序为推断。
  *
- * No `Accept`, `Accept-Language` or `Origin`: `HttpURLConnection` adds none of them.
+ * 没有 `Accept`、`Accept-Language` 或 `Origin`：`HttpURLConnection` 不会添加这些请求头。
  */
 export function androidHttp(userAgent: string = dalvikUserAgent()): HttpFingerprint {
   return {
@@ -87,28 +87,28 @@ export interface TlsFingerprint {
   name: string;
   minVersion: 'TLSv1.2' | 'TLSv1.3';
   maxVersion: 'TLSv1.2' | 'TLSv1.3';
-  /** OpenSSL cipher names, in the order they are offered. */
+  /** OpenSSL 密码套件名称，按提供顺序排列。 */
   ciphers: readonly string[];
-  /** Named groups, in order; OpenSSL's `ecdhCurve`. */
+  /** 命名组，按顺序排列；即 OpenSSL 的 `ecdhCurve`。 */
   curves: string;
-  /** Signature algorithms, in order; OpenSSL's `sigalgs`. */
+  /** 签名算法，按顺序排列；即 OpenSSL 的 `sigalgs`。 */
   sigalgs: string;
-  /** ALPN protocols offered; Android's `HttpURLConnection` speaks HTTP/1.1 only. */
+  /** 提供的 ALPN 协议；Android 的 `HttpURLConnection` 只使用 HTTP/1.1。 */
   alpn: readonly string[];
-  /** What this is imitating. */
+  /** 所模仿的对象。 */
   source: string;
-  /** What Node cannot reproduce, said plainly. */
+  /** Node 无法复现的部分，直白说明。 */
   gap?: string;
 }
 
 /**
- * Android 13 / Conscrypt defaults, in Conscrypt's order: TLS 1.3 suites, then the TLS 1.2 ones
- * starting with ECDHE + AEAD, then the CBC fallbacks.
+ * Android 13 / Conscrypt 默认值，按 Conscrypt 的顺序：先是 TLS 1.3 套件，再是
+ * 以 ECDHE + AEAD 开头的 TLS 1.2 套件，最后是 CBC 备选。
  *
- * The cipher list, the groups, the signature algorithms and the absence of HTTP/2 are all reachable
- * from Node's `tls` module. The **order of the ClientHello extensions** is not: OpenSSL decides it,
- * so the JA3 hash of this handshake will not be Conscrypt's even with everything here set. See
- * docs/api.md.
+ * 密码套件列表、组、签名算法以及不使用 HTTP/2，都能通过 Node 的 `tls` 模块实现。
+ * **ClientHello 扩展的顺序**则不能：它由 OpenSSL 决定，因此即使这里
+ * 全部设置正确，该握手的 JA3 哈希也不会与 Conscrypt 相同。见
+ * docs/api.md。
  */
 export const ANDROID_CONSCRYPT_TLS: TlsFingerprint = {
   name: 'android-conscrypt',
@@ -150,7 +150,7 @@ export const ANDROID_CONSCRYPT_TLS: TlsFingerprint = {
     + 'cipher list, groups, signature algorithms, TLS versions and ALPN are.',
 };
 
-/** A readable one-liner for the log. */
+/** 用于日志的可读单行描述。 */
 export function describeTlsFingerprint(profile: TlsFingerprint): string {
   return `${profile.name}: ${profile.minVersion}..${profile.maxVersion}, ${profile.ciphers.length} ciphers, `
     + `curves ${profile.curves}, alpn ${profile.alpn.join('/')}`;

@@ -1,14 +1,14 @@
-// `StageData` and `SystemUnlockMgr`: the one thing the game gates features on — how far the player
-// has got in the story (and hero) stages. `playerPo.stageState` says where the player is;
-// `cfg_system-unlock_data` says which "关卡 N" every function opens at. The server checks the same
-// thing: a request for a locked function is answered with state 172 「功能尚未解锁」.
+// `StageData` 和 `SystemUnlockMgr`：游戏用于控制功能开放的唯一依据——
+// 玩家在剧情（以及英雄）关卡中推进到了哪里。`playerPo.stageState` 表示玩家所在位置；
+// `cfg_system-unlock_data` 表示每个功能在哪个 "关卡 N" 开放。
+// 服务器也检查同样的内容：对锁定功能的请求会以状态 172「功能尚未解锁」应答。
 
 import type { GameTables, StageMode } from './game-tables.ts';
 
 /** `SystemUnlockType`. */
 export const SYSTEM_UNLOCK_TYPE = { NormalStage: 0, HeroStage: 1 } as const;
 
-/** The `SystemUnlock` ids the claim gate and main-page requests ask about (`CloverEnums.ts`). */
+/** 领取门控和主页请求会查询的 `SystemUnlock` id（`CloverEnums.ts`）。 */
 export const SYSTEM_UNLOCK = {
   Mars: 1200,
   PeriodicGift: 3200,
@@ -18,7 +18,7 @@ export const SYSTEM_UNLOCK = {
   EnergyGift: 5950,
   /** 寻宝. */
   Treasure: 501,
-  /** 星际探索, the idle bonus. */
+  /** 星际探索，即闲置奖励。 */
   IdleBonus: 2000,
   /** 转盘. */
   Wheel: 2400,
@@ -26,9 +26,9 @@ export const SYSTEM_UNLOCK = {
   DecadeUnite: 2700,
   /** 星辉兑换. */
   SEquipShop: 5000,
-  /** The 超维 store fund. */
+  /** 超维商店基金。 */
   StoreFundHero: 4909,
-  /** Main-page `*Info` requests with a `SystemUnlock` guard. */
+  /** 带 `SystemUnlock` 守卫的主页 `*Info` 请求。 */
   Wishlist: 3900,
   Protospar: 4000,
   HyperBoss: 4200,
@@ -62,7 +62,7 @@ export const SYSTEM_UNLOCK = {
   EndlessMode: 201,
 } as const;
 
-/** Where the player is: `playerPo.stageState` is `"<stage>-<sub-stage>"`, both 0-based (`15-7`). */
+/** 玩家所在位置：`playerPo.stageState` 的格式为 `"<stage>-<sub-stage>"`，两者都从 0 开始（`15-7`）。 */
 export interface StageProgress {
   stage: number;
   subStage: number;
@@ -74,15 +74,15 @@ function num(value: unknown): number | undefined {
   return undefined;
 }
 
-/** `DownCmdIndex`: `stageState.split("-")`; anything else is the start of the game, as in the client. */
+/** `DownCmdIndex`：`stageState.split("-")`；其他任何内容都表示游戏起点，与客户端一致。 */
 export function parseStageState(stageState: unknown): StageProgress {
   const [stage, subStage] = typeof stageState === 'string' ? stageState.split('-') : [];
   return { stage: Math.max(0, num(stage) ?? 0), subStage: Math.max(0, num(subStage) ?? 0) };
 }
 
 /**
- * `StageData.handleStageInitialization`: how many sub-stages the player has reached, counted from
- * the first one up to and including the current one — the number the tips call 「关卡 N」.
+ * `StageData.handleStageInitialization`：玩家已到达的小关数量，从第一个数到当前小关（含）——
+ * 提示中称为「关卡 N」的那个数。
  */
 export function subStageNum(mode: StageMode, progress: StageProgress): number {
   const last = Math.min(mode.ids.length - 1, progress.stage);
@@ -95,12 +95,12 @@ export function subStageNum(mode: StageMode, progress: StageProgress): number {
       if (index === progress.stage && subStage === progress.subStage) break;
     }
   }
-  // past the last stage of the mode (the client's `o.length < e + 1`)
+  // 超过该模式的最后一个关卡（客户端的 `o.length < e + 1`）
   if (mode.ids.length < progress.stage + 1) count += 1;
   return count;
 }
 
-/** Both stage counters of a player: 1-based, as `subStageNum` counts them. */
+/** 玩家的两个关卡计数器：从 1 开始，与 `subStageNum` 的计数一致。 */
 export interface StageCounts {
   normal: number;
   hero: number;
@@ -114,19 +114,19 @@ export function stageCounts(tables: GameTables, progress: StageProgress): StageC
 }
 
 export interface LockReason {
-  /** The `SystemUnlock` name; its number when the build's enum has none. */
+  /** `SystemUnlock` 名称；构建版枚举没有名称时为数字。 */
   system: string;
   locked: boolean;
-  /** `tipContent`: why, in the game's words. Empty when nothing is locked. */
+  /** `tipContent`：用游戏自己的措辞说明原因。没有锁定时为空。 */
   tip: string;
 }
 
 const UNLOCKED: LockReason = { system: '', locked: false, tip: '' };
 
 /**
- * `SystemUnlockMgr.getSystemLockReason`: locked while the player's current sub-stage (0-based) is
- * below the row's minimum, or above a positive maximum. A function without a row is never locked.
- * (The extra `EndlessWorldPvp` rule about the best endless score is not modelled.)
+ * `SystemUnlockMgr.getSystemLockReason`：当玩家当前小关（从 0 开始）低于该行的最小值，
+ * 或高于为正的最大值时锁定。没有对应行的功能永不锁定。
+ * （未建模 `EndlessWorldPvp` 关于无尽最高分的额外规则。）
  */
 export function systemLock(tables: GameTables, system: number, counts: StageCounts): LockReason {
   const row = tables.systemUnlock[String(system)];

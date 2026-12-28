@@ -72,7 +72,7 @@ test('EventBus: a listener that stops itself while an event is given out gets no
     stop();
   });
   assert.deepEqual(seen, []);
-  bus.publish('request', 'one'); // delivered, then the listener takes itself out
+  bus.publish('request', 'one'); // 已经投递，随后监听器把自己取消了
   bus.publish('request', 'two');
   assert.deepEqual(seen, ['one']);
   assert.equal(bus.listenerCount, 0);

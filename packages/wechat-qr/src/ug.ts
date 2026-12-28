@@ -1,5 +1,5 @@
-// The UG SDK's API client as far as the QR login uses it (`ApiRequest`, `SignUtils` and `UserApi` of
-// classes2.dex): form POSTs to the server that `UpCmdXsdkConfig` names, signed with the app key.
+// 扫码登录所用的 UG SDK API 客户端（classes2.dex 中的 `ApiRequest`、`SignUtils` 和 `UserApi`）：
+// 向 `UpCmdXsdkConfig` 指定的服务器发送表单 POST 请求，并用 app key 签名。
 
 import { createHash } from 'node:crypto';
 import type { XsdkLoginResult } from '@ltzj/features';
@@ -7,19 +7,19 @@ import { UgApiError, describeError } from './errors.ts';
 import type { Fetch } from './types.ts';
 
 export interface UgCredentials {
-  /** `url` of `DownCmdXsdkConfig`: `UGSDKForCocos.doInitAndLogin` passes it as the SDK's server. */
+  /** `DownCmdXsdkConfig` 的 `url`：`UGSDKForCocos.doInitAndLogin` 将其作为 SDK 的服务器传入。 */
   baseUrl: string;
-  /** `id` of `DownCmdXsdkConfig`: `UInitParams.appID`. */
+  /** `DownCmdXsdkConfig` 的 `id`：`UInitParams.appID`。 */
   appId: string;
-  /** `key` of `DownCmdXsdkConfig`: `UInitParams.appKey`. */
+  /** `DownCmdXsdkConfig` 的 `key`：`UInitParams.appKey`。 */
   appKey: string;
 }
 
 export type UgParams = Record<string, string | number | undefined>;
 
 /**
- * `SignUtils.sign`: the parameters by key as `k=v&` — empty ones and `sign` itself left out — then
- * `secretKey=<appKey>`; MD5 of that, in upper case.
+ * `SignUtils.sign`：参数按 key 排列成 `k=v&`——空值和 `sign` 本身被排除——然后加上
+ * `secretKey=<appKey>`；对其取 MD5，转为大写。
  */
 export function signUg(params: UgParams, appKey: string): string {
   const text = Object.keys(params)
@@ -30,9 +30,9 @@ export function signUg(params: UgParams, appKey: string): string {
   return createHash('md5').update(`${text}secretKey=${appKey}`, 'utf8').digest('hex').toUpperCase();
 }
 
-/** What `UGSDK.onUGLoginSuccess` receives: `UUser.buildFromJSON` followed by `UGSDKForCocos.loginResult2Json`. */
+/** `UGSDK.onUGLoginSuccess` 接收的内容：先 `UUser.buildFromJSON`，再 `UGSDKForCocos.loginResult2Json`。 */
 export function loginResultFrom(data: Record<string, unknown>): XsdkLoginResult & { age?: number } {
-  // `getString` throws on a missing `uid` or `name`; `optInt` and `optString` fall back to 0 and ""
+  // `getString` 在缺少 `uid` 或 `name` 时抛出异常；`optInt` 和 `optString` 回退到 0 和 ""
   if (typeof data.uid !== 'string' || typeof data.name !== 'string') {
     throw new UgApiError('parse', '/user/wxLogin: the user has no uid or name', { path: '/user/wxLogin' });
   }
@@ -59,18 +59,18 @@ export function loginResultFrom(data: Record<string, unknown>): XsdkLoginResult 
 }
 
 export interface UgClientOptions {
-  /** Default the global `fetch`. */
+  /** 默认为全局 `fetch`。 */
   fetch?: Fetch;
-  /** `HttpPost.execute`: connect and read timeout. Default 10 s. */
+  /** `HttpPost.execute`：连接和读取超时。默认 10 秒。 */
   timeoutMs?: number;
-  /** For tests; default `Date.now`. */
+  /** 用于测试；默认 `Date.now`。 */
   now?: () => number;
 }
 
 /** `HTTP.TIMEOUT_MILLIS` */
 export const UG_TIMEOUT_MS = 10_000;
 
-/** `ApiRequest.execute`: `code` 0 is success, 2 an invalid token, anything else a failure. */
+/** `ApiRequest.execute`：`code` 0 表示成功，2 表示 token 无效，其他均为失败。 */
 export interface UgAnswer {
   code: number;
   msg?: string;
@@ -90,11 +90,11 @@ export class UgClient {
     this.now = options.now ?? (() => Date.now());
   }
 
-  /** Adds `appID`, `timestamp` and `sign`, POSTs the form and resolves with `data` once `code` is 0. */
+  /** 添加 `appID`、`timestamp` 和 `sign`，POST 表单，并在 `code` 为 0 时以 `data` 解析。 */
   async request(path: string, params: UgParams = {}): Promise<Record<string, unknown>> {
     const form: Record<string, string> = {};
     for (const [key, value] of Object.entries(params)) {
-      // `ApiRequest.Builder.addParam` drops empty values
+      // `ApiRequest.Builder.addParam` 会丢弃空值
       if (value !== undefined && value !== '') form[key] = String(value);
     }
     form.appID = this.credentials.appId;
@@ -134,13 +134,13 @@ export class UgClient {
     return data !== null && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
   }
 
-  /** `UserApi.wxLoginTicket`: `data.ticket`, the `sdk_ticket` the QR code is signed with; "" without one. */
+  /** `UserApi.wxLoginTicket`：`data.ticket`，用于签名二维码的 `sdk_ticket`；没有则为 ""。 */
   async wxLoginTicket(): Promise<string> {
     const data = await this.request('/user/wxLoginTicket');
     return typeof data.ticket === 'string' ? data.ticket : '';
   }
 
-  /** `UserApi.wxLogin`: the WeChat OAuth `code` for the SDK's `loginResult` (`UUser`, login type 4). */
+  /** `UserApi.wxLogin`：以微信 OAuth `code` 换取 SDK 的 `loginResult`（`UUser`，登录类型 4）。 */
   async wxLogin(input: { deviceId: string; code: string; channelId: number }): Promise<XsdkLoginResult & { age?: number }> {
     const data = await this.request('/user/wxLogin', {
       deviceID: input.deviceId,
@@ -151,9 +151,9 @@ export class UgClient {
   }
 
   /**
-   * `UserApi.autoLogin`: what `AutoLoginDialog` calls on every launch — the saved `uid`/`token`
-   * plus this account's `deviceID` are exchanged for a fresh `loginResult` (with a fresh token).
-   * `loginType` is the UG login type of the account (4 for WeChat QR).
+   * `UserApi.autoLogin`：每次启动时 `AutoLoginDialog` 调用的接口——用保存的 `uid`/`token`
+   * 加上该账号的 `deviceID` 换取新的 `loginResult`（带新的 token）。
+   * `loginType` 是该账号的 UG 登录类型（微信扫码为 4）。
    */
   async autoLogin(input: { loginType: number; uid: string; token: string; deviceId: string }): Promise<XsdkLoginResult & { age?: number }> {
     const data = await this.request('/user/autoLogin', {

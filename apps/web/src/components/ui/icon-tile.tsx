@@ -1,5 +1,5 @@
-// A small tinted square behind an icon: the colored accent used on card headers, navigation
-// entries and stat cards.
+// 图标背后的小色块方块：用于卡片标题、导航条目
+// 和统计卡片的彩色点缀。
 
 import type { LucideIcon } from 'lucide-react';
 import { cn } from 'cn';

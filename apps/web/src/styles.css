@@ -5,7 +5,7 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Geist has no CJK glyphs: the console text falls back to the system's Chinese fonts */
+/* Geist 没有 CJK 字形：控制台文本回退到系统的中文字体 */
 @theme inline {
   --font-sans: 'Geist Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
 }
@@ -55,7 +55,7 @@
 
 :root {
     color-scheme: light;
-    /* scrollbars (see the base layer): a translucent thumb that follows the theme */
+    /* 滚动条（见 base 层）：跟随主题的半透明滑块 */
     --scrollbar-thumb: oklch(0.42 0.04 263 / 22%);
     --scrollbar-thumb-hover: oklch(0.42 0.06 263 / 38%);
     --background: oklch(0.985 0.004 265);
@@ -143,9 +143,9 @@
     @apply font-sans;
     }
   /*
-   * Scrollbars. Chromium / Safari get the WebKit pseudo-elements: a slim rounded thumb with
-   * breathing room, transparent track. Firefox has no such pseudo-elements, so it gets the
-   * standard properties instead (the @supports guard keeps Chrome from ignoring the pseudo ones).
+   * 滚动条。Chromium / Safari 使用 WebKit 伪元素：细长圆角滑块并留有
+   * 呼吸空间，轨道透明。Firefox 没有这类伪元素，因此改用
+   * 标准属性（@supports 判断可避免 Chrome 忽略这些伪元素）。
    */
   @supports not selector(::-webkit-scrollbar) {
     * {

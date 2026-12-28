@@ -1,13 +1,13 @@
-// `uid` and `sid` of `DownCmdLogin`: `RequestDataBase.uid / .sid`, copied into every request head.
-// The client keeps them in memory only; callers that need them across processes (the web console)
-// store `SessionData` in their own database and hand it back through the constructor.
+// `DownCmdLogin` 的 `uid` 和 `sid`：即 `RequestDataBase.uid / .sid`，会复制到每个请求头中。
+// 客户端只在内存中保存它们；需要在进程间保留的调用方（Web 控制台）将 `SessionData`
+// 存入自己的数据库，并通过构造函数传回。
 
 export interface SessionData {
-  /** Zone url the session belongs to. */
+  /** 会话所属的区服 url。 */
   url?: string;
   uid?: string;
   sid?: string;
-  /** What `UpCmdLogin` was sent with, needed to open a new front connection. */
+  /** 发送 `UpCmdLogin` 时使用的参数，打开新的前置连接需要它们。 */
   openId?: string;
   serverId?: number;
   flowType?: number;
@@ -47,7 +47,7 @@ export class Session {
     return this.data.url;
   }
 
-  /** `RequestDataBase.uid` and `.sid` are set: what `DownCmdLogin` leaves behind. */
+  /** `RequestDataBase.uid` 与 `.sid` 已设置：即 `DownCmdLogin` 留下的内容。 */
   get isLoggedIn(): boolean {
     return this.uid !== '' && this.sid !== '';
   }
@@ -65,7 +65,7 @@ export class Session {
     };
   }
 
-  /** The client's logout: SDK logout and restart, nothing kept. */
+  /** 客户端的登出：SDK 登出并重启，不保留任何内容。 */
   clear(): void {
     this.data = {};
   }

@@ -1,5 +1,5 @@
-// `head.timestamp` is `TimeTool.currentTime`: local time until the first response is processed, then
-// local time plus an offset kept in sync from every response's `head.timestamp` (`TimeTool.ts`).
+// `head.timestamp` 是 `TimeTool.currentTime`：处理第一个响应之前为本地时间，之后为
+// 本地时间加上一个偏移量，该偏移量根据每个响应的 `head.timestamp` 保持同步（`TimeTool.ts`）。
 
 const OFFSET_JUMP_MS = 30_000;
 
@@ -12,13 +12,13 @@ export class ServerClock {
     this.localNow = localNow;
   }
 
-  /** `TimeTool.reset`: the login pipeline starts with no offset. */
+  /** `TimeTool.reset`：登录流程开始时没有偏移量。 */
   reset(): void {
     this.#offset = undefined;
     this.#rtt = undefined;
   }
 
-  /** `TimeTool.syncFromResponse`: a non-positive server time is ignored, a negative or missing RTT counts as 0. */
+  /** `TimeTool.syncFromResponse`：非正的服务器时间会被忽略，负数或缺失的 RTT 按 0 计算。 */
   syncFromResponse(serverTime: number, sendAt: number, receiveAt: number): void {
     if (!(serverTime > 0)) return;
     const raw = receiveAt - sendAt;
@@ -27,8 +27,8 @@ export class ServerClock {
   }
 
   /**
-   * `TimeTool.syncServerTime`: the offset is adopted on the first call, when it moved by more than
-   * 30 s, or when this response had a smaller RTT than the one in use.
+   * `TimeTool.syncServerTime`：在首次调用、偏移量变化超过 30 秒，或本次响应的 RTT
+   * 小于当前使用的 RTT 时采用该偏移量。
    */
   syncServerTime(serverTime: number, rtt: number): void {
     const offset = serverTime - this.localNow() + rtt / 2;
@@ -39,13 +39,13 @@ export class ServerClock {
     }
   }
 
-  /** `TimeTool.currentTime`: what goes into `head.timestamp`. */
+  /** `TimeTool.currentTime`：写入 `head.timestamp` 的值。 */
   get currentTime(): number {
     const local = this.localNow();
     return this.#offset === undefined ? local : local + this.#offset;
   }
 
-  /** The offset in use, undefined before the first sync. */
+  /** 当前使用的偏移量，首次同步前为 undefined。 */
   get offset(): number | undefined {
     return this.#offset;
   }

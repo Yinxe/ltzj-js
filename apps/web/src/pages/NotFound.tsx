@@ -1,4 +1,4 @@
-// For an address the router does not know.
+// 用于路由不认识的地址。
 
 import { ArrowLeft, Compass } from 'lucide-react';
 import { Link } from 'react-router';

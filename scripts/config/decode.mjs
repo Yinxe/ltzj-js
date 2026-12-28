@@ -1,23 +1,23 @@
 /**
- * Reader for the game's binary config tables (`ConfigBase.ts` / `ConfigLoader.ts`), for
- * `scripts/config/extract.mjs`. Everything is big-endian, as `DataView` reads by default.
+ * 读取游戏的二进制配置表（`ConfigBase.ts` / `ConfigLoader.ts`），供
+ * `scripts/config/extract.mjs` 使用。全部采用大端序，这也是 `DataView` 的默认读取方式。
  *
- * A table blob (`ConfigData.loadData`):
- *   int32 @0        offset of the string table
- *   256 bytes @4    an RSA-encrypted CRC of the rest (an integrity check the client raises
- *                   `LoadBinError` about; nothing here depends on it)
- *   container @260  the rows
- * A container (`loadContainer`): uint16 kind (1 = list, else a dict keyed by string-table index),
- * uint16 element type (1 = nested container, else a `configTypeMap` id or a primitive id), int16
- * count, then the entries: a list has int32 offsets, a dict has uint16 key + int32 offset.
- * A row is a struct of int32 slots; the getter offsets of its class in `Config.ts` name the slots.
+ * 表数据块（`ConfigData.loadData`）：
+ *   int32 @0        字符串表的偏移
+ *   256 字节 @4    其余部分的 RSA 加密 CRC（客户端会因它抛出
+ *                   `LoadBinError` 的完整性校验；这里不依赖它）
+ *   container @260  行数据
+ * 容器（`loadContainer`）：uint16 kind（1 = 列表，否则为以字符串表索引为键的字典）、
+ * uint16 元素类型（1 = 嵌套容器，否则为 `configTypeMap` id 或基本类型 id）、int16
+ * 数量，然后是条目：列表包含 int32 偏移，字典包含 uint16 键 + int32 偏移。
+ * 一行是由 int32 槽位组成的结构体；其类在 `Config.ts` 中的 getter 偏移指明了各槽位。
  *
- * `config/auto` and `config/stage_infos` pack many tables: int32 name length, int32 data length,
- * the name, the table blob.
+ * `config/auto` 和 `config/stage_infos` 打包了多张表：int32 名称长度、int32 数据长度、
+ * 名称、表数据块。
  *
- * The assets are found by path name through the bundle's `cc.config.*.json` (`paths` → compressed
- * uuid → `native/xx/<uuid>[.<hash>].bin`); a hot update only ships the files it changed, so the
- * APK's bundle is the fallback.
+ * 资源通过 bundle 的 `cc.config.*.json` 按路径名查找（`paths` → 压缩后的
+ * uuid → `native/xx/<uuid>[.<hash>].bin`）；热更新只包含它改过的文件，因此
+ * APK 中的 bundle 作为后备。
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -26,7 +26,7 @@ import path from 'node:path';
 const CONFIG_MODULE = 'System.register("chunks:///_virtual/Config.ts",';
 const HEADER = /^System\.register\("chunks:\/\/_virtual\/([^"]+)",\[/;
 
-/** Primitive ids of `ConfigBase.handleArray`: how an int32 slot is read. */
+/** `ConfigBase.handleArray` 的基本类型 id：int32 槽位的读取方式。 */
 const PRIMITIVES = new Set([3, 4, 5, 6, 7, 8]);
 
 export function readModuleLine(bundlePath, moduleName) {
@@ -36,7 +36,7 @@ export function readModuleLine(bundlePath, moduleName) {
   return line;
 }
 
-/** `{ name: value }` of every enum of a module line: `e("Name",function(e){return e[e.K=1]="K",…}({}))`. */
+/** 模块行中所有枚举的 `{ name: value }`：`e("Name",function(e){return e[e.K=1]="K",…}({}))`。 */
 export function readEnums(bundlePath, moduleName) {
   const line = readModuleLine(bundlePath, moduleName);
   const enums = {};
@@ -47,8 +47,8 @@ export function readEnums(bundlePath, moduleName) {
 }
 
 /**
- * What `Config.ts` says about the tables: the slot layout of every row class (name → fields), the
- * `configTypeMap` (type id → row class) and the path → property maps.
+ * `Config.ts` 关于表的描述：每个行类的槽位布局（name → 字段）、
+ * `configTypeMap`（类型 id → 行类）以及路径 → 属性映射。
  */
 export function readConfigDecls(bundlePath) {
   const line = readModuleLine(bundlePath, 'Config.ts');
@@ -73,7 +73,7 @@ export function readConfigDecls(bundlePath) {
     for (const g of body.matchAll(/this\.(\w+)=this\.handleArray\(this\.view\.getInt32\((\d+)\)\)/g)) {
       push(g[1], g[2], 'array');
     }
-    // `<Class>.createData(<RowClass>, …)`: the slot points at one row of that class
+    // `<Class>.createData(<RowClass>, …)`：该槽位指向该类的一行
     for (const g of body.matchAll(/this\.(\w+)=[A-Za-z$_][\w$]*\.createData\(([A-Za-z$_][\w$]*),this\.view\.buffer,this\.view\.getInt32\((\d+)\),this\.strings\)/g)) {
       push(g[1], g[3], 'object', decls.varNames.get(g[2]) ?? g[2]);
     }
@@ -106,7 +106,7 @@ function readPrimitive(kind, view, offset, strings) {
   }
 }
 
-/** A decoded table with the slot layouts of `decls` applied. Rows keep their class fields by name. */
+/** 应用了 `decls` 槽位布局的解码结果。行按名称保留类字段。 */
 export class TableReader {
   constructor(decls) {
     this.decls = decls;
@@ -160,7 +160,7 @@ export class TableReader {
     return readPrimitive(kind, this.view, offset, this.strings);
   }
 
-  /** `ConfigData.handleArray`: the slot points at a container of primitives, rows or nested arrays. */
+  /** `ConfigData.handleArray`：该槽位指向一个由基本类型、行或嵌套数组构成的容器。 */
   array(pointer) {
     if (pointer <= 0) return null;
     const kind = this.view.getUint16(pointer + 2);
@@ -198,7 +198,7 @@ function primitiveSize(kind) {
   return kind === 3 || kind === 4 ? 1 : kind === 5 || kind === 8 ? 2 : 4;
 }
 
-/** `ConfigData.loadCombineData`: the `[name, table blob]` pairs of a combined file. */
+/** `ConfigData.loadCombineData`：组合文件中 `[name, 表数据块]` 的对。 */
 export function* iterateCombined(buffer) {
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   let n = 0;
@@ -213,12 +213,12 @@ export function* iterateCombined(buffer) {
   }
 }
 
-// ── finding the files ─────────────────────────────────────────────────────────
+// ── 查找文件 ─────────────────────────────────────────────────────────────────
 
 const HEX = '0123456789abcdef'.split('');
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
-/** `cc.config.uuids` keeps the first two characters and compresses the other 30 hex digits. */
+/** `cc.config.uuids` 保留前两个字符，并压缩其余 30 个十六进制位。 */
 export function decodeUuid(compressed) {
   if (compressed.length !== 22) return compressed;
   const out = [compressed[0], compressed[1]];
@@ -230,7 +230,7 @@ export function decodeUuid(compressed) {
   return out.join('');
 }
 
-/** `paths` of a bundle's `cc.config.*.json`: asset path name → uuid and type. */
+/** bundle 的 `cc.config.*.json` 中的 `paths`：资源路径名 → uuid 和类型。 */
 export function indexBundle(bundleDir) {
   if (!existsSync(bundleDir)) return undefined;
   const configFile = readdirSync(bundleDir).find((f) => /^cc\.config\..*\.json$/.test(f));
@@ -243,7 +243,7 @@ export function indexBundle(bundleDir) {
   return { dir: bundleDir, config, paths };
 }
 
-/** The first bundle (in order) that has the asset on disk: `<nativeBase>/xx/<uuid>[.<hash>].<ext>`. */
+/** 第一个（按顺序）磁盘上存在该资源的 bundle：`<nativeBase>/xx/<uuid>[.<hash>].<ext>`。 */
 export function findAsset(bundles, assetPath, ext = 'bin') {
   for (const bundle of bundles) {
     const entry = bundle?.paths.get(assetPath);

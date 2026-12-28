@@ -1,6 +1,6 @@
-// Registration in two steps: ask for a code (only @qq.com) and then present it with a password.
-// Without SMTP configured the server echoes the code back as `devCode`, shown as a hint so a
-// local run needs no mailbox.
+// 注册分两步：先获取验证码（仅 @qq.com），然后提交验证码和密码。
+// 未配置 SMTP 时服务器会把验证码作为 `devCode` 返回，界面将其作为提示显示，
+// 因此本地运行无需邮箱。
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';

@@ -1,8 +1,8 @@
-// 战队 (guild): the guild home data, the boss damage/stage rewards, the boss sweep and the daily
-// contributions. The rules mirror GuildMgr / GuildBossMgr / PopupGuildContribute: a request goes
-// out only when the client's own panel would send it. Values come from DownCmdIndex and the panels
-// stored from the main-page batch and the guild requests (DownCmdGuildInfo, DownCmdGuildDetail,
-// DownCmdGuildBossInfo), plus the guild tables extracted from the game config.
+// 战队（guild）：战队主页数据、BOSS 伤害/阶段奖励、BOSS 扫荡以及每日捐献。
+// 规则与 GuildMgr / GuildBossMgr / PopupGuildContribute 一致：只有客户端自己的面板
+// 会发送时，请求才会发出。数值来自 DownCmdIndex、从主页批处理和战队请求中
+// 保存的面板（DownCmdGuildInfo、DownCmdGuildDetail、DownCmdGuildBossInfo），
+// 以及从游戏配置中提取的战队表。
 
 import { itemText } from './daily.ts';
 import type { GameTables, ItemRef } from './game-tables.ts';
@@ -20,16 +20,16 @@ export interface AccountGuildInfo {
   shortName: string;
   level: number;
   exp: number;
-  /** `guildLevelConfig[level].exp`, 0 when unknown. */
+  /** `guildLevelConfig[level].exp`，未知时为 0。 */
   maxExp: number;
   levelMax: boolean;
   memberNum: number;
   memberMaxNum: number;
   declaration: string;
   notice: string;
-  /** Guild coin (`DownCmdGuildInfo.info.coin`). */
+  /** 战队币（`DownCmdGuildInfo.info.coin`）。 */
   coin: number;
-  /** `official` title id. */
+  /** `official` 称号 id。 */
   title: number;
 }
 
@@ -42,18 +42,18 @@ export interface AccountGuildContributeOption {
   remainTimes: number;
   addGuildExp: number;
   rewardsText: string;
-  /** One contribution (`num = 1`). */
+  /** 捐献一次（`num = 1`）。 */
   single: GuildActionCheck;
-  /** All remaining contributions at once (`num = remainTimes`), the client's multi button. */
+  /** 一次捐献全部剩余次数（`num = remainTimes`），即客户端的多次按钮。 */
   all: GuildActionCheck;
 }
 
 export interface AccountGuildBossDailyReward {
   id: number;
   damage: number;
-  /** The previous milestone's damage; progress runs from here to `damage`. */
+  /** 上一个里程碑的伤害；进度从这里计算到 `damage`。 */
   lastDamage: number;
-  /** `(bossDamage - lastDamage) / (damage - lastDamage)`, clamped to 0..1. */
+  /** `(bossDamage - lastDamage) / (damage - lastDamage)`，限制在 0..1。 */
   progress: number;
   gain: boolean;
   rewardsText: string;
@@ -74,7 +74,7 @@ export interface AccountGuildBossSweep {
   reason?: string;
   cardCount: number;
   cardNeed: number;
-  /** `indexInBag` of the sweep card item, sent as `UpCmdGuildBossSweep.sweepCardId`. */
+  /** 扫荡卡道具的 `indexInBag`，作为 `UpCmdGuildBossSweep.sweepCardId` 发送。 */
   cardItemId?: number;
   /** `Math.floor(weekDmgMax * guildBossSweepPercent / 100)`. */
   weekEstimate: number;
@@ -88,7 +88,7 @@ export interface AccountGuildBossSweep {
 export interface AccountGuildBoss {
   unlocked: boolean;
   lockReason?: string;
-  /** `UpCmdGuildBossInfo` has been fetched (`bossId` and `activityId` are known). */
+  /** 已拉取 `UpCmdGuildBossInfo`（已知 `bossId` 和 `activityId`）。 */
   loaded: boolean;
   bossId: number;
   activityId: string;
@@ -117,7 +117,7 @@ export interface AccountGuildBoss {
 }
 
 export interface AccountGuild {
-  /** The guild entrance is unlocked (`GuildShow` and `GuildOpen` by stage progress). */
+  /** 战队入口已解锁（按关卡进度满足 `GuildShow` 和 `GuildOpen`）。 */
   unlocked: boolean;
   lockReason?: string;
   inGuild: boolean;
@@ -165,21 +165,21 @@ function rewardsText(items: readonly ItemRef[]): string {
   return items.map(itemText).join(' · ');
 }
 
-/** The `DownCmdGuildInfo.info` record and whether its `guildId` says the account is in a guild. */
+/** `DownCmdGuildInfo.info` 记录，以及其 `guildId` 是否表示账号已加入战队。 */
 function guildInfoOf(panels: Record<string, unknown>): { info: Record<string, unknown>; guildId: string; inGuild: boolean } {
   const info = recordOf(recordOf(panels.DownCmdGuildInfo).info);
   const guildId = text(info.guildId);
   return { info, guildId, inGuild: guildId !== '' && guildId !== '0' };
 }
 
-/** The guild detail response is shaped as `{ info: { guildInfo: {...}, ... } }`. */
+/** 战队详情响应的结构为 `{ info: { guildInfo: {...}, ... } }`。 */
 function guildDetailOf(panels: Record<string, unknown>, fallback: Record<string, unknown>): Record<string, unknown> {
   const info = recordOf(recordOf(panels.DownCmdGuildDetail).info);
   const detail = recordOf(info.guildInfo);
   return Object.keys(detail).length > 0 ? detail : fallback;
 }
 
-/** Both places the player's boss data may live; updates keep them in sync. */
+/** 玩家 BOSS 数据可能存放的两处位置；更新时会让它们保持同步。 */
 function bossPlayerHolders(panels: Record<string, unknown>): Record<string, unknown>[] {
   const holders: Record<string, unknown>[] = [];
   const bossPanel = recordOf(panels.DownCmdGuildBossInfo);
@@ -211,9 +211,9 @@ function contributeReason(
 }
 
 /**
- * The whole guild module view for one account snapshot. `panels` are the stored `PanelData`:
- * `DownCmdGuildInfo` from the main-page batch, `DownCmdGuildDetail` and `DownCmdGuildBossInfo`
- * from the guild refresh.
+ * 某个账号快照的整个战队模块视图。`panels` 是保存的 `PanelData`：
+ * `DownCmdGuildInfo` 来自主页批处理，`DownCmdGuildDetail` 和 `DownCmdGuildBossInfo`
+ * 来自战队刷新。
  */
 export function guildView(tables: GameTables, index: unknown, panels: Record<string, unknown>, now: number): AccountGuild {
   const root = recordOf(index);
@@ -492,7 +492,7 @@ export function guildView(tables: GameTables, index: unknown, panels: Record<str
   };
 }
 
-/** Adds the server's `gainRewardIds` to the gained list of the daily or stage boss rewards. */
+/** 将服务器的 `gainRewardIds` 加入每日或阶段 BOSS 奖励的已领取列表。 */
 export function applyGuildBossReward(panels: Record<string, unknown>, type: number, gainRewardIds: readonly number[]): void {
   const field = type === 1 ? 'dailyRewardGainedIds' : 'stageRewardGainedIds';
   const holders = bossPlayerHolders(panels);
@@ -502,7 +502,7 @@ export function applyGuildBossReward(panels: Record<string, unknown>, type: numb
   }
 }
 
-/** Applies `DownCmdGuildBossSweep` to the stored boss player data and takes the sweep cards from the bag. */
+/** 将 `DownCmdGuildBossSweep` 应用到保存的 BOSS 玩家数据，并从背包扣除扫荡卡。 */
 export function applyGuildBossSweep(
   tables: GameTables,
   index: unknown,
@@ -548,7 +548,7 @@ export function applyGuildBossSweep(
   else item.count = left;
 }
 
-/** Applies `DownCmdGuildContribute`: counts, the guild coin/level/exp, and the paid coin/diamond. */
+/** 应用 `DownCmdGuildContribute`：次数、战队币/等级/经验，以及支付的金币/钻石。 */
 export function applyGuildContribute(
   tables: GameTables,
   index: unknown,

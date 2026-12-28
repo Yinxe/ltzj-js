@@ -1,20 +1,20 @@
 import { errorCodeNameOf, type ErrorCodes, type ErrorCodeName } from './catalog.ts';
 import type { GameResponse } from './response.ts';
 
-/** `NetError.createWithResponse`: these two make the client give up the session (KickToLogin | Disconnect). */
+/** `NetError.createWithResponse`：这两个错误会让客户端放弃会话（KickToLogin | Disconnect）。 */
 export const KICK_TO_LOGIN_CODES: ReadonlySet<number> = new Set([
   3, // ErrorSequence
   4, // SessionInvalid
 ]);
 
-/** The server answered and reported a failure: `head.success` is false or `head.state` is not 0. */
+/** 服务器已应答但报告失败：`head.success` 为 false 或 `head.state` 不为 0。 */
 export class ProtocolError extends Error {
-  /** `head.state`, a `NetErrorCode` */
+  /** `head.state`，一个 `NetErrorCode` */
   readonly code: number;
   readonly codeName: ErrorCodeName | undefined;
   /** `head.msg` */
   readonly serverMessage: string;
-  /** `head.cmdId` of the response */
+  /** 响应的 `head.cmdId` */
   readonly cmdId: number;
   readonly response: GameResponse;
 
@@ -31,15 +31,15 @@ export class ProtocolError extends Error {
     this.response = response;
   }
 
-  /** `ErrorSequence` or `SessionInvalid`: the session is gone, log in again. */
+  /** `ErrorSequence` 或 `SessionInvalid`：会话已失效，需要重新登录。 */
   get isKickToLogin(): boolean {
     return KICK_TO_LOGIN_CODES.has(this.code);
   }
 }
 
-/** No usable response: network failure, timeout, unexpected HTTP status, or a body `ns.d` cannot decrypt. */
+/** 没有可用的响应：网络失败、超时、意外 HTTP 状态，或响应体无法被 `ns.d` 解密。 */
 export class TransportError extends Error {
-  /** HTTP status when there was one */
+  /** 存在时的 HTTP 状态 */
   readonly status?: number;
 
   constructor(message: string, options?: { status?: number; cause?: unknown }) {
@@ -49,7 +49,7 @@ export class TransportError extends Error {
   }
 }
 
-/** One line for logs and CLIs. */
+/** 用于日志和 CLI 的单行描述。 */
 export function describeFailure(error: unknown): string {
   if (error instanceof ProtocolError) {
     return `${error.codeName ?? 'Unknown'}(${error.code})${error.serverMessage ? `: ${error.serverMessage}` : ''}`;

@@ -56,7 +56,7 @@ test('front.batch wraps full child requests in one UpCmdMultiRequest and consume
     [], [1], [2], 1,
   ]);
 
-  // the counter continues after the children and the outer request
+  // 计数器在子请求和外部请求之后继续递增
   await client.front.send('UpCmdIndex');
   assert.equal(headOf(requestJson(sent[1]!)).cmdSequence, 6);
 });
@@ -106,7 +106,7 @@ test('front.batch before the handshake rejects and takes no sequence number', as
   const client = new ProtocolClient({ ns: stubNs(), catalog, fetch });
   await assert.rejects(client.front.batch([{ cmd: 'UpCmdIdleBonusInfo' }]), /front connection is not open/);
   assert.equal(sent.length, 0);
-  // a batch with an unknown command rejects too, without consuming numbers for a later handshake
+  // 含未知命令的批量请求同样会拒绝，且不会为后续握手消耗序号
   await client.front.open('UpCmdLogin', { openId: 'o' });
   await assert.rejects(client.front.batch([{ cmd: 'UpCmdIdleBonusInfo' }, { cmd: 'UpCmdNope' }]), /unknown HTTP command/);
   await client.front.send('UpCmdIndex');

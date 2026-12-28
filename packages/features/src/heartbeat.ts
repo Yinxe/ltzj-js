@@ -1,16 +1,16 @@
-// `UpCmdHeartbeat` as `NetConnectionCloverFront` sends it: every 10 s once `DownCmdLogin` has
-// opened the front connection, over the same sequence counter as every other request.
+// `NetConnectionCloverFront` 发送的 `UpCmdHeartbeat`：`DownCmdLogin` 打开前置连接后每 10 秒
+// 一次，使用与其他请求相同的序列计数器。
 
 import { EventEmitter } from 'node:events';
 import { describeFailure, ProtocolError, type GameResponse, type ProtocolClient, type RequestInput } from '@ltzj/protocol';
 import type { Logger } from './log/types.ts';
 
-/** The running value of the ns wasm; `@ltzj/ns` satisfies it. */
+/** ns wasm 的运行时值；`@ltzj/ns` 满足该接口。 */
 export interface NsRuntime {
   n(): number;
 }
 
-/** `M.ts`: the last values of `ns.n()`, 5 of them. */
+/** `M.ts`：`ns.n()` 的最后若干个值，共 5 个。 */
 export class SomeDataRing {
   readonly capacity: number;
   #items: number[] = [];
@@ -29,10 +29,10 @@ export class SomeDataRing {
   }
 }
 
-/** `NetConstant.FRONT_HEART_INTERNAL_SECS` and `FRONT_HEART_TIMEOUT_SECS` */
+/** `NetConstant.FRONT_HEART_INTERNAL_SECS` 和 `FRONT_HEART_TIMEOUT_SECS`。 */
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const HEARTBEAT_TIMEOUT_MS = 30_000;
-/** The server answer `head.success: false, head.state: 16` ("会话已失效，请重新登录"): log in again. */
+/** 服务器响应 `head.success: false, head.state: 16`（"会话已失效，请重新登录"）：需要重新登录。 */
 export const HEARTBEAT_SESSION_EXPIRED_STATE = 16;
 
 export interface HeartbeatTimers {
@@ -40,7 +40,7 @@ export interface HeartbeatTimers {
   clear(handle: unknown): void;
 }
 
-/** `unref`ed, so that a heartbeat alone does not keep a process alive. */
+/** 已 `unref`，因此仅有心跳不会让进程保持存活。 */
 export const defaultTimers: HeartbeatTimers = {
   set: (callback, delayMs) => {
     const handle = setTimeout(callback, delayMs);
@@ -53,17 +53,17 @@ export const defaultTimers: HeartbeatTimers = {
 export interface HeartbeatOptions {
   intervalMs?: number;
   timeoutMs?: number;
-  /** `Common.debug`, the flag after the ring; false in release builds. */
+  /** `Common.debug`，环之后的标志位；发布版本中为 false。 */
   debug?: boolean;
-  /** `PrivilegeCardMgr.skipAD`, the second flag after the ring. */
+  /** `PrivilegeCardMgr.skipAD`，环之后的第二个标志位。 */
   skipAd?: boolean;
-  /** The three `GalaxyBattleModelData` switches; false unless the player is in 星系争夺战. */
+  /** `GalaxyBattleModelData` 的三个开关；玩家不在星系争夺战中时为 false。 */
   galaxy?: { sync?: boolean; equip?: boolean; fight?: boolean };
-  /** For tests; default the global timers. */
+  /** 用于测试；默认使用全局定时器。 */
   timers?: HeartbeatTimers;
 }
 
-/** `MessageMainData`: the highest id of every message list, so that the server only sends what is new. */
+/** `MessageMainData`：每个消息列表的最大 id，以便服务器只发送新内容。 */
 export interface MessageIds {
   /** `notices` */
   maxSysNoticeId: number;
@@ -76,16 +76,16 @@ export interface MessageIds {
 }
 
 export interface TimeoutInfo {
-  /** Heartbeats that were sent and never answered. */
+  /** 已发送但从未收到响应的心跳数。 */
   outstanding: number;
 }
 
 export interface HeartbeatEvents {
   tick: (info: { sent: number; outstanding: number }) => void;
   response: (response: GameResponse) => void;
-  /** `NetConnection`: “因心跳超时而断开连接”. The heartbeat has stopped when this fires. */
+  /** `NetConnection`：“因心跳超时而断开连接”。触发时心跳已经停止。 */
   timeout: (info: TimeoutInfo) => void;
-  /** The server answered the heartbeat with state 16 (“会话已失效，请重新登录”). The heartbeat has stopped. */
+  /** 服务器以状态 16 响应心跳（“会话已失效，请重新登录”）。心跳已停止。 */
   sessionExpired: (response: GameResponse) => void;
 }
 
@@ -123,17 +123,17 @@ export class Heartbeat {
     return this.running;
   }
 
-  /** Heartbeats sent since `start()`. */
+  /** 自 `start()` 以来已发送的心跳数。 */
   get sent(): number {
     return this.sentCount;
   }
 
-  /** Heartbeats that got a response since `start()`, a rejection included. */
+  /** 自 `start()` 以来收到响应的心跳数，包括被拒绝的。 */
   get received(): number {
     return this.receivedCount;
   }
 
-  /** Sent and not answered. */
+  /** 已发送但未收到响应。 */
   get outstanding(): number {
     return this.sentCount - this.receivedCount;
   }
@@ -146,9 +146,9 @@ export class Heartbeat {
   }
 
   /**
-   * `NetConnectionCloverFront.createHeartBeatRequest` + `addSomeData`: one `ns.n()` per heartbeat
-   * goes through the ring, and the ring is followed by the two flags. `data1` is the native
-   * collector's queue, empty unless the server switched the collector on.
+   * `NetConnectionCloverFront.createHeartBeatRequest` + `addSomeData`：每个心跳的一次 `ns.n()`
+   * 会经过环，环之后跟着两个标志位。`data1` 是原生采集器的队列，
+   * 除非服务器启用了采集器，否则为空。
    */
   buildInput(): RequestInput {
     this.ring.push(this.ns.n());
@@ -166,15 +166,15 @@ export class Heartbeat {
     };
   }
 
-  /** `setDoHeartbeat(true, 10, 30)` after `DownCmdLogin`. */
+  /** 在 `DownCmdLogin` 之后调用 `setDoHeartbeat(true, 10, 30)`。 */
   start(): void {
     if (this.running) return;
     if (!this.protocol.front.isOpen) throw new Error('the heartbeat needs an open front connection: log in first');
     this.running = true;
     this.sentCount = 0;
     this.receivedCount = 0;
-    // by its first heartbeat the game's ring is full: EA.ts consumed `ns.n()` for every numeric
-    // property it wrapped when the modules loaded
+    // 到第一次心跳时，游戏的环已经满了：模块加载时 EA.ts
+    // 为它包装的每个数值属性都消耗了 `ns.n()`
     while (this.ring.current().length < this.ring.capacity) this.ring.push(this.ns.n());
     this.nextAt = this.protocol.clock.localNow();
     this.log.info('heartbeat started', { event: 'heartbeat.start', data: { intervalMs: this.intervalMs, timeoutMs: this.timeoutMs } });
@@ -189,14 +189,14 @@ export class Heartbeat {
     this.log.info('heartbeat stopped', { event: 'heartbeat.stop', data: { sent: this.sentCount, received: this.receivedCount } });
   }
 
-  /** One heartbeat right away, on the front connection's counter. */
+  /** 立即在前置连接的计数器上发送一次心跳。 */
   async once(): Promise<GameResponse> {
     const response = await this.protocol.front.send('UpCmdHeartbeat', this.buildInput());
     this.observe(response);
     return response;
   }
 
-  /** `MessageMainData.addXxxMessages`: keep the highest id of each list. Returns how many messages were seen. */
+  /** `MessageMainData.addXxxMessages`：保留每个列表的最大 id。返回看到的消息数量。 */
   observe(data: Record<string, unknown>): number {
     let seen = 0;
     const take = (list: unknown, key: keyof MessageIds): void => {
@@ -224,9 +224,9 @@ export class Heartbeat {
   }
 
   /**
-   * One tick of `NetConnection.updateConnectionState`: a heartbeat goes out every `intervalMs`
-   * whether or not the previous one was answered — that is how several can be outstanding — and
-   * once `(sent − received) × intervalMs ≥ timeoutMs` the connection is given up.
+   * `NetConnection.updateConnectionState` 的一个 tick：无论上一个心跳是否收到响应，每隔 `intervalMs`
+   * 都会发出一个心跳——这就是为什么可以同时有多个未响应——一旦
+   * `(sent − received) × intervalMs ≥ timeoutMs` 就放弃连接。
    */
   private tick(): void {
     if (!this.running) return;
@@ -253,7 +253,7 @@ export class Heartbeat {
       this.listeners.emit('response', response);
     } catch (err) {
       if (err instanceof ProtocolError) {
-        // the server did answer; a rejected heartbeat is its error, not a lost connection
+        // 服务器确实响应了；被拒绝的心跳是它的错误，而不是连接丢失
         this.receivedCount += 1;
         if (err.code === HEARTBEAT_SESSION_EXPIRED_STATE && err.response.head?.success === false) {
           this.stop();

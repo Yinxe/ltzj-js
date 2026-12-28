@@ -1,5 +1,5 @@
-// One line per request on stderr; API calls are also published as `request` events for the browsers.
-// Plus the two cross-cutting pieces the routes need: the typed context and the session middleware.
+// 每个请求向 stderr 输出一行；API 调用还会作为 `request` 事件发布给浏览器。
+// 另外还有路由需要的两个横切部分：类型化上下文和会话中间件。
 
 import { getCookie } from 'hono/cookie';
 import type { MiddlewareHandler } from 'hono';
@@ -10,10 +10,10 @@ import type { RequestEventData, User } from '../shared/schemas.ts';
 
 export type Note = (line: string) => void;
 
-/** The Variables every handler may rely on. */
+/** 每个处理器都可以依赖的 Variables。 */
 export interface AppEnv {
   Variables: {
-    /** The signed-in user, resolved from the session cookie; undefined for anonymous requests. */
+    /** 已登录用户，由会话 Cookie 解析；匿名请求为 undefined。 */
     user?: User;
   };
 }
@@ -22,10 +22,10 @@ export const SESSION_COOKIE = 'ltzj_session';
 
 export const isApiPath = (path: string): boolean => path === '/api' || path.startsWith('/api/');
 
-/** The event stream itself is left out: it would report its own start for as long as it stays open. */
+/** 事件流本身排除在外：它会持续报告自己的启动，只要它一直打开。 */
 const QUIET_PATHS: ReadonlySet<string> = new Set(['/api/events', '/api/game/events']);
 
-/** Resolves the session cookie to a user (or not) before every API request. */
+/** 在每个 API 请求前将会话 Cookie 解析为用户（或解析不到）。 */
 export function sessionAuth(store: Store): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const token = getCookie(c, SESSION_COOKIE);
@@ -43,7 +43,7 @@ export function requestLog(bus: EventBus, note: Note): MiddlewareHandler {
     const path = c.req.path;
     const status = c.res.status;
     note(`${method} ${path} ${status} ${durationMs} ms`);
-    // only the API: pages and their assets would drown the interesting calls in the browser's stream
+    // 仅限 API：页面及其资源会在浏览器的流中淹没真正值得关注的调用
     if (isApiPath(path) && !QUIET_PATHS.has(path)) bus.publish<RequestEventData>('request', { method, path, status, durationMs });
   };
 }

@@ -1,5 +1,5 @@
-// The 兑换码 store behind the overview card: what localStorage holds, how a new fetch is folded
-// in without duplicates, and how copied codes are remembered. Pure functions, no DOM.
+// 总览卡片背后的 兑换码 存储：localStorage 中保存的内容、新的获取结果如何无重复地合并，
+// 以及已复制的兑换码如何记录。纯函数，无 DOM。
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -66,7 +66,7 @@ test('parseStore: invalid and repeated entries are dropped, valid ones kept', ()
     updatedAtText: '2026/12/27',
     codes: [
       good,
-      { ...good }, // same code again: one copy only
+      { ...good }, // 同一兑换码再次出现：只保留一份
       { ...good, code: 'bad-rewards', rewards: [{ name: '钻石', amount: 'a lot' }] },
       { ...good, code: '', },
       'not an entry',
@@ -91,7 +91,7 @@ test('mergeCdkeys: dedupes by code, updates known codes, keeps firstSeenAt and u
       [
         cdkey('B', { rewards: [{ name: '金币', amount: 5000 }], isNew: true }),
         cdkey('C'),
-        cdkey('C'), // the source repeating itself must not duplicate either
+        cdkey('C'), // 源数据自身重复也不得产生重复项
       ],
       '2026/12/28',
     ),
@@ -126,17 +126,17 @@ test('markCdkeyUsed: the first copy is remembered, later copies and unknown code
 test('partitionCdkeys: active is limited-time and unexpired, latest expiry first; permanent ones live in history', () => {
   const dated = (code: string, endsAt: number) =>
     cdkey(code, { expiry: { permanent: false, text: `until ${endsAt}`, endsAt } });
-  const A = cdkey('A'); // permanent, still listed → history
-  const B = dated('B', 10_000); // listed but expired at `now` → history
-  const C = cdkey('C'); // permanent, dropped from the list → history
-  const D = dated('D', 30_000); // listed, sooner expiry → active after E
-  const E = dated('E', 50_000); // listed, latest expiry → active first
-  const F = cdkey('F', { expiry: { permanent: false, text: '' } }); // no readable date → active last
+  const A = cdkey('A'); // 永久，仍在列表中 → 历史
+  const B = dated('B', 10_000); // 在列表中但到 `now` 时已过期 → 历史
+  const C = cdkey('C'); // 永久，已从列表移除 → 历史
+  const D = dated('D', 30_000); // 在列表中，较早到期 → 排在 E 之后的可用项
+  const E = dated('E', 50_000); // 在列表中，最晚到期 → 可用项首个
+  const F = cdkey('F', { expiry: { permanent: false, text: '' } }); // 无可读日期 → 可用项末尾
   let store = mergeCdkeys(emptyStore(), list([A, B, C, D, E, F]), 1000);
   store = markCdkeyUsed(store, 'D', 1500);
   store = mergeCdkeys(store, list([E, F, D, A, B], '2026/12/27'), 2000);
 
-  const now = 20_000; // past B's endsAt
+  const now = 20_000; // 已过 B 的 endsAt
   const { active, history } = partitionCdkeys(store, list([E, F, D, A, B]), now);
   assert.deepEqual(active.map((entry) => entry.code), ['E', 'D', 'F'], 'latest expiry first, unknown date last; used D is still copyable');
   assert.deepEqual(history.map((entry) => entry.code), ['A', 'B', 'C'], 'permanent A, expired B, then delisted C (last seen 1000)');
@@ -150,9 +150,9 @@ test('partitionCdkeys: codes the source marks new are pinned to the top of their
   const dated = (code: string, endsAt: number, isNew = false) =>
     cdkey(code, { isNew, expiry: { permanent: false, text: `until ${endsAt}`, endsAt } });
   const A = dated('A', 50_000);
-  const B = dated('B', 30_000, true); // new and earlier expiry: pinned above A
+  const B = dated('B', 30_000, true); // 新增且更早到期：置顶于 A 之上
   const C = dated('C', 40_000);
-  const D = cdkey('D', { isNew: true }); // new permanent: pinned at the top of history
+  const D = cdkey('D', { isNew: true }); // 新增的永久码：置顶于历史列表
   const E = cdkey('E');
   const F = dated('F', 10_000);
   const store = mergeCdkeys(emptyStore(), list([A, B, C, D, E, F]), 1000);

@@ -1,6 +1,6 @@
 /**
- * LZ4 frame decoder and xxh32, in pure Node. This is the container format of the game's hot update
- * packages (`diff-pkg/<from>-<to>.diff`): an LZ4 frame whose content is a tar archive.
+ * 纯 Node 实现的 LZ4 frame 解码器和 xxh32。这是游戏热更新包
+ * （`diff-pkg/<from>-<to>.diff`）的容器格式：一个内容为 tar 归档的 LZ4 frame。
  *
  *   import { Xxh32, Lz4FrameDecoder } from './lz4.mjs'
  *
@@ -8,12 +8,12 @@
  *   for await (const chunk of fs.createReadStream(file)) dec.push(chunk);
  *   dec.end();
  *
- * The game decodes the same format in `lz4.js` (JS fallback) or in a native library
- * (`NativeHudec`); only the format is reimplemented here, none of their code.
+ * 游戏在 `lz4.js`（JS 回退）或原生库（`NativeHudec`）中解码相同格式；
+ * 这里只重新实现了该格式，未使用它们的任何代码。
  *
- * Frame layout (https://github.com/lz4/lz4/blob/dev/doc/lz4_Frame_format.md):
+ * Frame 布局（https://github.com/lz4/lz4/blob/dev/doc/lz4_Frame_format.md）：
  *   magic 0x184D2204 | FLG BD [dict id] HC | { block size u32, block [, block checksum] }* 0 | [content checksum]
- * Every integer is little-endian; a block size with the top bit set marks an uncompressed block.
+ * 所有整数均为小端；块大小的最高位被置位时表示未压缩块。
  */
 
 const FRAME_MAGIC = 0x184d2204;
@@ -28,7 +28,7 @@ const P5 = 374761393;
 const rotl = (x, r) => ((x << r) | (x >>> (32 - r))) >>> 0;
 const mul = (a, b) => Math.imul(a, b) >>> 0;
 
-/** xxh32 with a 32-bit seed, incremental over `update()`; `digest()` may be called once. */
+/** 带 32 位种子的 xxh32，通过 `update()` 增量计算；`digest()` 只能调用一次。 */
 export class Xxh32 {
   constructor(seed = 0) {
     this.seed = seed >>> 0;
@@ -98,7 +98,7 @@ export class Xxh32 {
   }
 }
 
-/** Decode one LZ4 block into `dst` (at least blockMaxSize bytes); returns the number of bytes written. */
+/** 将一个 LZ4 块解码到 `dst`（至少 blockMaxSize 字节）；返回写入的字节数。 */
 export function decodeBlock(src, dst) {
   let s = 0;
   let d = 0;
@@ -117,7 +117,7 @@ export function decodeBlock(src, dst) {
     src.copy(dst, d, s, s + literals);
     s += literals;
     d += literals;
-    if (s === end) break; // the last run is literals only
+    if (s === end) break; // 最后一次 run 只有字面量
     const offset = src[s] | (src[s + 1] << 8);
     s += 2;
     if (offset === 0 || offset > d) throw new Error(`lz4 block: invalid match offset ${offset} at ${d}`);
@@ -131,7 +131,7 @@ export function decodeBlock(src, dst) {
     }
     const from = d - offset;
     if (offset >= match) {
-      dst.copy(dst, d, from, from + match); // Buffer.copy is memmove, overlap-safe
+      dst.copy(dst, d, from, from + match); // Buffer.copy 是 memmove，重叠安全
     } else {
       for (let i = 0; i < match; i++) dst[d + i] = dst[from + i];
     }
@@ -141,8 +141,8 @@ export function decodeBlock(src, dst) {
 }
 
 /**
- * Streaming frame decoder. `onData` receives each decoded block as a Buffer view that is only
- * valid until the next call; copy it if it must outlive that. `end()` must be called at EOF.
+ * 流式 frame 解码器。`onData` 接收每个解码块，它是仅在下次调用前有效的 Buffer 视图；
+ * 如果需要在其生命周期之后保留，请复制它。必须在 EOF 时调用 `end()`。
  */
 export class Lz4FrameDecoder {
   constructor(onData) {
@@ -152,14 +152,14 @@ export class Lz4FrameDecoder {
     this.blockChecksum = false;
     this.contentChecksum = false;
     this.blockMax = 0;
-    this.window = null; // scratch buffer for one decoded block
+    this.window = null; // 用于一个解码块的临时缓冲区
     this.hash = null;
     this.descriptor = null;
     this.blocks = 0;
     this.bytes = 0;
   }
 
-  /** Take `n` bytes if available: returns a view, or null (storing the rest) when short. */
+  /** 若可用则取 `n` 个字节：返回一个视图；若不足则返回 null（保留剩余部分）。 */
   take(n) {
     if (this.pending.length < n) return null;
     const view = this.pending.subarray(0, n);
@@ -178,7 +178,7 @@ export class Lz4FrameDecoder {
           if (magic === FRAME_MAGIC) {
             this.state = 'flg';
           } else if ((magic & 0xfffffff0) >>> 0 === SKIPPABLE_MAGIC) {
-            this.state = 'skipSize'; // skippable frame: a size and that many ignored bytes
+            this.state = 'skipSize'; // 可跳过 frame：一个大小和相应数量被忽略的字节
           } else {
             throw new Error(`not an LZ4 frame (magic 0x${magic.toString(16)})`);
           }
@@ -208,7 +208,7 @@ export class Lz4FrameDecoder {
           const sizeId = (b[1] >> 4) & 7;
           if (!BLOCK_MAX_SIZE[sizeId]) throw new Error(`lz4 frame: invalid block max size id ${sizeId}`);
           this.blockMax = BLOCK_MAX_SIZE[sizeId];
-          this.descriptor = Buffer.from(b); // FLG BD, then dict id and HC follow
+          this.descriptor = Buffer.from(b); // FLG BD，随后是 dict id 和 HC
           this.state = 'descriptor';
           break;
         }
@@ -247,7 +247,7 @@ export class Lz4FrameDecoder {
         case 'blockChecksum': {
           const b = this.take(4);
           if (!b) return;
-          // verified below in decode() for the block just emitted
+          // 在 decode() 中为刚刚输出的块进行校验
           if (this.lastBlockChecksum !== b.readUInt32LE(0)) throw new Error('lz4 frame: block checksum mismatch');
           this.state = 'blockSize';
           break;
@@ -294,7 +294,7 @@ export class Lz4FrameDecoder {
   }
 }
 
-/** Convenience: decode a complete frame held in memory. */
+/** 便捷方法：解码内存中的完整 frame。 */
 export function decodeFrame(buffer) {
   const parts = [];
   const decoder = new Lz4FrameDecoder((data) => parts.push(Buffer.from(data)));

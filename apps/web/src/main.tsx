@@ -1,4 +1,4 @@
-// The entry of the console: React 19, one query client, and the routes of App.tsx.
+// 控制台入口：React 19、一个 query client，以及 App.tsx 中的路由。
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';

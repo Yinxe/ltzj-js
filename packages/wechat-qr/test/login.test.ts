@@ -8,7 +8,7 @@ import { DEFAULT_WECHAT_APP_ID, POLL_RETRY_DELAY_MS, WeChatQrLogin, type QrCodeE
 import { qrSignature } from '../src/wechat.ts';
 import { hang, json, stubFetch, until } from './helpers.ts';
 
-// the QR image and what it encodes; see image.test.ts
+// 二维码图片及其编码内容；见 image.test.ts
 const FIXTURE = new Uint8Array(readFileSync(new URL('./fixtures/confirm.jpg', import.meta.url)));
 const UUID = '081jabcdefghjll2z';
 const TEXT = `https://open.weixin.qq.com/connect/confirm?uuid=${UUID}`;
@@ -26,14 +26,14 @@ const endedWith = (code: QrLoginErrorCode, status?: number) => (err: unknown): b
   err instanceof QrLoginError && err.code === code && (status === undefined || err.status === status);
 
 interface Script {
-  /** `wx_errcode`s of the polls in order, the last one repeating; `down` loses the connection, `hang` never answers. */
+  /** 按顺序排列的各次轮询 `wx_errcode`，最后一个会重复；`down` 表示连接断开，`hang` 表示永不响应。 */
   polls: Array<number | 'down' | 'hang'>;
   ticket?: Record<string, unknown>;
   user?: Record<string, unknown>;
   qr?: Record<string, unknown>;
 }
 
-/** A UG server and a WeChat that answer as `script` says, plus what the login reports. */
+/** 按 `script` 应答的 UG 服务器和微信，以及登录报告的内容。 */
 function world(script: Script): {
   calls: ReturnType<typeof stubFetch>['calls'];
   events: { qrcode: QrCodeEvent[]; scanned: number };
@@ -89,12 +89,12 @@ test('the whole flow: ticket, QR code, polls, wxLogin', async () => {
     `GET long.open.weixin.qq.com${POLL_PATH}`,
     'POST ugsrv.example/user/wxLogin',
   ]);
-  // requireQRCode: the ticket signs the QR request
+  // requireQRCode：ticket 为二维码请求签名
   assert.deepEqual(Object.fromEntries(calls[1]?.url.searchParams ?? []), {
     appid: DEFAULT_WECHAT_APP_ID, noncestr: 'AAAAAAAA', timestamp: '1700000000', scope: 'snsapi_userinfo',
     signature: qrSignature(DEFAULT_WECHAT_APP_ID, 'AAAAAAAA', TICKET, '1700000000'),
   });
-  // `last` is the status of the poll before; the first poll has none
+  // `last` 是上一次轮询的状态；第一次轮询没有
   assert.deepEqual(calls.slice(2, 5).map((call) => call.url.searchParams.get('last')), [null, '408', '404']);
   assert.deepEqual(Object.fromEntries(calls[5]?.body ?? []), {
     deviceID: 'device1', code: 'WXCODE', channelID: '0', appID: '2', timestamp: '1700000000',
@@ -107,10 +107,10 @@ test('the whole flow: ticket, QR code, polls, wxLogin', async () => {
   assert.ok(code);
   assert.equal(code.uuid, UUID);
   assert.equal(code.appName, '雷霆战机集结');
-  // the image goes out as it came, for a browser
+  // 图片原样输出，供浏览器使用
   assert.deepEqual(code.image, FIXTURE);
   assert.equal(code.dataUrl, `data:image/jpeg;base64,${Buffer.from(FIXTURE).toString('base64')}`);
-  // and read, for a terminal: the text is encoded again for it, 37 modules at level M
+  // 并为终端读取而再次编码为文本：M 级纠错下为 37 个模块
   assert.equal(code.url, TEXT);
   assert.equal(code.error, undefined);
   assert.equal(code.terminal?.split('\n').length, Math.ceil((37 + 8) / 2));
@@ -125,12 +125,12 @@ test('how the flow ends early', async () => {
   await assert.rejects(world({ polls: [], qr: { errcode: 40013, errmsg: 'invalid appid' } }).make().obtainLoginResult(),
     endedWith('qrcode-failed', 40013));
   await assert.rejects(world({ polls: [], ticket: { code: 1, msg: 'not allowed' } }).make().obtainLoginResult(), endedWith('ticket'));
-  // `PhoneLoginFragment`: a ticket that is empty is a fetch error too
+  // `PhoneLoginFragment`：空 ticket 同样是获取错误
   await assert.rejects(world({ polls: [], ticket: { code: 0 } }).make().obtainLoginResult(), endedWith('ticket'));
   await assert.rejects(world({ polls: [405], user: { code: 1, msg: 'code used' } }).make().obtainLoginResult(), endedWith('ug-login', 1));
   await assert.rejects(world({ polls: [405], user: { code: 0, data: { name: 'no uid' } } }).make().obtainLoginResult(), endedWith('ug-login'));
 
-  // a refused ticket ends the flow with the first call
+  // ticket 被拒绝时，流程在第一次调用后就结束
   const refused = world({ polls: [405], ticket: { code: 1, msg: 'not allowed' } });
   await assert.rejects(refused.make().obtainLoginResult(), (err: unknown) =>
     err instanceof QrLoginError && err.cause instanceof UgApiError && err.cause.code === 1);
@@ -159,7 +159,7 @@ test('cancel() stops a running login, as stopAuth does', async () => {
   qr.cancel();
   await assert.rejects(pending, endedWith('stopped'));
 
-  // afterwards a new login can run (it is cancelled while it waits for its first answer)
+  // 之后可以再运行一次新登录（它在等待第一次应答时被取消）
   const again = qr.obtainLoginResult();
   await until(() => calls.length >= 4);
   qr.cancel();
@@ -205,7 +205,7 @@ test('the device id comes from the option or is new; the channel id defaults to 
   assert.match(generated ?? '', /^[0-9a-f]{32}$/);
   assert.notEqual((await sent({})).deviceId, generated, 'no stored id: a fresh one each login');
 
-  // `XSDK_CHANNEL_ID` is absent from this game's manifest
+  // 此游戏的 manifest 中没有 `XSDK_CHANNEL_ID`
   assert.equal((await sent({})).channelId, '0');
   assert.deepEqual(await sent({ deviceId: 'd', channelId: 7 }), { deviceId: 'd', channelId: '7' });
 });

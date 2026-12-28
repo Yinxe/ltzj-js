@@ -1,4 +1,4 @@
-// The game version and the protocol head version, straight from the packaged catalog (no network).
+// 游戏版本与协议头版本，直接来自打包的目录（无需网络）。
 
 import { useQuery } from '@tanstack/react-query';
 import { Rocket, Server } from 'lucide-react';

@@ -1,5 +1,5 @@
-// How a registration code reaches its user: real mail over SMTP (nodemailer, loaded lazily so
-// an unconfigured server pays nothing for it), or the development fallback that logs the code.
+// 注册验证码如何送达用户：通过 SMTP 的真实邮件（nodemailer，延迟加载，因此未配置的
+// 服务器不为其付出任何代价），或记录验证码的开发回退实现。
 
 import type { Transporter } from 'nodemailer';
 import type { Note } from './middleware.ts';
@@ -13,9 +13,9 @@ export interface SmtpConfig {
 }
 
 export interface Mailer {
-  /** `smtp` once `LTZJ_WEB_SMTP_*` is set; `dev` means the code is logged and returned as devCode. */
+  /** 设置 `LTZJ_WEB_SMTP_*` 后为 `smtp`；`dev` 表示验证码会被记录并作为 devCode 返回。 */
   readonly mode: 'smtp' | 'dev';
-  /** Sends the code. Throws when SMTP was configured but the mail could not go out. */
+  /** 发送验证码。已配置 SMTP 但邮件发不出去时抛出异常。 */
   sendCode(email: string, code: string): Promise<void>;
 }
 
@@ -43,7 +43,7 @@ export function createMailer(options: { smtp?: SmtpConfig }, note: Note): Mailer
     try {
       return await transportPromise;
     } catch (error) {
-      transportPromise = undefined; // a failed dial-up should not be remembered forever
+      transportPromise = undefined; // 拨号失败不应被永久记住
       throw error;
     }
   };

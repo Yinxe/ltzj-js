@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Print the members of the game's string enums (`e("Name", function (e) { return e[e.A = 0] = "A", ... }({}))`).
+"""打印游戏字符串枚举的成员（`e("Name", function (e) { return e[e.A = 0] = "A", ... }({}))`）。
 
     python3 -I scripts/decrypt/bundle_enum.py BUNDLE Name [Name ...]
 
-A name that is not an enum in this build prints as `not found`; names are matched exactly.
-"""
+如果某个名字在当前版本里不是枚举，会输出 `not found`；名字按完全匹配处理。"""
 
 import re
 import sys

@@ -1,5 +1,5 @@
-// Test doubles for the client: a scripted `fetch` that records every call, and the list as RunJS
-// answered it.
+// 客户端的测试替身：记录每次调用的脚本化 `fetch`，以及 RunJS
+// 应答的列表。
 
 import { readFileSync } from 'node:fs';
 import type { Fetch } from '../src/types.ts';
@@ -13,7 +13,7 @@ export interface Call {
 
 export type Responder = (call: Call, index: number) => Response | Promise<Response> | undefined;
 
-/** A `fetch` that hands each request to `respond`; an answer it does not give is an empty `{`. */
+/** 把每个请求交给 `respond` 的 `fetch`；它未给出的响应为空对象 `{}`。 */
 export function stubFetch(respond: Responder): { fetch: Fetch; calls: Call[] } {
   const calls: Call[] = [];
   const fetch: Fetch = async (input, init) => {
@@ -37,16 +37,16 @@ export function text(body: string, status = 200): Response {
   return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
 }
 
-/** A request that never comes back, except through its signal. */
+/** 永远不会返回的请求，除非通过其 signal 中止。 */
 export function hang(signal: AbortSignal | null | undefined): Promise<Response> {
   return new Promise((_, reject) => {
     signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
 }
 
-/** `GET /transformer/project?id=e73c35` on 2026-12-26, with the owner's profile (nickname, username, avatar) blanked. */
+/** 2026-12-26 的 `GET /transformer/project?id=e73c35`，所有者的资料（昵称、用户名、头像）已清空。 */
 export const FIXTURE = readFileSync(new URL('./fixtures/project.json', import.meta.url), 'utf8');
-/** The JSON text in `data.js.source`. */
+/** `data.js.source` 中的 JSON 文本。 */
 export const SOURCE = (JSON.parse(FIXTURE) as { data: { js: { source: string } } }).data.js.source;
 
 export function projectAnswer(): Response {

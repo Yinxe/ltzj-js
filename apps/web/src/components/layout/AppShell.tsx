@@ -1,5 +1,5 @@
-// The frame every page sits in: the header with the navigation, the API status, the account area
-// and the theme toggle, and the content area below it.
+// 每个页面所处的框架：带导航的页头、API 状态、账号区域
+// 和主题切换，以及下方的内容区域。
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, Gamepad2, LayoutDashboard, LogIn, LogOut, Radio, ShieldCheck, Users, UserPlus } from 'lucide-react';
@@ -36,7 +36,7 @@ export function AppShell() {
   const logout = useMutation({
     mutationFn: api.auth.logout,
     onSuccess: () => {
-      // drop what was cached for the previous user (their game accounts and admin data)
+      // 清除为上一个用户缓存的内容（其游戏账号及管理员数据）
       queryClient.setQueryData(['me'], null);
       queryClient.removeQueries({ queryKey: ['game'] });
       queryClient.removeQueries({ queryKey: ['admin'] });

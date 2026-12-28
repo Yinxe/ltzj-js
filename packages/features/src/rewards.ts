@@ -1,14 +1,14 @@
-// The claim gate: whether the real client would send the claim for a reward, an action award or a
-// system message — decided from what the server already said (`DownCmdIndex`, heartbeat `sysMsgs`)
-// and the config tables, before anything goes out. It follows `RewardMgr`, `ActionAwardMgr` and
-// `MessageMgr`: the client only claims what it lists as claimable, and it only lists what the
-// config knows, whose progress is complete, whose function is unlocked and whose activity is open.
-// A request the client would not send can cost the account: the server answers it with state 172
-// 「功能尚未解锁」, 198 「活动尚未开启」, 464 「…活动已结束」, and may take it as a bot.
+// 领取门控：真实客户端是否会为某个奖励、行动奖励或系统消息发送领取请求——
+// 在发出任何请求前，根据服务器已经下发的数据（`DownCmdIndex`、心跳 `sysMsgs`）
+// 和配置表判断。它遵循 `RewardMgr`、`ActionAwardMgr` 和
+// `MessageMgr`：客户端只领取它列为可领取的项目，且只列出
+// 配置表认识、进度已完成、功能已解锁且活动已开启的项目。
+// 客户端不会发送的请求可能让账号付出代价：服务器会以状态 172
+// 「功能尚未解锁」、198「活动尚未开启」、464「…活动已结束」应答，并可能将其视为机器人。
 //
-// The verdict is `claimable` only when every one of those checks passed. Anything the console
-// cannot verify (an activity's state lives in a request this console does not send) is `unknown`,
-// and `unknown` is never claimed.
+// 只有上述所有检查都通过时，判定结果才是 `claimable`。控制台无法验证的任何内容
+// （活动状态存在于控制台不发送的请求中）都是 `unknown`，
+// 而 `unknown` 绝不会领取。
 
 import { convertStringToTimestamp } from './notice.ts';
 import type { GameTables, RewardTable } from './game-tables.ts';
@@ -16,38 +16,38 @@ import { SYSTEM_UNLOCK, type StageCounts, systemLock } from './unlock.ts';
 
 export type ClaimVerdict =
   | 'claimable'
-  /** The function behind it is locked for this player's stage progress (`SystemUnlockMgr`). */
+  /** 该功能对该玩家的关卡进度仍处于锁定状态（`SystemUnlockMgr`）。 */
   | 'locked'
   | 'notStarted'
   | 'ended'
-  /** Free again at a set time (`availableAt`): the cooldown of a free draw, of the idle bonus. */
+  /** 在设定时间（`availableAt`）重新免费：免费抽奖、闲置奖励的冷却。 */
   | 'cooldown'
-  /** The progress has not reached the reward's `maxNum`. */
+  /** 进度尚未达到奖励的 `maxNum`。 */
   | 'incomplete'
-  /** A pass tier that has not been bought. */
+  /** 尚未购买的战令档位。 */
   | 'notPurchased'
   | 'claimed'
-  /** Tied to something only the real client on its platform can do (add to desktop, a survey, …). */
+  /** 依赖于真实客户端在其平台上才能完成的操作（添加到桌面、问卷等）。 */
   | 'unsupported'
-  /** The item is already at its hold limit, so the client's own button refuses to send (`isTicketOverLimit`). */
+  /** 道具已达到持有上限，因此客户端自身的按钮拒绝发送（`isTicketOverLimit`）。 */
   | 'limit'
-  /** The console has no way to tell; not claimed. */
+  /** 控制台无法判断；不领取。 */
   | 'unknown';
 
 export interface ClaimJudgement {
   verdict: ClaimVerdict;
-  /** Why, in Chinese; absent for `claimable`. */
+  /** 原因，中文；`claimable` 时不存在。 */
   reason?: string;
 }
 
 const CLAIMABLE: ClaimJudgement = { verdict: 'claimable' };
 const CLAIMED: ClaimJudgement = { verdict: 'claimed' };
 
-/** `RewardType`: what `UpCmdGainReward.type` takes. */
+/** `RewardType`：`UpCmdGainReward.type` 的取值。 */
 export const REWARD_TYPE = { Task: 1, Achievement: 2, Activity: 3, Mars: 4 } as const;
 export type RewardType = (typeof REWARD_TYPE)[keyof typeof REWARD_TYPE];
 
-/** `ActionAwardType` (`ActionAward.ts`); type 6 has no name in the build's enum, its row is 星域每日燃料. */
+/** `ActionAwardType`（`ActionAward.ts`）；类型 6 在构建版枚举中没有名称，其配置行为星域每日燃料。 */
 export const ACTION_AWARD_TYPE = {
   None: 0,
   MoonGift: 1,
@@ -63,7 +63,7 @@ export const ACTION_AWARD_TYPE = {
   EnergyGift: 11,
 } as const;
 
-/** `MessageType` of the system messages: 0 cannot be gained, 11 and 15 belong to the gift tab. */
+/** 系统消息的 `MessageType`：0 不可领取，11 和 15 属于礼包页签。 */
 const MESSAGE_TYPE = { CannotGain: 0, SocialGift: 11, SkinShopGift: 15 } as const;
 /** `SystemMsgState`. */
 const MESSAGE_STATE = { HasGain: 0, HasNotGain: 1 } as const;
@@ -82,7 +82,7 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
 }
 
-/** `rewardStatePo.doing` / `finished` is `"taskIds#achievementIds#activityIds#marsIds"`. */
+/** `rewardStatePo.doing` / `finished` 的格式为 `"taskIds#achievementIds#activityIds#marsIds"`。 */
 function idsOf(value: unknown, segment: number): Set<number> {
   const ids = new Set<number>();
   const part = text(value).split('#')[segment];
@@ -94,14 +94,14 @@ function idsOf(value: unknown, segment: number): Set<number> {
   return ids;
 }
 
-/** `RewardMgr.checkRewardProgress`: the `collect` the server reports for a reward of a type. */
+/** `RewardMgr.checkRewardProgress`：服务器为某类型的奖励报告的 `collect`。 */
 function collectOf(list: unknown, type: RewardType, id: number): number | undefined {
   if (!Array.isArray(list)) return undefined;
   for (const entry of list) {
     if (!isRecord(entry)) continue;
     if (num(entry.sd_id) !== id) continue;
     const entryType = num(entry.type);
-    // the server numbers its types from 0 (`RewardServerType`) or from 1 (`RewardType`)
+    // 服务器对其类型从 0（`RewardServerType`）或从 1（`RewardType`）开始编号
     if (entryType === type || entryType === type - 1) return num(entry.collect);
   }
   return undefined;
@@ -116,31 +116,31 @@ function tableOf(tables: GameTables, type: RewardType): RewardTable | undefined 
   }
 }
 
-/** What `DownCmdIndex` says about the reward center. */
+/** `DownCmdIndex` 中关于奖励中心的数据。 */
 export interface RewardCenterData {
   /** `rewardStatePo.doing` */
   doing: unknown;
   /** `rewardStatePo.finished` */
   finished: unknown;
-  /** `rewardList`: `{ sd_id, type, state, collect }` per reward */
+  /** `rewardList`：每个奖励的 `{ sd_id, type, state, collect }` */
   list: unknown;
 }
 
-/** `RewardMgr`'s effective state after `checkRewardProgress` and `updateRewardDoing`. */
+/** `RewardMgr` 在 `checkRewardProgress` 和 `updateRewardDoing` 之后的有效状态。 */
 export interface RewardAnalysis {
-  /** Active ids per RewardType (1 Task, 2 Achievement, 3 Activity), after the client's updates. */
+  /** 客户端更新后，各 RewardType（1 任务，2 成就，3 活动）的进行中 id。 */
   doing: Record<RewardType, Set<number>>;
-  /** Finished (claimed) ids per RewardType, after state-1 full rewards move back to doing. */
+  /** 状态为 1 且已满的奖励移回进行中后，各 RewardType 的已完成（已领取）id。 */
   finished: Record<RewardType, Set<number>>;
-  /** `collect` per `"${type}:${id}"` from `rewardList`. */
+  /** 来自 `rewardList` 的每个 `"${type}:${id}"` 的 `collect`。 */
   collected: Map<string, number>;
 }
 
 /**
- * `NetHandleCloverImpl` on `DownCmdIndex`: `checkRewardProgress` moves every reward whose
- * `collect >= maxNum` and `state === 1` from `finished` to `doing`; then
- * `updateRewardDoing(Task / Achievement)` rebuilds those two lists from the config tables (not
- * finished, every front reward finished). Activity keeps the server's doing list.
+ * `NetHandleCloverImpl` 处理 `DownCmdIndex` 时：`checkRewardProgress` 会将所有
+ * `collect >= maxNum` 且 `state === 1` 的奖励从 `finished` 移到 `doing`；然后
+ * `updateRewardDoing(Task / Achievement)` 根据配置表重建这两个列表（未完成，且每个前置奖励都已完成）。
+ * 活动保留服务器的 doing 列表。
  */
 export function analyzeRewards(tables: GameTables, data: RewardCenterData): RewardAnalysis {
   const sets = (): Record<RewardType, Set<number>> => ({
@@ -192,12 +192,12 @@ export function analyzeRewards(tables: GameTables, data: RewardCenterData): Rewa
 }
 
 /**
- * The reward center (`RewardMgr`): a reward is claimed when the config knows it, the client's
- * effective doing list has it, every reward it depends on is finished and its `collect` has
- * reached `maxNum`.
+ * 奖励中心（`RewardMgr`）：当配置表认识该奖励、客户端有效的 doing 列表包含它、
+ * 它依赖的所有奖励都已完成，且 `collect` 达到 `maxNum` 时，
+ * 判定为可领取。
  */
 export function judgeReward(tables: GameTables, type: RewardType, id: number, data: RewardCenterData, now: number): ClaimJudgement {
-  // Mars rewards never reach the client's doing map in this build (`_rewardTypeMap` has no Mars)
+  // 此构建版中火星奖励永远不会进入客户端的 doing 映射（`_rewardTypeMap` 没有 Mars）
   if (type === REWARD_TYPE.Mars) {
     return { verdict: 'unsupported', reason: '火星奖励不在奖励中心领取' };
   }
@@ -208,12 +208,12 @@ export function judgeReward(tables: GameTables, type: RewardType, id: number, da
   }
   const analysis = analyzeRewards(tables, data);
   if (analysis.finished[type].has(id)) return CLAIMED;
-  // `getNewRewardsArray`: a reward shows once every reward in its `frontIdList` is finished
+  // `getNewRewardsArray`：当 `frontIdList` 中的每个奖励都已完成时，奖励才显示
   const front = row.front.find((frontId) => table[String(frontId)] === undefined || !analysis.finished[type].has(frontId));
   if (front !== undefined) return { verdict: 'unknown', reason: `前置奖励 #${front} 尚未领取` };
   if (!analysis.doing[type].has(id)) return { verdict: 'unknown', reason: '服务器没有把它列为进行中' };
   if (row.max <= 0) return { verdict: 'unknown', reason: '配置表里没有这个奖励的进度上限' };
-  // `RewardTaskData` starts at curNum 0; a row the server's rewardList omits simply has 0.
+  // `RewardTaskData` 的 curNum 从 0 开始；服务器 rewardList 中省略的行就是 0。
   const collect = analysis.collected.get(`${type}:${id}`) ?? 0;
   if (collect < row.max) {
     return { verdict: 'incomplete', reason: `进度 ${collect}/${row.max}${row.vip > 0 ? `，VIP${row.vip} 专属` : ''}` };
@@ -222,7 +222,7 @@ export function judgeReward(tables: GameTables, type: RewardType, id: number, da
   return window ?? CLAIMABLE;
 }
 
-/** `RewardActivityData`'s time window, when the row has one. */
+/** `RewardActivityData` 的时间窗口（当配置行有时）。 */
 function timeWindow(begin: string | undefined, end: string | undefined, now: number): ClaimJudgement | undefined {
   const beginAt = convertStringToTimestamp(begin) * 1000;
   if (beginAt > 0 && now < beginAt) return { verdict: 'notStarted', reason: `${begin} 开启` };
@@ -231,13 +231,13 @@ function timeWindow(begin: string | undefined, end: string | undefined, now: num
   return undefined;
 }
 
-/** One `actionAwards` entry of `DownCmdIndex`: `actionId`, `status` (0 unclaimed, 1 claimed). */
+/** `DownCmdIndex` 中的一个 `actionAwards` 条目：`actionId`、`status`（0 未领取，1 已领取）。 */
 export interface ActionAwardState {
   actionId: number;
   status: unknown;
 }
 
-/** How many of a bag item the index holds (`TowerModelData.getTicketNum` reads the item's num). */
+/** index 中持有的某个背包道具数量（`TowerModelData.getTicketNum` 读取道具的 num）。 */
 function bagItemCount(index: unknown, item: { type: number; id: number; star: number; level: number }): number {
   if (!isRecord(index) || !Array.isArray(index.items)) return 0;
   for (const raw of index.items) {
@@ -251,17 +251,17 @@ function bagItemCount(index: unknown, item: { type: number; id: number; star: nu
 
 const ACTIVITY_DATA_NEEDED = '是否可领取取决于活动是否开放，而活动状态要进入对应界面才会拉取，控制台没有这些数据';
 
-/** A gift's stage lock, or `undefined` when the function is open. */
+/** 礼包的关卡锁定，功能开放时为 `undefined`。 */
 function lockedReason(system: number, counts: StageCounts, tables: GameTables, label: string): ClaimJudgement | undefined {
   const lock = systemLock(tables, system, counts);
   return lock.locked ? { verdict: 'locked', reason: `${label}：${lock.tip}` } : undefined;
 }
 
 /**
- * An action award (`ActionAwardMgr` and the UIs that claim them). Each type is claimed from inside
- * its own feature, after that feature checked its own preconditions: the function is unlocked, the
- * activity is open right now (server data), the platform action was done. Only what the console
- * can check itself is `claimable`.
+ * 行动奖励（`ActionAwardMgr` 及领取它们的 UI）。每种类型都在各自功能内领取，
+ * 前提是该功能已经检查过自己的前置条件：功能已解锁、活动当前已开启
+ * （服务器数据）、平台操作已完成。只有控制台自己能检查的部分
+ * 才是 `claimable`。
  */
 export function judgeActionAward(
   tables: GameTables, award: ActionAwardState, counts: StageCounts, now: number, index?: unknown,
@@ -271,7 +271,7 @@ export function judgeActionAward(
   if (num(award.status) !== 0) return CLAIMED;
   const id = award.actionId;
   switch (row.type) {
-    // `UIThreeBodyPilotPreview`: unclaimed while the end time in `params` is not reached
+    // `UIThreeBodyPilotPreview`：未到 `params` 中的结束时间前不可领取
     case ACTION_AWARD_TYPE.ThreeBodyPilotPreviewReward: {
       const endAt = convertStringToTimestamp(row.params) * 1000;
       return endAt > 0 && now >= endAt ? { verdict: 'ended', reason: `活动已于 ${row.params} 结束` } : CLAIMABLE;
@@ -312,7 +312,7 @@ export function judgeActionAward(
   }
 }
 
-/** `PopupActionAward` and its Douyin / Alipay variants: claimed right after a platform action. */
+/** `PopupActionAward` 及其抖音 / 支付宝变体：在平台操作后立即领取。 */
 function platformAction(actionId: number): ClaimJudgement {
   const unsupported = (reason: string): ClaimJudgement => ({ verdict: 'unsupported', reason });
   switch (actionId) {
@@ -328,8 +328,8 @@ function platformAction(actionId: number): ClaimJudgement {
 }
 
 /**
- * A system message (`MessageMgr`, the message popup's 「领取」): every system message that can be
- * gained, is not gained yet and has not expired. The reward itself is only the server's to give.
+ * 系统消息（`MessageMgr`，消息弹窗的「领取」）：所有可领取、尚未领取且未过期的系统消息。
+ * 奖励本身只能由服务器发放。
  */
 export function judgeMail(message: Record<string, unknown>, now: number): ClaimJudgement {
   const state = num(message.state);

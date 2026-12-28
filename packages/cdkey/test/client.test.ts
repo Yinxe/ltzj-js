@@ -21,7 +21,7 @@ test('list reads the project and resolves its codes', async () => {
   assert.equal(calls.length, 1);
   const call = calls[0];
   assert.ok(call);
-  // a plain GET: nothing sent but what is asked for
+  // 普通 GET：只发送所请求的内容
   assert.equal(call.method, 'GET');
   assert.equal(call.url.href, PROJECT_URL);
   assert.equal(call.headers.get('accept'), 'application/json');
@@ -47,10 +47,10 @@ test('the project and the endpoint are options', async () => {
 test('what can go wrong', async () => {
   const project = (source: string) => json({ code: 0, data: { js: { source } } });
   const cases: [Responder, CdkeyErrorKind, number | undefined, RegExp][] = [
-    // RunJS says no, as HTTP 200
+    // RunJS 以 HTTP 200 表示拒绝
     [() => json({ code: 1, message: '项目不存在' }), 'source', 1, /项目不存在/],
     [() => json({ code: 2 }), 'source', 2, /code 2/],
-    // not the envelope, not the project, not the document
+    // 不是响应信封、不是项目、也不是文档
     [() => new Response('<!DOCTYPE html><html>RunJS</html>', { status: 200 }), 'parse', undefined, /not JSON/],
     [() => json({ data: {} }), 'parse', undefined, /no code/],
     [() => json({ code: 0, data: { title: 'no js' } }), 'parse', undefined, /no JS source/],
@@ -58,7 +58,7 @@ test('what can go wrong', async () => {
     [() => project('{not json'), 'parse', undefined, /not JSON/],
     [() => project('{"data":{}}'), 'parse', undefined, /no data list/],
     [() => project('{"data":[{"c":"ok"},{"r":["1"]}]}'), 'parse', undefined, /data\[1\] has no code/],
-    // the endpoint itself
+    // 端点本身
     [() => text('down', 502), 'http', 502, /HTTP 502/],
     [() => text('moved', 404), 'http', 404, /HTTP 404/],
     [() => new Response(null, { status: 304 }), 'http', 304, /HTTP 304/],
@@ -85,7 +85,7 @@ test('a stopped signal is the caller’s error, as it is', async () => {
   const pending = new CdkeyClient({ fetch }).list({ signal: controller.signal });
   const reason = new Error('enough');
   controller.abort(reason);
-  // the very error, not a `CdkeyError` around it
+  // 就是该错误本身，而不是包一层 `CdkeyError`
   await assert.rejects(pending, (err: unknown) => err === reason);
 });
 

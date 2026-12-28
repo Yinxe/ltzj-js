@@ -1,22 +1,22 @@
-// Why the list could not be read. The RunJS answer and the document inside it are written by
-// others, so both are checked: the server's `code` is `source`, anything that is not the shape
-// this package reads is `parse`.
+// 列表读取失败的原因。RunJS 的应答及其中的文档由他人编写，
+// 因此两者都会校验：服务端返回的 `code` 对应 `source`，不符合本包
+// 所读结构的内容对应 `parse`。
 
 export type CdkeyErrorKind =
-  /** The request did not get through, or the answer broke off. */
+  /** 请求未成功送达，或应答中断。 */
   | 'network'
-  /** No answer within the timeout. */
+  /** 超时内没有应答。 */
   | 'timeout'
-  /** A status other than 200: RunJS is down, or the endpoint has moved. */
+  /** 状态码不是 200：RunJS 宕机，或端点已迁移。 */
   | 'http'
-  /** RunJS answered `code` other than 0, as HTTP 200: `项目不存在` for an unknown or private project. */
+  /** RunJS 以 HTTP 200 返回了非 0 的 `code`：未知或私有项目的 `项目不存在`。 */
   | 'source'
-  /** Not the shape this package reads: not JSON, no `code`, no JS source, no `data` list, or a row without a code. */
+  /** 不符合本包所读的结构：不是 JSON、没有 `code`、没有 JS 源码、没有 `data` 列表，或某行没有 code。 */
   | 'parse';
 
 export class CdkeyError extends Error {
   readonly kind: CdkeyErrorKind;
-  /** HTTP status for `http`, RunJS's `code` for `source`. */
+  /** `http` 时为 HTTP 状态码，`source` 时为 RunJS 的 `code`。 */
   readonly code?: number;
 
   constructor(kind: CdkeyErrorKind, message: string, options: { code?: number; cause?: unknown } = {}) {
@@ -27,7 +27,7 @@ export class CdkeyError extends Error {
   }
 }
 
-/** One line for an error, whether or not it has a `code`. */
+/** 用于错误的一行描述，无论是否带有 `code`。 */
 export function describeError(err: unknown): string {
   return err instanceof Error ? (err.message || err.name) : String(err);
 }

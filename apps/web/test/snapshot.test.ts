@@ -1,4 +1,4 @@
-// The pure parsers of the game's own data: DownCmdIndex, the self friend entry and heartbeat sysMsgs.
+// 游戏自身数据的纯解析器：DownCmdIndex、好友列表中的自己条目以及心跳 sysMsgs。
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -7,7 +7,7 @@ import {
   accountRewards, indexNickname, parseJson, parsePanels, parseSelf, playerSummary, selfFromFriendList,
 } from '../server/game/snapshot.ts';
 
-/** Before 三体飞行员预览 (award 12) ended on 2026-10-31; stage 8-2 is story 关卡 58. */
+/** 在 三体飞行员预览（奖励 12）于 2026-10-31 结束之前；关卡 8-2 对应剧情 关卡 58。 */
 const NOW = Date.UTC(2026, 5, 1);
 const EXPIRED = Date.UTC(2026, 0, 1);
 
@@ -29,7 +29,7 @@ const INDEX = {
   elM1: 4,
   elM1Limit: 40,
   thisWeekData: [{ uid: 'u1', score: 900 }, { uid: 'u2', score: 500 }],
-  // tasks 52 (no prerequisite) and 53 (needs 52), achievement 106, an unknown id, and a Mars id
+  // 任务 52（无前置）和 53（需要 52）、成就 106、未知 id，以及一个 Mars id
   rewardStatePo: { doing: '52,53,999#106##40', finished: '#0##' },
   rewardList: [
     { type: 1, sd_id: 52, collect: 1, state: 1 },
@@ -66,7 +66,7 @@ test('selfFromFriendList: the player own entry gives nick, head url and friend c
   assert.deepEqual(parseSelf({ uid: 'u1', nick: '机长', headUrl: '', friends: 2 }), {
     uid: 'u1', nick: '机长', headUrl: '', friends: 2,
   });
-  // no self entry in the friend list: the nickname is still in the index
+  // 好友列表中没有自己条目：昵称仍在 index 中
   assert.equal(selfFromFriendList({ friendsBaseInfo: [] }, 'u1').nick, '');
   assert.equal(indexNickname(INDEX), '');
   assert.equal(indexNickname({ playerPo: { nick: '机长' } }), '机长');
@@ -117,7 +117,7 @@ test('accountRewards: the three lists, each entry with the config row and the cl
     type: 2, category: 'achievement', categoryName: '成就', id: 106, name: '“无尽模式I”', desc: '完成1次无尽模式 · 奖励5钻石',
     max: 1, progress: 0, judgment: { verdict: 'incomplete', reason: '进度 0/1' },
   });
-  // every configured task/achievement is listed, not only the server's doing ids
+  // 列出所有配置的任务/成就，而不只是服务器的 doing id
   assert.ok(rewards.rewards.length > 4);
   const dailyExample = rewards.rewards.find((item) => item.type === 1 && item.desc?.includes('完成任意关卡5次'));
   assert.ok(dailyExample);
@@ -136,10 +136,10 @@ test('accountRewards: the three lists, each entry with the config row and the cl
     },
     { id: 1, title: '补偿', msg: '10001', type: 1, state: 1, reward: 'item:1,5', judgment: { verdict: 'claimable' } },
   ]);
-  // the same snapshot later: the pilot preview award has ended by then
+  // 稍后查看同一快照：此时飞行员预览奖励已结束
   const later = accountRewards(INDEX, SYS_MSGS, Date.UTC(2026, 11, 27)).actionAwards.find((item) => item.actionId === 12);
   assert.deepEqual(later?.judgment, { verdict: 'ended', reason: '活动已于 2026-10-31 23:59:59 结束' });
-  // once 逐星长阶 is unlocked (stage 112), the daily beacon claim reads the held 逐星信标 from index.items
+  // 解锁 逐星长阶（关卡 112）后，每日信标领取会从 index.items 读取持有的 逐星信标
   const towerIndex = { ...INDEX, playerPo: { ...INDEX.playerPo, stageState: '15-7' } };
   const towerReady = accountRewards(towerIndex, SYS_MSGS, NOW).actionAwards.find((item) => item.actionId === 7);
   assert.deepEqual(towerReady?.judgment, { verdict: 'claimable' });
@@ -151,7 +151,7 @@ test('accountRewards: the three lists, each entry with the config row and the cl
 });
 
 test('accountRewards: the daily items, judged from the index and the panels\' answers', () => {
-  // only the 商店 tab's free goods live in the index: 1 untouched, 3 used up for the day
+  // index 中只有 商店 页签的免费商品：1 未动过，3 今日已用完
   const index = { ...INDEX, storeFrees: [{ buyCnt: 0, id: 1 }, { buyCnt: 2, id: 3 }] };
   const bare = accountRewards(index, SYS_MSGS, NOW).daily;
   assert.deepEqual(bare.map((item) => [item.key, item.groupName, item.judgment.verdict]), [
@@ -168,7 +168,7 @@ test('accountRewards: the daily items, judged from the index and the panels\' an
   );
 
   const panels = parsePanels({
-    // the card grants 「免看广告得奖励」 (and one extra free quick exploration a day)
+    // 该卡片提供 「免看广告得奖励」（以及每日一次额外的免费快速探索）
     DownCmdPrivilegeCardInfo: { privilegeCards: [{ id: 1, activating: true }] },
     DownCmdTurnTableShow: { freeTime: 2 },
     DownCmdFundInfo: { funds: [{ type: 2, phaseId: 1, status: 2, nodes: [{ id: 1, freeStatus: 0, status: 0 }] }] },
@@ -193,7 +193,7 @@ test('accountRewards: the daily items, judged from the index and the panels\' an
     'ten minutes between two gains; the ad button only once the free spins are used up',
   );
 
-  // the panel reader takes only well-formed objects
+  // 面板读取器只接受格式正确的对象
   assert.deepEqual(parsePanels(undefined), {});
   assert.deepEqual(parsePanels(JSON.parse('{"a":1,"DownCmdX":{"freeTime":1},"DownCmdY":[1]}')), { DownCmdX: { freeTime: 1 } });
 });

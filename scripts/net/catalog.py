@@ -1,22 +1,19 @@
 #!/usr/bin/env python3
-"""Build the API catalog of the game's network protocol from the decrypted main bundle.
+"""从解密后的主 bundle 构建游戏网络协议的 API 目录。
 
     python3 -I scripts/net/catalog.py [--bundle BUNDLE] [--auto CONFIG_AUTO_BIN] [--clover-env JS]
                                       [--json OUT.json] [--md OUT.md] [--ts OUT.ts]
 
-Reads the SystemJS main bundle (one module per line) and the combined config table `config/auto`,
-and writes
+读取 SystemJS 主 bundle（每行一个模块）和组合配置表 `config/auto`，生成：
 
-  packages/protocol/data/api.json                commands, request classes and their fields, zones, response handlers
-  packages/protocol/src/generated/command-names.ts  the command and error-code names as TypeScript union types
-  docs/api-catalog.md                            the same as tables
+  packages/protocol/data/api.json                命令、请求类及其字段、区服、响应处理器
+  packages/protocol/src/generated/command-names.ts  命令与错误码名称，作为 TypeScript 联合类型
+  docs/api-catalog.md                            同样内容的表格版
 
-Everything here is static analysis of minified code. Field lists come from the `this.x = ...`
-assignments of each request class constructor; `void 0` means the game sends nothing for that
-field unless the caller sets it (JSON.stringify drops undefined), any other initializer is what it
-sends by default. Handler columns come from `case X.DownCmdY:` branches and are a best effort:
-responses consumed through request callbacks instead of a central handler are not attributed.
-"""
+这里全是针对压缩代码的静态分析。字段列表来自各请求类构造函数里的 `this.x = ...`
+赋值；`void 0` 表示调用方没有设置时游戏不发送该字段（JSON.stringify 会丢弃 undefined），
+其他初始化值就是默认发送的内容。处理器列来自 `case X.DownCmdY:` 分支，是尽力而为的结果：
+通过请求回调而不是集中处理器消费的应答不会被归属。"""
 
 import argparse
 import glob
@@ -44,7 +41,7 @@ CASE_LABEL = re.compile(r"\s*case\s+%s\.\w+:" % IDENT)
 ZONE_NAMES = {0: "ZONE_TRAIL", 1: "ZONE_OPE", 2: "ZONE_REVIEW", 3: "ZONE_RELEASE", 4: "ZONE_DESIGN"}
 REQUEST_BASES = ("HeadDataBase.ts", "RequestDataBase.ts", "SimpleRequestData.ts", "PveGameRequestDataBase.ts")
 
-# first match wins, matched against the command name without its UpCmd prefix
+# 首个匹配者生效，匹配的是去掉 UpCmd 前缀后的命令名
 CATEGORIES = [
     ("登录 / 会话 / 系统", r"Login|Logout|Account|Xsdk|LateLogin|^Index$|Heartbeat|HeartBeat|Maintain|Test$|RegCnt|UpInfo|RemovePlayer|Report|Cheat|PostLogin|Session|Notice|Bulletin|Message|Chat|Config"),
     ("商店 / 支付 / 礼包", r"Buy|Store|Shop|Pay|Recharge|CdKey|Gift|Fund|Privilege|Vip|Wishlist|Exchange|Refresh|Bonus|Sign$|Survey|Lottery|TurnTable|Wheel|BlindBox|Procurement|QuickSell|Sell"),
@@ -56,7 +53,7 @@ CATEGORIES = [
 
 
 def closing(s, i, open_ch, close_ch):
-    """Index just past the bracket that closes the one at s[i], string aware."""
+    """返回越过 s[i] 处括号的索引，能识别字符串。"""
     depth, quote = 0, None
     while i < len(s):
         c = s[i]
@@ -78,7 +75,7 @@ def closing(s, i, open_ch, close_ch):
 
 
 def split_top(s, seps=","):
-    """Split on separators that sit outside brackets and strings."""
+    """按位于括号和字符串之外的逗号拆分。"""
     parts, depth, start, i, quote = [], 0, 0, 0, None
     while i < len(s):
         c = s[i]
@@ -103,7 +100,7 @@ def split_top(s, seps=","):
 
 
 def top_level(body):
-    """Statements of a constructor body, split on top-level ',' and ';'."""
+    """构造函数体的各条语句，按顶层的 ',' 和 ';' 拆分。"""
     return [s.strip() for s in split_top(body, ",;") if s.strip()]
 
 
@@ -124,7 +121,7 @@ class Module:
         setters = split_top(line[k + len("setters:["): setters_end - 1])
         fn = re.compile(r"\(function\(([\w$]*)\)\{").search(line, deps_end)
         self.export_fn = fn.group(1) if fn else "\x00"
-        # local name -> "Dep.ts:Export" (named binding) or "Dep.ts:*" (whole namespace)
+        # 本地名 -> "Dep.ts:Export"（命名绑定）或 "Dep.ts:*"（整个命名空间）
         self.bindings = {}
         for dep, setter in zip(self.deps, setters):
             for local, export in self.parse_setter(setter):
@@ -144,11 +141,10 @@ class Module:
             r"(?<![\w$.])(%s)\s*=\s*%s(?![\w$.])" % (IDENT, re.escape(param)), body)]
 
     def resolve(self, expr):
-        """'o.UpCmdBuy' -> 'NetCmdEnum.ts:UpCmdBuy' when `o` holds one of the command enums, else None.
+        """`o` 持有某个命令枚举时，把 'o.UpCmdBuy' 转为 'NetCmdEnum.ts:UpCmdBuy'，否则返回 None。
 
-        The enums are consumed as named exports (`function(e){o=e.NetCmdEnum}`), so a command is a
-        member of the bound export, not of the module namespace.
-        """
+        这些枚举通过命名导出使用（`function(e){o=e.NetCmdEnum}`），因此命令是绑定导出
+        的成员，而不是模块命名空间的成员。"""
         m = re.match(r"(%s)\s*\.\s*(\w+)\s*$" % IDENT, expr.strip())
         if not m:
             return None
@@ -157,7 +153,7 @@ class Module:
         return dep + ":" + m.group(2) if dep in ("NetCmdEnum.ts", "NetCmdEnumWS.ts") else None
 
     def qualify(self, text):
-        """Rewrite `local.member` as `Export.member` (or `Dep.ts:member` for a namespace) for display."""
+        """把 `local.member` 改写为 `Export.member`（命名空间则为 `Dep.ts:member`）以便展示。"""
         def sub(m):
             b = self.bindings.get(m.group(1))
             if not b:
@@ -168,7 +164,7 @@ class Module:
 
 
 def literal(expr):
-    """JS initializer -> (value, kind); kind is unset | literal | expr."""
+    """JS 初始化表达式 -> (value, kind)；kind 为 unset | literal | expr。"""
     e = expr.strip()
     if e == "void 0":
         return None, "unset"
@@ -183,18 +179,16 @@ def literal(expr):
 
 
 def parse_enum(module):
-    """{name: id} of an enum module (all key families: UpCmd, DownCmd, ...)."""
-    # the enum module assigns through its own IIFE parameter, so every entry is `e[e.Name=id]`
+    """枚举模块的 {name: id}（包括 UpCmd、DownCmd 等所有键族）。"""
+    # 枚举模块通过自身的 IIFE 参数赋值，因此每个条目都是 `e[e.Name=id]`
     return {m.group(3): int(float(m.group(4))) for m in ENUM_ENTRY.finditer(module.text)}
 
 
 def parse_classes(mod, is_request_base):
-    """Request classes of a module: [{export, base, fields, extra, cmd, ...}].
+    """模块的请求类：[{export, base, fields, extra, cmd, ...}]。
 
-    Only classes whose base passes `is_request_base` are parsed: the bundle holds thousands of UI
-    classes with bodies no bracket matcher should be trusted on, and none of them carry a command.
-    A class without a constructor has no fields.
-    """
+    只解析基类通过 `is_request_base` 的类：bundle 里有成千上万个 UI 类，其类体不适合
+    交给括号匹配器处理，而且它们都没有命令。没有构造函数的类没有字段。"""
     text = mod.text
     classes = []
     for m in CLASS.finditer(text):
@@ -213,7 +207,7 @@ def parse_classes(mod, is_request_base):
             em = re.search(r'(?<![\w$])%s\("([\w$]+)",%s\)' % (re.escape(mod.export_fn), re.escape(name)), text)
             if em:
                 export = em.group(1)
-        else:  # anonymous: `e("UpCmdX",class extends a{...})`
+        else:  # 匿名：`e("UpCmdX",class extends a{...})`
             am = re.search(r'%s\("([\w$]+)",?\s*$' % re.escape(mod.export_fn), text[max(0, m.start() - 60): m.start()])
             if am:
                 export = am.group(1)
@@ -238,7 +232,7 @@ def parse_classes(mod, is_request_base):
                     cmd = mod.resolve(f.group(2))
                     value, kind = cmd.split(":")[-1], "cmdname"
                 fields.append({"name": f.group(1), "default": value, "kind": kind})
-        # a field assigned twice keeps its first position and its final value
+        # 被赋值两次的字段保留首次出现的位置和最终的值
         fields = list({f["name"]: f for f in fields}.values())
         for dm in re.finditer(r"doCreate\(\)\{", cls_text):
             body = cls_text[dm.end(): closing(cls_text, dm.end() - 1, "{", "}") - 1]
@@ -247,7 +241,7 @@ def parse_classes(mod, is_request_base):
                     cmd = mod.resolve(st[len("this.head.cmdId="):]) or cmd
                 elif st.startswith("this.") and st != "this.doCreate()":
                     extra.append(mod.qualify(st))
-        if cmd is None and name:  # static `n.protocolId=o.UpCmdX` right after the class body
+        if cmd is None and name:  # 紧跟在类体之后的静态 `n.protocolId=o.UpCmdX`
             sm = re.search(r"(?<![\w$.])%s\.protocolId=([^,;]+)" % re.escape(name), text[class_end:class_end + 300])
             if sm:
                 cmd = mod.resolve(sm.group(1))
@@ -257,7 +251,7 @@ def parse_classes(mod, is_request_base):
 
 
 def parse_dynamic(mod):
-    """`x.head.cmdId=o.UpCmdY` outside class bodies; the class is the `new X` just before it."""
+    """类体之外的 `x.head.cmdId=o.UpCmdY`；该命令对应的类是紧挨在它前面的 `new X`。"""
     out = []
     for m in re.finditer(r"(%s)\.head\.cmdId=(%s)\.(UpCmd\w+)" % (IDENT, IDENT), mod.body):
         cmd = mod.resolve(m.group(2) + "." + m.group(3))
@@ -271,7 +265,7 @@ def parse_dynamic(mod):
 
 
 def parse_handlers(mod):
-    """`case o.DownCmdX:` branches and the `data` fields they read (heuristic)."""
+    """`case o.DownCmdX:` 分支及其读取的 `data` 字段（启发式）。"""
     out = []
     cases = list(re.finditer(r"case\s+(%s)\.(DownCmd\w+):" % IDENT, mod.body))
     fns = [(f.start(), f.group(1)) for f in re.finditer(r"handleResponse\((%s)\)\{" % IDENT, mod.body)]
@@ -281,7 +275,7 @@ def parse_handlers(mod):
             continue
         end = cases[i + 1].start() if i + 1 < len(cases) else len(mod.body)
         branch = mod.body[m.end(): end]
-        # consecutive labels share one branch: start after them
+        # 连续标签共享同一个分支：从它们之后开始
         while True:
             nxt = CASE_LABEL.match(branch)
             if not nxt:
@@ -321,7 +315,7 @@ def parse_constants(modules):
 
 
 def load_auto_entries(path):
-    """{name: (offset, length)} of every table packed in the combined config file (big-endian)."""
+    """组合配置文件中打包的每张表的 {name: (offset, length)}（大端序）。"""
     data = open(path, "rb").read()
     entries, n = {}, 0
     while n < len(data):
@@ -333,7 +327,7 @@ def load_auto_entries(path):
 
 
 def parse_zone_table(data, entries):
-    """cfg_zone_data rows: ZoneData { desc, id, url, url2, wss } — int32 string indices, big-endian."""
+    """cfg_zone_data 行：ZoneData { desc, id, url, url2, wss } —— 大端序 int32 字符串索引。"""
     off, length = entries["cfg_zone_data"]
     d = data[off: off + length]
     strings_at = struct.unpack_from(">i", d, 0)[0]
@@ -361,7 +355,7 @@ def categorize(name):
 
 
 def field_list(fields, limit=None):
-    """`name`, `name=value` or `name=<expr>` joined by ', '; None values that mean unset are bare."""
+    """`name`、`name=value` 或 `name=<expr>`，用 ', ' 连接；表示 unset 的 None 值只输出名字。"""
     parts = []
     for f in fields:
         if f["name"] == "head":
@@ -378,28 +372,28 @@ def field_list(fields, limit=None):
 
 
 def union_type(name, names, doc):
-    """A TypeScript string-literal union, one name per line, in the order given."""
+    """TypeScript 字符串字面量联合类型，每行一个名称，按给定顺序排列。"""
     lines = ["/** %s */" % doc, "export type %s =" % name]
     lines += ["  | '%s'%s" % (n, ";" if i == len(names) - 1 else "") for i, n in enumerate(names)]
     return lines
 
 
 def write_ts(catalog, path):
-    """The names of the catalog as TypeScript types for `@ltzj/protocol` (types only, nothing at runtime)."""
+    """把目录中的名称导出为 `@ltzj/protocol` 的 TypeScript 类型（仅类型，不含运行时内容）。"""
     cmds = catalog["commands"]
     http = [c["name"] for c in cmds if c["channel"] == "http"]
     ws = [c["name"] for c in cmds if c["channel"] == "ws"]
     codes = [k for k, _ in sorted(catalog["constants"].get("errorCodes", {}).items(), key=lambda kv: kv[1])]
-    L = ["// Generated by `python3 -I scripts/net/catalog.py`; do not edit.",
-         "// Source bundle: %s" % catalog["source"]["bundle"], ""]
-    L += union_type("HttpCommandName", http, "Up commands of `NetCmdEnum` (HTTP channel), in cmdId order.")
+    L = ["// 由 `python3 -I scripts/net/catalog.py` 生成；请勿手动编辑。",
+         "// 来源主包：%s" % catalog["source"]["bundle"], ""]
+    L += union_type("HttpCommandName", http, "`NetCmdEnum` 的上行命令（HTTP 通道），按 cmdId 顺序排列。")
     L.append("")
     L += union_type("WsCommandName", ws,
-                    "Up commands of `NetCmdEnumWS` (Pomelo WebSocket channel), in cmdId order.")
+                    "`NetCmdEnumWS` 的上行命令（Pomelo WebSocket 通道），按 cmdId 顺序排列。")
     L.append("")
-    L += union_type("ErrorCodeName", codes, "Names of `NetErrorCode.ts`, in code order.")
+    L += union_type("ErrorCodeName", codes, "`NetErrorCode.ts` 中的名称，按错误码顺序排列。")
     L.append("")
-    L += ["/** Number of up commands in `NetCmdEnum` and `NetCmdEnumWS`. */",
+    L += ["/** `NetCmdEnum` 与 `NetCmdEnumWS` 中的上行命令数量。 */",
           "export const HTTP_COMMAND_COUNT = %d;" % len(http),
           "export const WS_COMMAND_COUNT = %d;" % len(ws)]
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -480,7 +474,7 @@ def main():
     ap.add_argument("--md", dest="out_md", default=DEFAULT_MD)
     args = ap.parse_args()
 
-    # after scripts/hotupdate/apply.mjs ran, the live protocol is the hot-updated bundle's, not the APK's
+    # 在 scripts/hotupdate/apply.mjs 运行后，线上协议来自热更新后的 bundle，而不是 APK 的
     bundle_glob, auto_glob = args.bundle, args.auto
     state_file = os.path.join(ROOT, "hot-update", "current.json")
     if args.bundle == DEFAULT_BUNDLE and os.path.exists(state_file):
@@ -501,7 +495,7 @@ def main():
     enum_ws = parse_enum(by_name["NetCmdEnumWS.ts"])
     consts = parse_constants(modules)
 
-    # request classes: those extending a request base, or (transitively) another request class
+    # 请求类：继承请求基类的类，或（间接）继承另一个请求类的类
     def is_request_base(binding, exports):
         dep, _, export = binding.rpartition(":")
         return dep in REQUEST_BASES or export in exports
@@ -515,7 +509,7 @@ def main():
     bases = {c["export"]: c["base"].split(":")[-1] for c in classes if c["export"]}
 
     def chain(export):
-        """The export names from this class up through its bases, outermost last."""
+        """从当前类沿基类链向外的所有导出名，最外层在最后。"""
         seen = []
         while export in bases and export not in seen:
             seen.append(export)
@@ -523,22 +517,22 @@ def main():
         return seen + [export]
 
     def attach(entry, cls):
-        """Give a command the request class that carries it, plus what it inherits."""
+        """为一个命令关联携带它的请求类，以及它继承的请求类。"""
         lineage = chain(cls["export"])
         fields = list(cls["fields"])
-        for ancestor in lineage[1:]:  # nearest first; RequestDataBase's own fields are the session, not per-command
+        for ancestor in lineage[1:]:  # 最近的在前；RequestDataBase 自身的字段属于会话，而非每个命令
             if ancestor == "PveGameRequestDataBase":
                 inherited = next((c for c in classes if c["export"] == ancestor), None)
                 if inherited:
                     fields = [dict(f, inherited=True) for f in inherited["fields"]] + fields
         for f in fields:
-            if f["kind"] == "cmdname":  # SimpleRequestData subclasses keep the id as an own property
+            if f["kind"] == "cmdname":  # SimpleRequestData 子类把 id 保留为自身属性
                 f["default"], f["kind"] = entry["id"], "literal"
         entry.update({"class": cls["export"], "classModule": cls["module"], "base": cls["base"],
                       "baseChain": lineage, "fields": fields, "extra": cls["extra"], "line": cls["line"]})
         entry["encrypt"] = "ge" if "PveGameRequestDataBase" in lineage else "e"
 
-    # the command table: one row per UpCmd of either enum
+    # 命令表：两个枚举中的每个 UpCmd 对应一行
     commands = {}
     for enum_name, enum, channel in (("NetCmdEnum.ts", enum_http, "http"), ("NetCmdEnumWS.ts", enum_ws, "ws")):
         down_by_id = {v: k for k, v in enum.items() if k != "DownCmdNone" and (k.startswith("DownCmd") or k.startswith("DowCmd"))}
@@ -556,7 +550,7 @@ def main():
         if cls["cmd"] in commands and commands[cls["cmd"]]["class"] is None:
             attach(commands[cls["cmd"]], cls)
 
-    # commands sent by retagging another class's instance: `n.head.cmdId=o.UpCmdY`
+    # 通过给另一个类的实例重新打标发送的命令：`n.head.cmdId=o.UpCmdY`
     for mod in modules:
         for d in parse_dynamic(mod):
             entry = commands.get(d["cmd"])
@@ -570,7 +564,7 @@ def main():
                     entry["classModule"] = d["module"] + " (retag)"
             entry["reusedBy"].append({"module": d["module"], "line": d["line"], "class": d["class"]})
 
-    # a retagged command takes the fields of the class it reuses, so its own class is a different name
+    # 重新打标的命令沿用其复用类的字段，因此它自身的类名不同
     for entry in commands.values():
         entry["reusedBy"] = [u for u in entry["reusedBy"] if u["class"] != entry["class"]]
 
@@ -578,7 +572,7 @@ def main():
     for mod in modules:
         for h in parse_handlers(mod):
             handlers.setdefault(h["down"].split(":")[-1], []).append({"module": mod.name, "fields": h["fields"]})
-    # attribute each handler to the up command it answers, keyed by the up command name
+    # 将每个处理器归属到它所响应的上行命令，使用上行命令名作为键
     by_down = {c["down"]: c["name"] for c in commands.values() if c["down"]}
     handlers = {by_down.get(k, k): v for k, v in handlers.items()}
 

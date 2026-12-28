@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""Decrypt the XXTEA-encrypted .jsc scripts of 雷霆战机：集结 and collect its wasm.
+"""解密《雷霆战机：集结》经 XXTEA 加密的 .jsc 脚本，并收集其中的 wasm。
 
-Usage:
+用法：
     python3 -I scripts/decrypt/jsc_all.py apk-extract --out apk-decrypt
     python3 -I scripts/decrypt/jsc_all.py apk-extract --out /tmp/probe --only assets/assets/sign/index.5ceab.jsc
 
-Every *.jsc under SRC is written to OUT as *.js at the same relative path. A full run also
-copies the wasm loaded by the game's `ns` module to OUT/wasm/ns.wasm (see ns.mjs).
+SRC 下的每个 *.jsc 都会写到 OUT 中相同相对路径的 *.js。完整运行还会把游戏 `ns` 模块加载的
+wasm 复制到 OUT/wasm/ns.wasm（见 ns.mjs）。
 
-Layout of xxtea.c as shipped in libcocos.so (v1.30.5 / Creator 3.8.8):
-  * bytes are read as little-endian uint32 words, zero padded to a multiple of 4
-  * the plaintext length rides along as one extra final word; the whole word array
-    is XXTEA-decrypted with the 16-byte key (zero padded) read as 4 little-endian words
-  * a plaintext starting with 1f 8b is gzip-compressed and gets inflated
+libcocos.so（v1.30.5 / Creator 3.8.8）中 xxtea.c 的布局：
+  * 字节按小端序 uint32 字读取，补零到 4 的倍数
+  * 明文长度作为一个额外的末尾字一起参与；整组字用 16 字节密钥（补零）按 4 个小端序字
+    做 XXTEA 解密
+  * 以 1f 8b 开头的明文是 gzip 压缩的，会被解压
 
-Keep this script outside the extracted tree and run it with `python3 -I`.
-"""
+请把这个脚本放在解包目录之外，并用 `python3 -I` 运行。"""
 
 import argparse
 import gzip
@@ -26,7 +25,7 @@ import time
 
 MASK = 0xFFFFFFFF
 DELTA = 0x9E3779B9
-DEFAULT_KEY = "fdL/X2CBpMD7P8i4"  # literal at arm64 libcocos.so VA 0x2a0a31 (v1.30.5)
+DEFAULT_KEY = "fdL/X2CBpMD7P8i4"  # arm64 libcocos.so 中 VA 0x2a0a31 处的字面量（v1.30.5）
 WASM_MAGIC = b"\x00asm"
 
 
@@ -45,8 +44,8 @@ def key_words(key):
 
 
 def btea_decrypt_words(v, n, k):
-    """XXTEA decode of v[0:n] in place, i.e. btea(v, -n, key)."""
-    # key[(p & 3) ^ e] for every e, so the inner loop only pays for one lookup
+    """原地 XXTEA 解密 v[0:n]，即 btea(v, -n, key)。"""
+    # 每个 e 对应的 key[(p & 3) ^ e]，这样内层循环只需一次查表
     t = (
         (k[0], k[1], k[2], k[3]),
         (k[1], k[0], k[3], k[2]),
@@ -69,7 +68,7 @@ def btea_decrypt_words(v, n, k):
         mx = (((z >> 5) ^ ((y << 2) & MASK)) + ((y >> 3) ^ ((z << 4) & MASK))) & MASK
         mx ^= ((total ^ y) + (te[0] ^ z)) & MASK
         v0 = (v0 - mx) & MASK
-        v[0] = v0  # the next round reads v[0] through v[p - 1]
+        v[0] = v0  # 下一轮通过 v[p - 1] 读取 v[0]
         total = (total - DELTA) & MASK
 
 
@@ -94,7 +93,7 @@ def decrypt_jsc(data, k):
 
 
 def collect_wasm(src, out):
-    """Copy each file under SRC that starts with the wasm magic to OUT/wasm/*.wasm."""
+    """把 SRC 下以 wasm 魔数开头的每个文件复制到 OUT/wasm/*.wasm。"""
     found = []
     for root, _dirs, files in os.walk(src):
         for f in files:
@@ -106,7 +105,7 @@ def collect_wasm(src, out):
         print("wasm: none found")
         return
     os.makedirs(os.path.join(out, "wasm"), exist_ok=True)
-    # the single module the game ships is the `ns` wasm; should there be several, keep their asset stems
+    # 游戏只发布一个模块，即 `ns` wasm；如果有多个，则保留各自的资源文件名
     names = ["ns.wasm"] if len(found) == 1 else [os.path.basename(p).split(".")[0] + ".wasm" for p in found]
     for path, name in zip(found, names):
         dst = os.path.join(out, "wasm", name)
@@ -146,7 +145,7 @@ def main():
             with open(src, "rb") as fh:
                 data = fh.read()
             plain, gzipped = decrypt_jsc(data, k)
-        except Exception as exc:  # report every file, do not abort the batch
+        except Exception as exc:  # 报告每个文件，不要中断整批
             failed += 1
             print("%-6s %-3s %-10d %s  %s (%.1fs)" % ("FAIL", "-", os.path.getsize(src), "-", rel, time.time() - t0))
             print("    %s: %s" % (type(exc).__name__, exc))

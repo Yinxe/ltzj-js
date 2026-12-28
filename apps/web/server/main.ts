@@ -1,17 +1,17 @@
-// Starts the web console: one process that answers the API and hands out the pages. Only this
-// process, on this machine, unless LTZJ_WEB_HOST says otherwise.
+// 启动 Web 控制台：一个进程负责应答 API 并提供页面。只在此机器的本进程上监听，
+// 除非 LTZJ_WEB_HOST 另有指定。
 //
-//   LTZJ_WEB_PORT        port, default 3000
-//   LTZJ_WEB_HOST        address to listen on, default 127.0.0.1
-//   LTZJ_WEB_STATIC      where the built client is, default dist/client next to this file
-//   LTZJ_WEB_DB          SQLite file for accounts, default data/web.sqlite3 next to this package
-//   LTZJ_WEB_LOG         JSON-lines game log file, default data/game.log next to this package
-//   LTZJ_WEB_ADMIN_EMAIL the email that registers as admin; without it the first user does
+//   LTZJ_WEB_PORT        端口，默认 3000
+//   LTZJ_WEB_HOST        监听地址，默认 127.0.0.1
+//   LTZJ_WEB_STATIC      已构建客户端的位置，默认本文件旁的 dist/client
+//   LTZJ_WEB_DB          账号用 SQLite 文件，默认本包旁的 data/web.sqlite3
+//   LTZJ_WEB_LOG         JSON-lines 游戏日志文件，默认本包旁的 data/game.log
+//   LTZJ_WEB_ADMIN_EMAIL 注册为管理员的邮箱；未设置时第一个用户成为管理员
 //   LTZJ_WEB_SMTP_HOST / _PORT / _USER / _PASS / _FROM
-//                        SMTP for registration codes; without them the code is logged and
-//                        echoed in the API answer (development mode)
+//                        注册验证码用的 SMTP；未设置时验证码会被记录，
+//                        并在 API 应答中回显（开发模式）
 //
-// Ctrl-C or SIGTERM stops it; open event streams are closed with it.
+// Ctrl-C 或 SIGTERM 会停止它；打开的事件流也会随之关闭。
 
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -29,13 +29,13 @@ const LOOPBACK: ReadonlySet<string> = new Set(['127.0.0.1', '::1', 'localhost'])
 
 function defaultStaticDir(): string {
   if (process.env.LTZJ_WEB_STATIC) return process.env.LTZJ_WEB_STATIC;
-  // dist/server/main.js → dist/client; server/main.ts → no such directory, vite serves the pages
+  // dist/server/main.js → dist/client；server/main.ts → 没有该目录，由 vite 提供页面
   return fileURLToPath(new URL('../client', import.meta.url));
 }
 
 function defaultDbPath(): string {
   if (process.env.LTZJ_WEB_DB) return resolve(process.env.LTZJ_WEB_DB);
-  // dist/server/main.js and server/main.ts sit two levels under the package in both cases
+  // dist/server/main.js 和 server/main.ts 两种情况都位于包的向下两级
   return fileURLToPath(new URL('../../data/web.sqlite3', import.meta.url));
 }
 
@@ -47,7 +47,7 @@ function smtpConfig(): SmtpConfig | undefined {
     port: Number(process.env.LTZJ_WEB_SMTP_PORT ?? '465'),
     user: process.env.LTZJ_WEB_SMTP_USER,
     pass: process.env.LTZJ_WEB_SMTP_PASS,
-    // QQ SMTP requires the sender to be the account itself; the last fallback is for other relays
+    // QQ SMTP 要求发件人就是账号本身；最后的回退用于其它中继
     from: process.env.LTZJ_WEB_SMTP_FROM ?? process.env.LTZJ_WEB_SMTP_USER ?? `web@${host}`,
   };
 }
@@ -68,7 +68,7 @@ const log = (line: string): void => {
   process.stderr.write(`${line}\n`);
 };
 
-// the store creates the file, the directory has to exist first
+// store 会创建文件，但目录必须事先存在
 const dbPath = defaultDbPath();
 const dataDir = dirname(dbPath);
 if (dbPath !== ':memory:') mkdirSync(dataDir, { recursive: true });
@@ -82,7 +82,7 @@ if (logPath !== undefined) sinks.push({ sink: fileSink(logPath), level: 'info' }
 const gameLogger = createLogger({ sinks });
 const bus = new EventBus();
 const store = new Store({ path: dbPath });
-// the public cdkey list is fetched every 10 minutes; the codes and per-account uses live in SQLite
+// 每 10 分钟抓取一次公开兑换码列表；兑换码和各账号的使用记录保存在 SQLite 中
 const cdkeys = new CdkeyService({ store, logger: gameLogger });
 cdkeys.start();
 const game = new GameManager({ store, bus, logger: gameLogger, cdkeys });
@@ -110,7 +110,7 @@ function stop(signal: string): void {
   if (stopping) return;
   stopping = true;
   log(`\n${signal}: closing`);
-  // a stream that a browser keeps open would hold the server up for good
+  // 浏览器保持打开的流会让服务器永远挂起
   const force = setTimeout(() => process.exit(0), 5000);
   force.unref();
   server.close(() => {

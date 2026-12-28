@@ -1,6 +1,6 @@
-// The standalone 兑换码 page: pure static files (`vite build` → dist/), no server of its own.
-// `base: './'` keeps the asset URLs relative so the dist folder can be dropped on any host or
-// subpath (GitHub Pages, object storage, a CDN).
+// 独立的兑换码页面：纯静态文件（`vite build` → dist/），没有自己的服务器。
+// `base: './'` 使资源 URL 保持相对，因此可将 dist 目录部署到任意主机或
+// 子路径（GitHub Pages、对象存储、CDN）。
 
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
@@ -16,7 +16,7 @@ export default defineConfig({
     },
   },
   server: {
-    // 127.0.0.1 rather than `localhost`: on a dual-stack machine the latter can bind ::1 only
+    // 使用 127.0.0.1 而非 `localhost`：在双栈机器上后者可能只绑定 ::1
     host: '127.0.0.1',
   },
   build: {
