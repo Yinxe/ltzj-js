@@ -1,6 +1,6 @@
 // `Features`: the game functions on top of the protocol layer and the ns wasm — the login chain,
-// logout, heartbeat, announcements, the panels' `*Info` requests — plus the logger that records
-// what they send and receive.
+// logout, heartbeat, announcements, the main-page `UpCmdMultiRequest` batch — plus the logger that
+// records what they send and receive.
 
 import { EventEmitter } from 'node:events';
 import {
@@ -13,7 +13,7 @@ import { createLogger, logTraffic, noopLogger } from './log/index.ts';
 import type { Logger } from './log/types.ts';
 import { ClientPipeline, type ClientPipelineOptions, type ClientPipelineReport } from './pipeline.ts';
 import { Notices, type FetchNoticesOptions, type NoticesResult } from './notice.ts';
-import { Panels, type PanelsOptions } from './panels.ts';
+import { MainPage, type MainPageOptions } from './main-page.ts';
 import { Player } from './player.ts';
 import { Telemetry, type NsTelemetry } from './telemetry.ts';
 
@@ -31,8 +31,8 @@ export interface FeaturesOptions {
   noticesBaseUrl?: string;
   /** For `pipeline`: pacing and which optional steps to take. */
   pipeline?: ClientPipelineOptions;
-  /** For `panels`: the pause between two panel requests. */
-  panels?: Pick<PanelsOptions, 'pacing'>;
+  /** For `mainPage`: the packaged game tables and its logger. */
+  mainPage?: Pick<MainPageOptions, 'tables'>;
 }
 
 export interface FeaturesEvents {
@@ -81,8 +81,8 @@ export class Features {
   readonly notices: Notices;
   /** The post-login request sequence of `UILogin.ts`, with pacing. */
   readonly pipeline: ClientPipeline;
-  /** The `*Info` requests of the panels behind the daily items (`daily.ts`). */
-  readonly panels: Panels;
+  /** The client's main-page `UpCmdMultiRequest` batch (`main-page.ts`). */
+  readonly mainPage: MainPage;
   /** State of the native collector as the server last set it. */
   readonly anticheat = { enabled: false, raw: '' };
   /** The wasm's own anti-cheat channel: `ns.ga` / `ns.fp` / `ns.gs`. */
@@ -104,7 +104,7 @@ export class Features {
     this.player = new Player(this.protocol, this.log, this.anticheat);
     this.notices = new Notices(this.log, { fetch: options.fetch, baseUrl: options.noticesBaseUrl });
     this.pipeline = new ClientPipeline(this.protocol, this.log, options.pipeline);
-    this.panels = new Panels(this.protocol, { log: options.log ?? noopLogger, ...options.panels });
+    this.mainPage = new MainPage(this.protocol, { log: options.log ?? noopLogger, ...options.mainPage });
     this.offTraffic = logTraffic(this.protocol, this.log);
     this.offProtocol = this.protocol.on('response', (event) => this.readSwitches(event.response));
   }

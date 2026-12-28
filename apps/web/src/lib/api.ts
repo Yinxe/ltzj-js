@@ -9,6 +9,8 @@ import type {
   EchoInput,
   GameAccount,
   GameAccountsResult,
+  GameLogEntry,
+  GameLogsResult,
   GameNotices,
   GameVersion,
   Health,
@@ -91,6 +93,8 @@ export const api = {
     version: (): Promise<GameVersion> => request<GameVersion>('/api/game/version'),
     accounts: async (): Promise<GameAccount[]> => (await request<GameAccountsResult>('/api/game/accounts')).accounts,
     startQr: async (): Promise<QrState> => (await postJson<QrResult>('/api/game/qr', undefined)).qr,
+    startRelogin: async (id: number): Promise<QrState> =>
+      (await postJson<QrResult>(`/api/game/accounts/${id}/relogin`, undefined)).qr,
     qr: async (id: string): Promise<QrState> => (await request<QrResult>(`/api/game/qr/${encodeURIComponent(id)}`)).qr,
     cancelQr: (id: string): Promise<{ ok: true }> =>
       request<{ ok: true }>(`/api/game/qr/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -101,6 +105,8 @@ export const api = {
     remove: (id: number): Promise<{ ok: true }> =>
       request<{ ok: true }>(`/api/game/accounts/${id}`, { method: 'DELETE' }),
     account: (id: number): Promise<AccountDetail> => request<AccountDetail>(`/api/game/accounts/${id}`),
+    logs: async (id: number): Promise<GameLogEntry[]> =>
+      (await request<GameLogsResult>(`/api/game/accounts/${id}/logs`)).entries,
     refreshAccount: (id: number): Promise<AccountDetail> =>
       postJson<AccountDetail>(`/api/game/accounts/${id}/refresh`, undefined),
     claim: (id: number, input: ClaimInput): Promise<AccountDetail> =>

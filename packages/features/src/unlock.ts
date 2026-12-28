@@ -8,7 +8,7 @@ import type { GameTables, StageMode } from './game-tables.ts';
 /** `SystemUnlockType`. */
 export const SYSTEM_UNLOCK_TYPE = { NormalStage: 0, HeroStage: 1 } as const;
 
-/** The `SystemUnlock` ids the claim gate asks about (`CloverEnums.ts`). */
+/** The `SystemUnlock` ids the claim gate and main-page requests ask about (`CloverEnums.ts`). */
 export const SYSTEM_UNLOCK = {
   Mars: 1200,
   PeriodicGift: 3200,
@@ -28,6 +28,36 @@ export const SYSTEM_UNLOCK = {
   SEquipShop: 5000,
   /** The 超维 store fund. */
   StoreFundHero: 4909,
+  /** Main-page `*Info` requests with a `SystemUnlock` guard. */
+  Wishlist: 3900,
+  Protospar: 4000,
+  HyperBoss: 4200,
+  SpecialTreasure: 4400,
+  SpringDiscount: 4501,
+  FestivalSignBonus: 4502,
+  FestivalGatherCard: 4503,
+  PilotTreasure: 4504,
+  PilotPotential: 4600,
+  EquipPresetEndless: 4900,
+  SkinCenter: 4905,
+  ExchangeShop: 4907,
+  DailyWelfare: 4908,
+  MultiTowerFestival: 5250,
+  MultiTower: 5260,
+  GalaxyBattle: 5300,
+  StarsGate: 5400,
+  GuildShow: 5600,
+  GuildOpen: 5601,
+  GuildCreate: 5602,
+  UltimateWeaponShow: 5710,
+  UltimateWeapon: 5711,
+  SlotMachineTreasure: 5810,
+  FoolsSpec: 5830,
+  SecondaryPassword: 6010,
+  SignActivity: 3600,
+  Pilot: 102,
+  StageHeroMode: 207,
+  EndlessMode: 201,
 } as const;
 
 /** Where the player is: `playerPo.stageState` is `"<stage>-<sub-stage>"`, both 0-based (`15-7`). */

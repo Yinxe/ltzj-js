@@ -88,12 +88,12 @@ test('judgeReward: the reasons a reward stays unclaimed', () => {
   );
   assert.deepEqual(
     judgeReward(GAME_TABLES, REWARD_TYPE.Task, 103, base, NOW),
-    { verdict: 'unknown', reason: '服务器没有把它列为进行中' },
+    { verdict: 'incomplete', reason: '进度 0/1，VIP8 专属' },
   );
-  // a reward the config knows with no front chain, but no progress reported
+  // a reward the config knows with no front chain, but no progress reported: curNum starts at 0
   assert.deepEqual(
     judgeReward(GAME_TABLES, REWARD_TYPE.Task, 1003, { ...base, list: [] }, NOW),
-    { verdict: 'unknown', reason: '服务器没有回报它的进度' },
+    { verdict: 'incomplete', reason: '进度 0/1' },
   );
   // 13 keeps the higher count (`checkRewardProgress`): the 2026 table has no such task row left, so this is 1003 at 1/1
   assert.deepEqual(judgeReward(GAME_TABLES, REWARD_TYPE.Task, 1003, base, NOW), { verdict: 'claimable' });

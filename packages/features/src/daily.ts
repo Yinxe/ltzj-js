@@ -6,7 +6,7 @@
 // The rules come from `StoreMallFreeItem`, `StoreGiftBagItem`, `ComponentStoreFund`,
 // `ComponentTreasureBox`, `ComponentTreasureWheel`, `ComponentSEquipShop`, `PopupIdleBonus`,
 // `PopupQuickIdleBonus` and `DecadeUniteMgr`: what the server already said (`DownCmdIndex` and the
-// panels' `*Info` answers, see `panels.ts`) and the config tables.
+// main-page answers, see `main-page.ts`) and the config tables.
 //
 // Three of them are 「免费」 only once a rewarded video ad is over: `PlatformMgrBase.rewardedVideoAd`
 // calls the sender back when the ad finishes — and at once, without an ad, for a player who holds
@@ -19,7 +19,7 @@
 import type { GameResponse } from '@ltzj/protocol';
 import type { GameTables, ItemRef } from './game-tables.ts';
 import { NoPacing, type Pacing } from './pacing.ts';
-import { bodyOf, type PanelData } from './panels.ts';
+import { bodyOf, type PanelData } from './main-page.ts';
 import type { ClaimJudgement } from './rewards.ts';
 import { SYSTEM_UNLOCK, type StageCounts, systemLock } from './unlock.ts';
 
@@ -57,7 +57,7 @@ export interface DailyEntry {
 export interface DailyData {
   /** `DownCmdIndex`: `storeFrees` and `playerPo.stageState`. */
   index: unknown;
-  /** `Panels.fetch`, by `DownCmd` name. */
+  /** `MainPage.fetch`, by `DownCmd` name. */
   panels: PanelData;
   counts: StageCounts;
   /** Server time in ms (`TimeTool.currentTime`). */

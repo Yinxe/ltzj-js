@@ -47,7 +47,7 @@
 
 - `SimpleRequestData` 的子类（`BaseProtocols.ts`、各 `*Protocol.ts`、WS 命令）把 `protocolId` 当实例属性，会一起被序列化。
 - 同一个请求类可以改 `head.cmdId` 复用，例如 `UpCmdTriathlonExpeditionEndless*` 用的是 `UpCmdExpeditionEndless*` 的类。目录里的 `reusedBy` 记录了这些。
-- `UpCmdMultiRequest` 把多个请求的 data 放进 `requests` 数组一次发出，响应在 `responses[]` 里按 `cmdId` 对应。
+- `UpCmdMultiRequest`（`cmdId 300`）是主界面的批量通道：`requests` 数组里每一项都是**完整的子请求 JSON**（带自己的 `head` 和逐条递增的 `head.cmdSequence`），外层请求再占下一个序号；只有外层按 `ns.e()` 加密，子请求以明文 JSON 留在外层的请求体里。下行 `DownCmdMultiRequest`（`cmdId 1300`）的 `responses` 是 `[{ cmdId, data }]`，`data` 是完整的子应答（带自己的 `head`）；客户端按位置或 `cmdId` 取对应项，允许重复命令（如两条 `UpCmdRelationshipInfo`）。某个子应答失败只影响该子命令，整包是否成功看外层应答。协议层的 `front.batch(items, options)` 封装了这套报头、序号、加密和匹配规则。
 - `UpCmdUpdateBlackList`、`UpCmdMultiTowerGuideReward`、`UpCmdGetNotice`、`UpCmdTopBulletin`、`UpCmdPlayerLogout` 只出现在枚举里，当前客户端没有发它们的代码。
 
 ## 响应
@@ -103,7 +103,7 @@
 
 - `<UG>`、`appID`、`appKey` 就是 `UpCmdXsdkConfig` 的 `url`、`id`、`key`，`UGSDKForCocos.doInitAndLogin` 原样交给 SDK。UG 的接口是 UTF-8 表单 POST，`ApiRequest.execute` 补上 `appID`、`timestamp`（秒）和 `sign`。`SignUtils.sign`：参数按 key 排序拼成 `k=v&`（空值和 `sign` 本身不算），接上 `secretKey=<appKey>`，取 MD5 转大写。回 `{ code, msg, data }`，`code` 为 0 才成功，2 是 token 失效。
 - 微信 AppID（`wx6673…0f9f`，全文见 `packages/wechat-qr/src/login.ts` 的 `DEFAULT_WECHAT_APP_ID`；文档里打码了，GitHub 的 secret scanning 会把它当密钥报出来）不在 APK 里：SDK 初始化时 `/user/device/init` 下发的配置带 `wxAppID` 和 `wxLoginState`。包里把它作为默认值，`appId` 选项可以覆盖。
-- `deviceID` 是 SDK 的 `ug_device_id`：拿不到 IMEI 的设备（Android 10 起）上就是一个随机 UUID 去掉连字符，首次生成后存起来。Web 控制台给**每个游戏账号**各存一个（`game_accounts.device_id`）：每次扫码用 `newDeviceId()` 生成一个新的，登录成功后记到该账号上，不同账号互不共用；不再写文件。
+- `deviceID` 是 SDK 的 `ug_device_id`：拿不到 IMEI 的设备（Android 10 起）上就是一个随机 UUID 去掉连字符，首次生成后存起来。Web 控制台给**每个游戏账号**各存一个（`game_accounts.device_id`）：「扫码登录」（`POST /api/game/qr`）每次用 `newDeviceId()` 生成一个新的并新建账号行，不同账号互不共用；账号详情的「重新扫码登录」（`POST /api/game/accounts/:id/relogin`）则沿用该账号原有的 `device_id`，扫到另一个 SDK 用户时新建行并共享这个设备 id；不再写文件。
 - `channelID` 来自清单的 `XSDK_CHANNEL_ID`，这个包的清单里没有，所以是 0。
 - **更正**：早先写“只对模拟器开放”是错的。那句 `curr device is not simulator. no qrcode support.` 在 `PayFragment` 里，说的是扫码支付；登录面板的二维码按钮只看配置里的 `wxLoginState`。
 - 字段叫 `qrcodebase64`，解出来是 **JPEG**（470×470 灰度，版本 6），不是 PNG。
@@ -331,7 +331,7 @@ game.telemetry.calls;                             // { ga, fp, gs }，默认全�
 | `packages/features/` | `@ltzj/features`：功能层与日志；`rewards.ts` / `unlock.ts` 是领取判定（真机 `RewardMgr` / `SystemUnlockMgr` 的规则），`src/generated/game-tables.ts` 是它读的配置表 | 跟踪 |
 | `packages/wechat-qr/` | `@ltzj/wechat-qr`：扫码登录 | 跟踪 |
 | `packages/cdkey/` | `@ltzj/cdkey`：最新兑换码，取自 RunJS 上的公开列表；`test/fixtures/project.json` 是 2026-12-26 的一份真实响应 | 跟踪 |
-| `apps/web/` | `@ltzj/web`：Web 控制台（Hono API + React 单进程）：账号（注册/登录/长期会话）与 `admin`/`user` 角色，游戏接入（扫码登录、完整真机后登录序列、游戏账号上线/下线/移除、玩家快照与奖励查看/按判定领取、CDN 公告、版本），概览页兑换码卡片（浏览器直连 RunJS + `localStorage`）；47 个 `node --test` 测试；README 的「Web 服务」 | 跟踪 |
+| `apps/web/` | `@ltzj/web`：Web 控制台（Hono API + React 单进程）：账号（注册/登录/长期会话）与 `admin`/`user` 角色，游戏接入（扫码登录、完整真机后登录序列、游戏账号上线/下线/移除、玩家快照与奖励查看/按判定领取、CDN 公告、版本），概览页兑换码卡片（浏览器直连 RunJS + `localStorage`）；55 个 `node --test` 测试；README 的「Web 服务」 | 跟踪 |
 | `scripts/net/catalog.py` | 从主包和 `config/auto` 生成目录（JSON、TS 类型、表格） | 跟踪 |
 | `scripts/config/` | 解码游戏的二进制配置表，提取领取判定要用的表，见 [claims.md](claims.md) | 跟踪 |
 | `scripts/hotupdate/` | 应用线上热更（下载、校验、解包、解密），见 [hotupdate.md](hotupdate.md) | 跟踪 |

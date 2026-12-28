@@ -1,39 +1,72 @@
-// One game account in detail: account info, the last player snapshot (refreshed with the client's
-// own UpCmdIndex while online) and the rewards in progress — the reward center, the action awards,
-// the mail and the daily free items — each with the claim gate's verdict.
+// One game account in detail. The page is a module shell: desktop shows a sticky module nav on
+// the left, mobile opens that nav in a slide-in drawer. Each module owns one panel and can be
+// added to MODULES without changing the page header, actions or navigation layout.
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, LogIn, Power, PowerOff, RefreshCw } from 'lucide-react';
-import { Link, useParams } from 'react-router';
+import {
+  ArrowLeft, Boxes, ChartColumn, ChevronDown, Gift, KeyRound, LogIn, Menu, Power, PowerOff,
+  QrCode, RefreshCw, ScrollText, ShoppingCart, Swords, UserRound, X, type LucideIcon,
+} from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useToast } from '@/components/ui/toast';
+import { QrPanel } from '@/components/game/QrPanel';
 import { api, ApiError } from '@/lib/api';
 import { useServerEvents } from '@/lib/sse';
 import type {
-  AccountDetail as Detail, AccountEventData, AccountRewards, ClaimInput, ClaimVerdict, PlayerSummary,
+  AccountDetail as Detail, AccountEventData, AccountRewards, ClaimInput, GameLogEntry, QrState, ReloginAddedData,
 } from '@shared/schemas';
 import { cn } from 'cn';
+import { AccountInfoModule } from './account/AccountInfoModule';
+import { isShopDaily } from './account/dailySplit';
+import { fmt, time } from './account/format';
+import { LogsModule } from './account/LogsModule';
+import { PlaceholderModule } from './account/PlaceholderModule';
+import { PlayerDataModule } from './account/PlayerDataModule';
+import { claimableRewardCount, RewardsModule } from './account/RewardsModule';
+import { claimableShopCount, ShopModule } from './account/ShopModule';
 
-const fmt = (value: number): string => value.toLocaleString('zh-CN');
-const time = (ms: number | undefined): string => (ms === undefined ? '—' : new Date(ms).toLocaleString());
+type ModuleId = 'account' | 'player' | 'rewards' | 'shop' | 'cdkey' | 'sweep' | 'logs' | 'more';
 
-/** What the claim gate says, in a word; the item's `reason` has the details. */
-const VERDICT_LABEL: Record<ClaimVerdict, string> = {
-  claimable: '可领取',
-  locked: '功能未解锁',
-  notStarted: '活动未开始',
-  ended: '已结束',
-  cooldown: '冷却中',
-  incomplete: '进度未完成',
-  claimed: '已领取',
-  unsupported: '不在这里领取',
-  unknown: '无法确认',
-};
+interface ModuleDef {
+  id: ModuleId;
+  label: string;
+  icon: LucideIcon;
+  /** Set for slots that do not have a working module behind them yet. */
+  placeholder?: string;
+}
+
+/** The module list of the account detail. Add a new entry here (and render it below) to extend. */
+const MODULES: readonly ModuleDef[] = [
+  { id: 'account', label: '账号信息', icon: UserRound },
+  { id: 'player', label: '玩家数据', icon: ChartColumn },
+  { id: 'rewards', label: '奖励信息', icon: Gift },
+  { id: 'shop', label: '商店', icon: ShoppingCart },
+  {
+    id: 'cdkey',
+    label: 'CDKEY',
+    icon: KeyRound,
+    placeholder: '这里用于单个游戏账号的兑换码兑换与记录，和概览页的公开兑换码不同。',
+  },
+  {
+    id: 'sweep',
+    label: '扫荡',
+    icon: Swords,
+    placeholder: '后续可按关卡配置扫荡、批量执行并查看结果。',
+  },
+  { id: 'logs', label: '请求日志', icon: ScrollText },
+  {
+    id: 'more',
+    label: '其他模块',
+    icon: Boxes,
+    placeholder: '后续新增的账号模块可以直接加入左侧导航；这里用来放低频或实验性能力。',
+  },
+];
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -43,17 +76,50 @@ function claimKey(input: ClaimInput): string {
   if (input.kind === 'reward') return `reward:${input.type}:${input.id}`;
   if (input.kind === 'actionAward') return `actionAward:${input.actionId}`;
   if (input.kind === 'daily') return `daily:${input.key}`;
+  if (input.kind === 'activityStage') return `activityStage:${input.index}`;
+  if (input.kind === 'pass') return `pass:${input.key}`;
   return `mail:${input.id}`;
 }
 
-const pad = (value: number): string => String(value).padStart(2, '0');
+/** The name of what a claim action is for, used in the toast notification. */
+function claimLabel(input: ClaimInput, rewards: AccountRewards | null): string {
+  if (rewards === null) return '奖励';
+  if (input.kind === 'reward') {
+    return rewards.rewards.find((item) => item.type === input.type && item.id === input.id)?.name ?? `奖励 #${input.id}`;
+  }
+  if (input.kind === 'actionAward') {
+    return rewards.actionAwards.find((item) => item.actionId === input.actionId)?.name ?? `行动奖励 #${input.actionId}`;
+  }
+  if (input.kind === 'mail') {
+    return rewards.mails.find((item) => item.id === input.id)?.title ?? `邮件 #${input.id}`;
+  }
+  if (input.kind === 'activityStage') {
+    const stage = rewards.activity.stages.find((item) => item.index === input.index);
+    return stage === undefined ? `活跃度阶段 #${input.index}` : `活跃度阶段 ${stage.threshold}`;
+  }
+  if (input.kind === 'pass') {
+    for (const pass of rewards.passes) {
+      const claim = pass.claims.find((item) => item.key === input.key);
+      if (claim !== undefined) return `${pass.name} · ${claim.label}`;
+      for (const level of pass.levels) {
+        const cell = level.cells.find((item) => item.key === input.key);
+        if (cell !== undefined) return `${pass.name} · ${cell.tierName} #${level.id}`;
+      }
+      const task = pass.tasks.find((item) => item.key === input.key);
+      if (task !== undefined) return `${pass.name} · ${task.name}`;
+    }
+    return input.key;
+  }
+  return rewards.daily.find((item) => item.key === input.key)?.name ?? input.key;
+}
 
-/** A span of time as the game's countdowns read: `HH:MM:SS`, days in front when there are any. */
-function duration(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  const days = Math.floor(seconds / 86_400);
-  const clock = `${pad(Math.floor((seconds % 86_400) / 3600))}:${pad(Math.floor((seconds % 3600) / 60))}:${pad(seconds % 60)}`;
-  return days > 0 ? `${days}天 ${clock}` : clock;
+const MAX_CLIENT_LOGS = 500;
+
+function mergeLogs(a: readonly GameLogEntry[], b: readonly GameLogEntry[]): GameLogEntry[] {
+  const byId = new Map<number, GameLogEntry>();
+  for (const entry of a) byId.set(entry.id, entry);
+  for (const entry of b) byId.set(entry.id, entry);
+  return [...byId.values()].sort((left, right) => left.id - right.id).slice(-MAX_CLIENT_LOGS);
 }
 
 /**
@@ -71,272 +137,135 @@ function useServerClock(serverNow: number | undefined, active: boolean): number 
   return anchor === undefined ? undefined : anchor.server + (Date.now() - anchor.local);
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function ModuleList({
+  active,
+  onSelect,
+  badges,
+}: {
+  active: ModuleId;
+  onSelect: (id: ModuleId) => void;
+  badges: Partial<Record<ModuleId, number>>;
+}) {
   return (
-    <div className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-sm break-words">{value}</dd>
+    <div className="flex min-w-0 flex-col gap-1">
+      {MODULES.map((module) => {
+        const Icon = module.icon;
+        const current = active === module.id;
+        const badge = badges[module.id] ?? 0;
+        return (
+          <button
+            key={module.id}
+            type="button"
+            aria-current={current ? 'page' : undefined}
+            title={module.placeholder}
+            onClick={() => onSelect(module.id)}
+            className={cn(
+              'inline-flex h-10 w-full min-w-0 items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors lg:h-8',
+              current
+                ? 'bg-muted font-medium text-foreground shadow-xs'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+            )}
+          >
+            <Icon className="size-4 shrink-0" />
+            <span className="truncate">{module.label}</span>
+            {badge > 0 && (
+              <Badge
+                variant={current ? 'default' : 'secondary'}
+                className="ml-auto h-5 min-w-5 shrink-0 justify-center px-1 text-[10px] tabular-nums"
+              >
+                {badge}
+              </Badge>
+            )}
+            {module.placeholder !== undefined && (
+              <span className="ml-auto shrink-0 text-[10px] text-muted-foreground/60">待接入</span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-function PlayerStats({ player }: { player: PlayerSummary }) {
-  return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
-      <Stat label="昵称" value={player.nickname || '—'} />
-      <Stat label="战力" value={fmt(player.power)} />
-      <Stat label="金币" value={fmt(player.coin)} />
-      <Stat label="钻石" value={fmt(player.diamond)} />
-      <Stat label="体力" value={fmt(player.energy)} />
-      <Stat label="竞技币" value={fmt(player.pvpCoin)} />
-      <Stat label="点券" value={fmt(player.coupon)} />
-      <Stat label="皮肤碎片" value={fmt(player.skinFragment)} />
-      <Stat label="个人碎片" value={fmt(player.personalFragment)} />
-      <Stat label="终身卡" value={fmt(player.privilegeAllLife)} />
-      <Stat label="VIP" value={`VIP ${player.vipLevel}（充值 ${fmt(player.vipRecharge)}）`} />
-      <Stat label="关卡进度" value={player.stage || '—'} />
-      <Stat label="背包" value={`${player.packUsed}/${player.packCapacity}`} />
-      <Stat label="引导步骤" value={String(player.guideStep)} />
-      <Stat label="驾驶员" value={String(player.pilots)} />
-      <Stat label="装备" value={String(player.equips)} />
-      <Stat label="道具" value={String(player.items)} />
-      <Stat label="好友" value={String(player.friends)} />
-      <Stat label="无尽本周最高分" value={fmt(player.endlessWeekScore)} />
-      <Stat label="助力金币今日" value={`${fmt(player.aidGold.gained)}/${fmt(player.aidGold.limit)}`} />
-      <Stat label="无尽币今日" value={`${fmt(player.endlessCoin.gained)}/${fmt(player.endlessCoin.limit)}`} />
-    </dl>
-  );
-}
-
-function RewardRow({
+function MobileModuleDrawer({
+  open,
+  onOpenChange,
+  active,
+  onSelect,
+  badges,
   title,
-  detail,
-  verdict,
-  reason,
-  note,
-  ad,
-  pending,
-  disabled,
-  error,
-  onClaim,
-}: {
-  title: string;
-  detail?: string;
-  verdict: ClaimVerdict;
-  reason?: string;
-  /** A line under the reason: a countdown to when the item is free again. */
-  note?: ReactNode;
-  /** The client's button is an ad button: mark it 「广告」. */
-  ad?: boolean;
-  pending: boolean;
-  disabled: boolean;
-  error?: string;
-  onClaim: () => void;
-}) {
-  const claimable = verdict === 'claimable';
-  return (
-    <li className="flex items-start gap-2 rounded-md border px-3 py-2 odd:bg-muted/30">
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <div className="flex flex-wrap items-center gap-1.5 text-sm break-words">
-          <span>{title}</span>
-          {ad && <Badge variant="outline">广告</Badge>}
-          {!claimable && <Badge variant="secondary">{VERDICT_LABEL[verdict]}</Badge>}
-        </div>
-        {detail !== undefined && detail !== '' && (
-          <div className="text-xs break-words text-muted-foreground">{detail}</div>
-        )}
-        {note}
-        {!claimable && reason !== undefined && (
-          <div className="text-xs break-words text-muted-foreground">{reason}，不发起领取</div>
-        )}
-        {error !== undefined && (
-          <div className="text-xs text-destructive" role="alert">
-            {error}
-          </div>
-        )}
-      </div>
-      {claimable && (
-        <Button variant="outline" size="sm" className="shrink-0" disabled={disabled || pending} onClick={onClaim}>
-          {pending ? '领取中…' : '领取'}
-        </Button>
-      )}
-    </li>
-  );
-}
-
-function RewardSection({ title, count, empty, children }: { title: string; count: number; empty: string; children: ReactNode }) {
-  return (
-    <section className="space-y-2">
-      <h3 className="text-sm font-medium">
-        {title}
-        <span className="ml-1.5 text-xs font-normal text-muted-foreground">{count} 条</span>
-      </h3>
-      {count === 0 ? (
-        <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">{empty}</p>
-      ) : children}
-    </section>
-  );
-}
-
-/**
- * `availableAt` against the ticking server clock: how long until the item is free again, in a
- * tabular line so that the digits do not jump.
- */
-function Countdown({ availableAt, serverNow }: { availableAt: number; serverNow: number | undefined }) {
-  const left = serverNow === undefined ? undefined : availableAt - serverNow;
-  return (
-    <div className="text-xs tabular-nums text-muted-foreground">
-      {left === undefined ? '' : left > 0 ? `${duration(left)}后可领` : '冷却已结束'}
-    </div>
-  );
-}
-
-/** The four reward groups of one tab's lists (already filtered by verdict). */
-function RewardGroups({
-  rewards,
   online,
-  serverNow,
-  pendingKey,
-  claimError,
-  onClaim,
 }: {
-  rewards: AccountRewards;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  active: ModuleId;
+  onSelect: (id: ModuleId) => void;
+  badges: Partial<Record<ModuleId, number>>;
+  title: string;
   online: boolean;
-  /** The game server's time, ticking; for the countdowns of the daily items. */
-  serverNow: number | undefined;
-  pendingKey: string | undefined;
-  claimError: { key: string; message: string } | undefined;
-  onClaim: (input: ClaimInput) => void;
 }) {
   return (
-    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
-      <RewardSection title="奖励中心" count={rewards.rewards.length} empty="没有这一类的条目">
-        <ul className="space-y-1.5">
-          {rewards.rewards.map((item) => {
-            const key = `reward:${item.type}:${item.id}`;
-            const progress = item.progress === undefined
-              ? ''
-              : `进度 ${fmt(item.progress)}${item.max === undefined ? '' : `/${fmt(item.max)}`}`;
-            const detail = [item.desc ?? '', progress].filter((part) => part !== '').join(' · ');
-            return (
-              <RewardRow
-                key={key}
-                title={item.name}
-                detail={`${item.categoryName} #${item.id}${detail === '' ? '' : ` · ${detail}`}`}
-                verdict={item.judgment.verdict}
-                reason={item.judgment.reason}
-                pending={pendingKey === key}
-                disabled={!online}
-                error={claimError?.key === key ? claimError.message : undefined}
-                onClaim={() => onClaim({ kind: 'reward', type: item.type, id: item.id })}
-              />
-            );
-          })}
-        </ul>
-      </RewardSection>
-      <RewardSection title="行动奖励" count={rewards.actionAwards.length} empty="没有这一类的条目">
-        <ul className="space-y-1.5">
-          {rewards.actionAwards.map((item) => {
-            const key = `actionAward:${item.actionId}`;
-            return (
-              <RewardRow
-                key={key}
-                title={item.name}
-                detail={`actionId ${item.actionId}`}
-                verdict={item.judgment.verdict}
-                reason={item.judgment.reason}
-                pending={pendingKey === key}
-                disabled={!online}
-                error={claimError?.key === key ? claimError.message : undefined}
-                onClaim={() => onClaim({ kind: 'actionAward', actionId: item.actionId })}
-              />
-            );
-          })}
-        </ul>
-      </RewardSection>
-      <RewardSection title="系统邮件" count={rewards.mails.length} empty="没有这一类的条目">
-        <ul className="space-y-1.5">
-          {rewards.mails.map((mail) => {
-            const key = `mail:${mail.id}`;
-            const detail = [
-              `奖励 ${mail.reward}`,
-              mail.msg !== '' ? `消息 ${mail.msg}` : '',
-              mail.endTime !== undefined ? `截止 ${time(mail.endTime)}` : '',
-            ]
-              .filter((part) => part !== '')
-              .join(' · ');
-            return (
-              <RewardRow
-                key={key}
-                title={mail.title}
-                detail={detail}
-                verdict={mail.judgment.verdict}
-                reason={mail.judgment.reason}
-                pending={pendingKey === key}
-                disabled={!online}
-                error={claimError?.key === key ? claimError.message : undefined}
-                onClaim={() => onClaim({ kind: 'mail', id: mail.id })}
-              />
-            );
-          })}
-        </ul>
-      </RewardSection>
-      <RewardSection title="每日免费" count={rewards.daily.length} empty="没有这一类的条目">
-        <ul className="space-y-1.5">
-          {rewards.daily.map((item) => {
-            const key = `daily:${item.key}`;
-            const progress = item.progress === undefined
-              ? ''
-              : `${fmt(item.progress)}${item.max === undefined ? '' : `/${fmt(item.max)}`}`;
-            const detail = [item.groupName, item.detail, progress].filter((part) => part !== '').join(' · ');
-            return (
-              <RewardRow
-                key={key}
-                title={item.name}
-                detail={detail}
-                verdict={item.judgment.verdict}
-                reason={item.judgment.reason}
-                note={item.availableAt === undefined ? undefined : <Countdown availableAt={item.availableAt} serverNow={serverNow} />}
-                ad={item.ad}
-                pending={pendingKey === key}
-                disabled={!online}
-                error={claimError?.key === key ? claimError.message : undefined}
-                onClaim={() => onClaim({ kind: 'daily', key: item.key })}
-              />
-            );
-          })}
-        </ul>
-      </RewardSection>
-    </div>
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Backdrop className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] transition-opacity duration-200 ease-out data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none" />
+        <DialogPrimitive.Viewport className="pointer-events-none fixed inset-0 z-50 flex justify-start">
+          <DialogPrimitive.Popup className="pointer-events-auto relative flex h-dvh max-h-dvh w-[min(18rem,86vw)] flex-col border-r bg-background shadow-2xl outline-none transition-transform duration-200 ease-out data-[ending-style]:-translate-x-full data-[starting-style]:-translate-x-full motion-reduce:transition-none">
+            <div className="flex items-start justify-between gap-3 border-b px-4 py-4">
+              <div className="min-w-0">
+                <DialogPrimitive.Title className="text-base font-semibold">账号模块</DialogPrimitive.Title>
+                <DialogPrimitive.Description className="mt-0.5 truncate text-xs text-muted-foreground">
+                  {title} · {online ? '在线' : '离线'}
+                </DialogPrimitive.Description>
+              </div>
+              <DialogPrimitive.Close
+                className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'size-8 shrink-0')}
+                aria-label="关闭模块菜单"
+              >
+                <X />
+              </DialogPrimitive.Close>
+            </div>
+            <nav aria-label="账号模块" className="min-h-0 flex-1 overflow-y-auto p-2">
+              <ModuleList active={active} onSelect={onSelect} badges={badges} />
+            </nav>
+          </DialogPrimitive.Popup>
+        </DialogPrimitive.Viewport>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
-type RewardsTab = 'claimable' | 'blocked';
-
-const isClaimable = (item: { judgment: { verdict: ClaimVerdict } }): boolean => item.judgment.verdict === 'claimable';
-
-/** One tab's share of the rewards: the entries whose verdict passes `keep`, per group. */
-function pick(rewards: AccountRewards, keep: (item: { judgment: { verdict: ClaimVerdict } }) => boolean): AccountRewards {
-  return {
-    rewards: rewards.rewards.filter(keep),
-    actionAwards: rewards.actionAwards.filter(keep),
-    mails: rewards.mails.filter(keep),
-    daily: rewards.daily.filter(keep),
-  };
+function DetailSkeleton({ back }: { back: ReactNode }) {
+  return (
+    <div className="space-y-4">
+      <div>{back}</div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start">
+        <Skeleton className="hidden h-80 w-full lg:block" />
+        <div className="space-y-4">
+          <Skeleton className="h-10 w-56" />
+          <Skeleton className="h-32 w-full" />
+          <Skeleton className="h-64 w-full" />
+        </div>
+      </div>
+    </div>
+  );
 }
-
-const countOf = (rewards: AccountRewards): number =>
-  rewards.rewards.length + rewards.actionAwards.length + rewards.mails.length + rewards.daily.length;
-const NO_REWARDS: AccountRewards = { rewards: [], actionAwards: [], mails: [], daily: [] };
 
 export function AccountDetail() {
   const params = useParams();
   const id = Number(params.id);
   const validId = Number.isSafeInteger(id) && id > 0;
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const toast = useToast();
   const [claimError, setClaimError] = useState<{ key: string; message: string } | undefined>(undefined);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
-  const [rewardsTab, setRewardsTab] = useState<RewardsTab | undefined>(undefined);
+  const [needsRelogin, setNeedsRelogin] = useState(false);
+  const [reloginQr, setReloginQr] = useState<QrState | undefined>(undefined);
+  const [reloginOpen, setReloginOpen] = useState(false);
+  const [reloginError, setReloginError] = useState<string | undefined>(undefined);
+  const [activeModule, setActiveModule] = useState<ModuleId>('account');
+  const [modulesOpen, setModulesOpen] = useState(false);
+  const [logs, setLogs] = useState<GameLogEntry[]>([]);
+  const [logsError, setLogsError] = useState<string | undefined>(undefined);
 
   const detail = useQuery({
     queryKey: ['game', 'account', id],
@@ -352,10 +281,79 @@ export function AccountDetail() {
     detail.data?.rewards?.daily.some((item) => item.availableAt !== undefined) ?? false,
   );
 
-  useServerEvents((event) => {
+  // a new account route starts on the first module again
+  useEffect(() => {
+    setActiveModule('account');
+    setModulesOpen(false);
+    setLogs([]);
+    setLogsError(undefined);
+    setNeedsRelogin(false);
+    setReloginQr(undefined);
+    setReloginOpen(false);
+    setReloginError(undefined);
+  }, [id]);
+
+  // the stored log buffer fills the page before the SSE connection sees the next frame
+  useEffect(() => {
+    if (!validId) return;
+    let cancelled = false;
+    api.game.logs(id).then((entries) => {
+      if (cancelled) return;
+      setLogs((current) => mergeLogs(entries, current));
+      setLogsError(undefined);
+    }).catch((err) => {
+      if (!cancelled) setLogsError(errorText(err));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, validId]);
+
+  // the drawer is only the mobile navigation; close it if the layout grows to desktop
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const closeOnDesktop = (): void => {
+      if (desktop.matches) setModulesOpen(false);
+    };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  }, []);
+
+  const streamStatus = useServerEvents((event) => {
+    if (event.kind === 'relogin-added') {
+      const data = event.data as ReloginAddedData;
+      if (data.accountId !== id) return;
+      // the QR scanned another SDK user: a new row sharing this account's device id was added,
+      // so jump straight to that account's detail page
+      setReloginOpen(false);
+      setReloginQr(undefined);
+      setNeedsRelogin(false);
+      void queryClient.invalidateQueries({ queryKey: ['game', 'accounts'] });
+      toast.add({ title: '已添加新账号', description: '扫码的是另一个游戏账号，已沿用本账号的设备 id 并打开新账号', type: 'success' });
+      void navigate(`/game/accounts/${data.newAccountId}`);
+      return;
+    }
+    if (event.kind === 'game-log') {
+      const entry = event.data as GameLogEntry;
+      if (entry.accountId === id) setLogs((current) => mergeLogs(current, [entry]));
+      return;
+    }
+    if (event.kind === 'qr') {
+      const state = event.data as QrState;
+      if (state.mode !== 'relogin' || state.accountId !== id) return;
+      setReloginQr((current) => (current !== undefined && current.id === state.id ? state : current));
+      if (state.status === 'success') {
+        setNeedsRelogin(false);
+        void queryClient.invalidateQueries({ queryKey: ['game', 'account', id] });
+        void queryClient.invalidateQueries({ queryKey: ['game', 'accounts'] });
+        toast.add({ title: '重新扫码登录成功', description: '账号已按原设备 id 上线', type: 'success' });
+      }
+      return;
+    }
     if (event.kind !== 'account') return;
     const data = event.data as AccountEventData;
     if (data.accountId !== id) return;
+    if (data.action === 'online') setNeedsRelogin(false);
     void queryClient.invalidateQueries({ queryKey: ['game', 'account', id] });
     void queryClient.invalidateQueries({ queryKey: ['game', 'accounts'] });
   });
@@ -370,25 +368,73 @@ export function AccountDetail() {
     onSuccess: (next) => {
       setActionError(undefined);
       applyDetail(next);
+      toast.add({
+        title: '数据已刷新',
+        description: '已重新拉取玩家索引与主界面批量数据',
+        type: 'success',
+      });
     },
-    onError: (err) => setActionError(errorText(err)),
+    onError: (err) => {
+      const message = errorText(err);
+      setActionError(message);
+      toast.add({ title: '刷新失败', description: message, type: 'error' });
+    },
   });
   const power = useMutation({
     mutationFn: (kind: 'online' | 'offline') => (kind === 'online' ? api.game.online(id) : api.game.offline(id)),
-    onSuccess: () => {
+    onSuccess: (_data, kind) => {
       setActionError(undefined);
+      if (kind === 'online') setNeedsRelogin(false);
       void queryClient.invalidateQueries({ queryKey: ['game', 'account', id] });
       void queryClient.invalidateQueries({ queryKey: ['game', 'accounts'] });
+      toast.add({
+        title: kind === 'online' ? '账号已上线' : '账号已下线',
+        description: kind === 'online' ? '登录链与主界面请求已完成' : '心跳已停止，会话已释放',
+        type: 'success',
+      });
     },
-    onError: (err) => setActionError(errorText(err)),
+    onError: (err, kind) => {
+      const message = errorText(err);
+      setActionError(message);
+      // a failed autoLogin means the stored SDK token is no longer good: prompt a QR re-login on
+      // this account (keeping its device id), not 「扫码登录」 which would add another account
+      if (kind === 'online') setNeedsRelogin(true);
+      toast.add({
+        title: kind === 'online' ? '上线失败' : '下线失败',
+        description: message,
+        type: 'error',
+      });
+    },
+  });
+  const startRelogin = useMutation({
+    mutationFn: () => api.game.startRelogin(id),
+    onSuccess: (state) => {
+      setReloginQr(state);
+      setReloginError(undefined);
+      setReloginOpen(true);
+    },
+    onError: (err) => setReloginError(errorText(err)),
   });
   const claim = useMutation({
     mutationFn: (input: ClaimInput) => api.game.claim(id, input),
-    onSuccess: (next) => {
+    onSuccess: (next, input) => {
       setClaimError(undefined);
+      toast.add({
+        title: '领取成功',
+        description: claimLabel(input, detail.data?.rewards ?? null),
+        type: 'success',
+      });
       applyDetail(next);
     },
-    onError: (err, input) => setClaimError({ key: claimKey(input), message: errorText(err) }),
+    onError: (err, input) => {
+      const message = errorText(err);
+      setClaimError({ key: claimKey(input), message });
+      toast.add({
+        title: '领取失败',
+        description: `${claimLabel(input, detail.data?.rewards ?? null)}：${message}`,
+        type: 'error',
+      });
+    },
   });
 
   const back = (
@@ -424,16 +470,7 @@ export function AccountDetail() {
       </div>
     );
   }
-  if (detail.isPending) {
-    return (
-      <div className="space-y-4">
-        <div>{back}</div>
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-64 w-full" />
-      </div>
-    );
-  }
+  if (detail.isPending) return <DetailSkeleton back={back} />;
   if (detail.isError) {
     return (
       <div className="space-y-4">
@@ -449,178 +486,227 @@ export function AccountDetail() {
   const { account, player, rewards, snapshotAt } = detail.data;
   const title = player?.nickname || account.nickname || account.name || `账号 #${account.id}`;
   const pendingClaimKey = claim.isPending && claim.variables !== undefined ? claimKey(claim.variables) : undefined;
-  const claimable = rewards === null ? undefined : pick(rewards, isClaimable);
-  const blocked = rewards === null ? undefined : pick(rewards, (item) => !isClaimable(item));
-  // until the user picks a tab: the one that has something in it
-  const tab: RewardsTab = rewardsTab ?? (claimable !== undefined && countOf(claimable) > 0 ? 'claimable' : 'blocked');
+  const shopDaily = rewards?.daily.filter(isShopDaily) ?? [];
+  const rewardOnly = rewards === null
+    ? null
+    : { ...rewards, daily: rewards.daily.filter((item) => !isShopDaily(item)) };
+  const badges: Partial<Record<ModuleId, number>> = {
+    rewards: claimableRewardCount(rewardOnly),
+    shop: claimableShopCount(shopDaily),
+  };
+  const claimable = (badges.rewards ?? 0) + (badges.shop ?? 0);
+  const activeDef = MODULES.find((module) => module.id === activeModule) ?? MODULES[0]!;
+  const activeBadge = badges[activeModule] ?? 0;
+
+  const selectModule = (next: ModuleId): void => {
+    setActiveModule(next);
+    setModulesOpen(false);
+  };
+
+  const renderModule = (): ReactNode => {
+    if (activeModule === 'account') return <AccountInfoModule account={account} nickname={title} />;
+    if (activeModule === 'player') return <PlayerDataModule player={player} snapshotAt={snapshotAt} />;
+    if (activeModule === 'rewards') {
+      return (
+        <RewardsModule
+          key={account.id}
+          rewards={rewardOnly}
+          online={account.online}
+          serverNow={clock}
+          pendingKey={pendingClaimKey}
+          claimError={claimError}
+          onClaim={(input) => claim.mutate(input)}
+        />
+      );
+    }
+    if (activeModule === 'shop') {
+      return (
+        <ShopModule
+          key={account.id}
+          items={shopDaily}
+          online={account.online}
+          serverNow={clock}
+          pendingKey={pendingClaimKey}
+          claimError={claimError}
+          onClaim={(input) => claim.mutate(input)}
+        />
+      );
+    }
+    if (activeModule === 'logs') {
+      return (
+        <LogsModule
+          logs={logs}
+          online={account.online}
+          streamStatus={streamStatus}
+          error={logsError}
+          onClear={() => setLogs([])}
+        />
+      );
+    }
+    return (
+      <PlaceholderModule
+        icon={activeDef.icon}
+        title={activeDef.label}
+        description={activeDef.placeholder ?? '这个模块还在接入中。'}
+      />
+    );
+  };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-        {back}
-        <h1 className="text-lg font-semibold">{title}</h1>
-        {account.online ? <Badge>在线</Badge> : <Badge variant="secondary">离线</Badge>}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!account.online || refresh.isPending}
-            title={account.online ? undefined : '账号离线，先上线再刷新'}
-            onClick={() => refresh.mutate()}
-          >
-            <RefreshCw className={refresh.isPending ? 'animate-spin' : undefined} />
-            {refresh.isPending ? '刷新中…' : '刷新数据'}
-          </Button>
-          {account.online ? (
-            <Button variant="outline" size="sm" disabled={power.isPending} onClick={() => power.mutate('offline')}>
-              <PowerOff /> 下线
+    <div className="min-w-0 max-w-full space-y-4">
+      <header className="min-w-0 max-w-full space-y-2.5">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:gap-3">
+          {back}
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="truncate text-lg font-semibold">{title}</h1>
+            {account.online ? <Badge>在线</Badge> : <Badge variant="secondary">离线</Badge>}
+          </div>
+          <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!account.online || refresh.isPending}
+              title={account.online ? undefined : '账号离线，先上线再刷新'}
+              onClick={() => refresh.mutate()}
+            >
+              <RefreshCw className={refresh.isPending ? 'animate-spin' : undefined} />
+              {refresh.isPending ? '刷新中…' : '刷新数据'}
             </Button>
-          ) : (
-            <Button variant="outline" size="sm" disabled={power.isPending} onClick={() => power.mutate('online')}>
-              <Power /> 上线
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={startRelogin.isPending || (reloginQr !== undefined && ['starting', 'qrcode', 'scanned'].includes(reloginQr.status))}
+              title="用当前账号的设备 id 重新扫码登录，保持设备 id 不变"
+              onClick={() => {
+                setReloginError(undefined);
+                startRelogin.mutate();
+              }}
+            >
+              <QrCode /> {startRelogin.isPending ? '获取二维码中…' : '重新扫码登录'}
             </Button>
-          )}
+            {account.online ? (
+              <Button variant="outline" size="sm" disabled={power.isPending} onClick={() => power.mutate('offline')}>
+                <PowerOff /> 下线
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" disabled={power.isPending} onClick={() => power.mutate('online')}>
+                <Power /> 上线
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span className="min-w-0 break-words">游戏 UID <span className="font-mono break-all text-foreground/80">{account.gameUid || '—'}</span></span>
+          <span>区服 <span className="text-foreground/80">{account.serverId ?? '—'}</span></span>
+          <span className="min-w-0 break-words">归属 <span className="text-foreground/80">{account.ownerName || '—'}</span></span>
+          {snapshotAt !== undefined && <span>快照 <span className="text-foreground/80">{time(snapshotAt)}</span></span>}
+        </div>
+      </header>
+
       {actionError !== undefined && (
         <p className="text-xs text-destructive" role="alert">
           {actionError}
         </p>
       )}
+      {needsRelogin && (
+        <Alert variant="destructive">
+          <AlertTitle>需要重新扫码登录</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>自动登录已失效，请点「重新扫码登录」用本账号的设备 id 重新绑定微信，不要去「扫码登录」添加新账号。</span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={startRelogin.isPending || (reloginQr !== undefined && ['starting', 'qrcode', 'scanned'].includes(reloginQr.status))}
+              onClick={() => {
+                setReloginError(undefined);
+                startRelogin.mutate();
+              }}
+            >
+              <QrCode /> 重新扫码登录
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {reloginError !== undefined && (
+        <p className="text-xs text-destructive" role="alert">
+          {reloginError}
+        </p>
+      )}
+      <DialogPrimitive.Root open={reloginOpen} onOpenChange={setReloginOpen}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Backdrop className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] transition-opacity duration-200 ease-out data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none" />
+          <DialogPrimitive.Viewport className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
+            <DialogPrimitive.Popup className="pointer-events-auto w-[min(36rem,100%)] rounded-xl border bg-background p-4 shadow-2xl outline-none">
+              <DialogPrimitive.Title className="mb-3 text-base font-semibold">重新扫码登录</DialogPrimitive.Title>
+              {reloginQr !== undefined && (
+                <QrPanel
+                  qr={reloginQr}
+                  onClose={() => {
+                    setReloginOpen(false);
+                    setReloginQr(undefined);
+                  }}
+                  onQrChange={setReloginQr}
+                />
+              )}
+            </DialogPrimitive.Popup>
+          </DialogPrimitive.Viewport>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>账号信息</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
-              <dt className="text-muted-foreground">归属</dt>
-              <dd>
-                {account.ownerName || '—'}
-                <span className="text-muted-foreground"> {account.ownerEmail}</span>
-              </dd>
-              <dt className="text-muted-foreground">SDK 账号</dt>
-              <dd>
-                {account.name || '—'}
-                <span className="text-muted-foreground"> {account.loginName}</span>
-              </dd>
-              <dt className="text-muted-foreground">SDK uid</dt>
-              <dd className="font-mono text-xs break-all">{account.xsdkUid || '—'}</dd>
-              <dt className="text-muted-foreground">游戏 UID</dt>
-              <dd className="font-mono text-xs break-all">{account.gameUid || '—'}</dd>
-              <dt className="text-muted-foreground">serverId</dt>
-              <dd>{account.serverId ?? '—'}</dd>
-              <dt className="text-muted-foreground">设备 id</dt>
-              <dd className="font-mono text-xs break-all">{account.deviceId || '—'}</dd>
-              <dt className="text-muted-foreground">绑定时间</dt>
-              <dd>{time(account.createdAt)}</dd>
-              <dt className="text-muted-foreground">上次登录</dt>
-              <dd>{time(account.lastLoginAt)}</dd>
-              <dt className="text-muted-foreground">在线</dt>
-              <dd>{account.online ? `自 ${time(account.onlineSince)}` : '离线'}</dd>
+      <div className="grid min-w-0 max-w-full grid-cols-1 gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start">
+        <aside className="hidden min-w-0 max-w-full space-y-3 lg:sticky lg:top-20 lg:block lg:self-start">
+          <nav aria-label="账号模块" className="rounded-xl border bg-card p-1.5">
+            <ModuleList active={activeModule} onSelect={selectModule} badges={badges} />
+          </nav>
+          <div className="rounded-xl border bg-card p-3 text-xs">
+            <dl className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted-foreground">可领取</dt>
+                <dd className="font-medium tabular-nums">{claimable} 项</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted-foreground">快照</dt>
+                <dd className="text-right">{time(snapshotAt)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted-foreground">货币</dt>
+                <dd className="tabular-nums">{player === null ? '—' : `${fmt(player.diamond)} 钻`}</dd>
+              </div>
             </dl>
-          </CardContent>
-        </Card>
+          </div>
+        </aside>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>玩家数据</CardTitle>
-            {snapshotAt !== undefined && <CardDescription>快照于 {time(snapshotAt)}</CardDescription>}
-            <CardAction>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!account.online || refresh.isPending}
-                title={account.online ? undefined : '账号离线，先上线再刷新'}
-                onClick={() => refresh.mutate()}
-              >
-                <RefreshCw className={refresh.isPending ? 'animate-spin' : undefined} /> 刷新
-              </Button>
-            </CardAction>
-          </CardHeader>
-          <CardContent>
-            {player === null ? (
-              <p className="rounded-md border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">
-                还没有玩家数据：上线后会自动拉取，或点右上角「刷新数据」。
-              </p>
-            ) : (
-              <PlayerStats player={player} />
-            )}
-          </CardContent>
-        </Card>
+        <div className="min-w-0 max-w-full">
+          <Button
+            variant="outline"
+            className="mb-4 h-10 w-full justify-between px-3 lg:hidden"
+            aria-haspopup="dialog"
+            aria-expanded={modulesOpen}
+            onClick={() => setModulesOpen(true)}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Menu className="size-4 shrink-0" />
+              <span className="text-muted-foreground">模块</span>
+              <span className="truncate font-medium text-foreground">{activeDef.label}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              {activeBadge > 0 && <Badge variant="secondary">{activeBadge}</Badge>}
+              <ChevronDown className="size-4 text-muted-foreground" />
+            </span>
+          </Button>
+          {renderModule()}
+        </div>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>奖励</CardTitle>
-          <CardDescription>
-            {account.online
-              ? '只领取真机客户端也会领取的：进度已满、功能已解锁、活动进行中。不可领取的写明原因，不发起请求；标「广告」的条目，真机要先看完激励视频广告才发同一请求（有「免看广告」特权时跳过广告），控制台直接发请求，能否领取以服务端结果为准。'
-              : '账号离线，上线后才能领取。'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {rewards === null ? (
-            <p className="rounded-md border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">
-              还没有玩家数据：上线后会自动拉取，或点右上角「刷新数据」。
-            </p>
-          ) : countOf(claimable ?? NO_REWARDS) + countOf(blocked ?? NO_REWARDS) === 0 ? (
-            <p className="rounded-md border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">
-              当前没有进行中的奖励。
-            </p>
-          ) : (
-            <Tabs
-              value={tab}
-              onValueChange={(value) => setRewardsTab(value === 'blocked' ? 'blocked' : 'claimable')}
-              className="gap-4"
-            >
-              <TabsList>
-                <TabsTrigger value="claimable">
-                  可领取
-                  <Badge variant="secondary">{countOf(claimable ?? NO_REWARDS)}</Badge>
-                </TabsTrigger>
-                <TabsTrigger value="blocked">
-                  不可领取
-                  <Badge variant="secondary">{countOf(blocked ?? NO_REWARDS)}</Badge>
-                </TabsTrigger>
-              </TabsList>
-              <TabsContent value="claimable">
-                {claimable === undefined || countOf(claimable) === 0 ? (
-                  <p className="rounded-md border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">
-                    当前没有可领取的奖励。
-                  </p>
-                ) : (
-                  <RewardGroups
-                    rewards={claimable}
-                    online={account.online}
-                    serverNow={clock}
-                    pendingKey={pendingClaimKey}
-                    claimError={claimError}
-                    onClaim={(input) => claim.mutate(input)}
-                  />
-                )}
-              </TabsContent>
-              <TabsContent value="blocked">
-                {blocked === undefined || countOf(blocked) === 0 ? (
-                  <p className="rounded-md border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">
-                    没有不可领取的奖励。
-                  </p>
-                ) : (
-                  <RewardGroups
-                    rewards={blocked}
-                    online={account.online}
-                    serverNow={clock}
-                    pendingKey={pendingClaimKey}
-                    claimError={claimError}
-                    onClaim={(input) => claim.mutate(input)}
-                  />
-                )}
-              </TabsContent>
-            </Tabs>
-          )}
-        </CardContent>
-      </Card>
+      <MobileModuleDrawer
+        open={modulesOpen}
+        onOpenChange={setModulesOpen}
+        active={activeModule}
+        onSelect={selectModule}
+        badges={badges}
+        title={title}
+        online={account.online}
+      />
     </div>
   );
 }

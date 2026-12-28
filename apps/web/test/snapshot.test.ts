@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { GAME_TABLES } from '@ltzj/features';
 import {
   accountRewards, indexNickname, parseJson, parsePanels, parseSelf, playerSummary, selfFromFriendList,
 } from '../server/game/snapshot.ts';
@@ -102,21 +103,26 @@ test('playerSummary: reads the currencies, vip, stage, pack, collections and wee
 
 test('accountRewards: the three lists, each entry with the config row and the claim verdict', () => {
   const rewards = accountRewards(INDEX, SYS_MSGS, NOW);
-  assert.deepEqual(rewards.rewards, [
-    {
-      type: 1, category: 'task', categoryName: '任务', id: 52, name: '战机升级奖励进阶材料', desc: '战机升到25级', max: 1,
-      progress: 1, judgment: { verdict: 'claimable' },
-    },
-    {
-      type: 1, category: 'task', categoryName: '任务', id: 53, name: '战机升级奖励进阶材料', desc: '战机升到30级', max: 1,
-      judgment: { verdict: 'unknown', reason: '前置奖励 #52 尚未领取' },
-    },
-    { type: 1, category: 'task', categoryName: '任务', id: 999, name: '奖励 #999', judgment: { verdict: 'unknown', reason: '配置表里没有这个奖励，客户端不会列出它' } },
-    {
-      type: 2, category: 'achievement', categoryName: '成就', id: 106, name: '“无尽模式I”', desc: '完成1次无尽模式 · 奖励5钻石',
-      max: 1, progress: 0, judgment: { verdict: 'incomplete', reason: '进度 0/1' },
-    },
-  ], 'Mars ids are left out: the reward center never shows them');
+  const byKey = new Map(rewards.rewards.map((item) => [`${item.type}:${item.id}`, item]));
+  assert.deepEqual(byKey.get('1:52'), {
+    type: 1, category: 'task', categoryName: '任务', id: 52, name: '战机升级奖励进阶材料', desc: '战机升到25级', max: 1,
+    progress: 1, judgment: { verdict: 'claimable' },
+  });
+  assert.equal(byKey.has('1:53'), false, 'front-locked task stays out of the doing list until #52 is finished');
+  assert.deepEqual(byKey.get('1:999'), {
+    type: 1, category: 'task', categoryName: '任务', id: 999, name: '奖励 #999',
+    judgment: { verdict: 'unknown', reason: '配置表里没有这个奖励，客户端不会列出它' },
+  });
+  assert.deepEqual(byKey.get('2:106'), {
+    type: 2, category: 'achievement', categoryName: '成就', id: 106, name: '“无尽模式I”', desc: '完成1次无尽模式 · 奖励5钻石',
+    max: 1, progress: 0, judgment: { verdict: 'incomplete', reason: '进度 0/1' },
+  });
+  // every configured task/achievement is listed, not only the server's doing ids
+  assert.ok(rewards.rewards.length > 4);
+  const dailyExample = rewards.rewards.find((item) => item.type === 1 && item.desc?.includes('完成任意关卡5次'));
+  assert.ok(dailyExample);
+  assert.equal(dailyExample.category, 'daily');
+  assert.equal(dailyExample.categoryName, '日常任务');
   assert.deepEqual(rewards.actionAwards, [
     { actionId: 0, name: '游戏俱乐部', status: 0, judgment: { verdict: 'unknown', reason: '配置表里没有这个行动奖励，客户端不认识它' } },
     { actionId: 7, name: '单人塔每日票', status: 0, judgment: { verdict: 'locked', reason: '单人塔每日票：通过关卡112后开启' } },
@@ -191,5 +197,42 @@ test('malformed or missing fields never throw', () => {
   const malformed = accountRewards({ rewardStatePo: { doing: 'bad#x#1#1' }, actionAwards: 'not a list' }, [null, 42, {}], NOW);
   assert.deepEqual(malformed.actionAwards, []);
   assert.deepEqual(malformed.mails, []);
-  assert.deepEqual(malformed.rewards.map((item) => [item.type, item.id, item.judgment.verdict]), [[3, 1, 'unknown']]);
+  assert.deepEqual(
+    malformed.rewards.filter((item) => item.type === 3).map((item) => [item.type, item.id, item.judgment.verdict]),
+    [[3, 1, 'unknown']],
+  );
+  assert.ok(malformed.rewards.length > 1, 'the configured task/achievement rows are listed too');
+});
+
+test('accountRewards: daily tasks and tasks share the Task segment, split by isClean/isCycle', () => {
+  const taskRows = Object.entries(GAME_TABLES.rewards.task)
+    .map(([id, row]) => ({ ...row, id: Number(id) }));
+  const dailyRow = taskRows.find((row) => (row.clean > 0 || row.cycle > 0) && row.front.length === 0);
+  const taskRow = taskRows.find((row) => row.clean === 0 && row.cycle === 0 && row.front.length === 0);
+  assert.ok(dailyRow);
+  assert.ok(taskRow);
+  const index = {
+    rewardStatePo: { doing: `${dailyRow.id},${taskRow.id}#`, finished: '#' },
+    rewardList: [
+      { type: 1, sd_id: dailyRow.id, collect: dailyRow.max, state: 1 },
+      { type: 1, sd_id: taskRow.id, collect: taskRow.max, state: 1 },
+    ],
+  };
+  const rewards = accountRewards(index, [], NOW);
+  const byId = new Map(rewards.rewards.map((item) => [item.id, item]));
+  assert.deepEqual(
+    [byId.get(dailyRow.id), byId.get(taskRow.id)].map((item) => [item?.id, item?.category, item?.categoryName, item?.judgment.verdict]),
+    [
+      [dailyRow.id, 'daily', '日常任务', 'claimable'],
+      [taskRow.id, 'task', '任务', 'claimable'],
+    ],
+  );
+});
+
+test('accountRewards: includes the activity and pass views even when empty', () => {
+  const rewards = accountRewards({}, [], NOW);
+  assert.equal(rewards.activity.value, 0);
+  assert.equal(rewards.activity.stages.length, 5);
+  assert.ok(Array.isArray(rewards.passes));
+  assert.ok(rewards.passes.some((entry) => entry.kind === 'fuel'));
 });

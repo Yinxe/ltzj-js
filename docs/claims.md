@@ -1,4 +1,4 @@
-# 领取判定（奖励中心、行动奖励、系统邮件、每日免费）
+# 领取判定（活跃度、战令与基金、奖励中心、行动奖励、系统邮件、每日免费）
 
 控制台替玩家领奖励时，哪些请求能发、哪些发了会被服务器当成异常。事实来自 2026-12-27 的线上日志（热更版 1.33.1，`0af104ac`）和对主包 `RewardMgr` / `ActionAwardMgr` / `MessageMgr` / `SystemUnlockMgr` 以及各面板组件（`StoreMallFreeItem`、`StoreGiftBagItem`、`ComponentStoreFund`、`ComponentTreasureBox`、`ComponentTreasureWheel`、`ComponentSEquipShop`、`PopupIdleBonus`、`PopupQuickIdleBonus`、`DecadeUniteMgr`）的静态分析，推断处单独标注。
 
@@ -17,14 +17,31 @@
 
 ### 奖励中心（`UpCmdGainReward`，`RewardMgr`）
 
-`rewardStatePo.doing` 是 `"任务id#成就id#活动id#火星id"`。一个奖励要同时满足：
+`rewardStatePo.doing` 是 `"任务id#成就id#活动id#火星id"`。处理 `DownCmdIndex` 时，客户端加载 `doing` / `finished` / `rewardList` 后：
 
-1. 配置表里有它（`cfg_reward_task` / `cfg_reward_achievement` / `cfg_reward_activity`），客户端才会把它列出来；
-2. 服务器把它列在 `doing` 里，且不在 `finished` 里；
-3. 它的 `frontIdList`（前置奖励）都已领完（`getNewRewardsArray`）；
-4. `rewardList[].collect >= maxNum`（`maxNum` 来自配置表）。
+1. `checkRewardProgress` 逐条处理 `rewardList`（`{ type, sd_id, collect, state }`）：某奖励的 `collect >= maxNum` 且 `state === 1` 时，把它从 `finished` 移到 `doing`（`setRewardDoing` / `removeRewardFinished`）——这就是「进度已完成、等待领取」的奖励，即使它还在服务器 `finished` 串里；
+2. `updateRewardDoing(Task)` / `updateRewardDoing(Achievement)` 清空并重建这两类的 `doing`：列出配置表里未完成（不在 `finished`）且 `frontIdList` 都已完成的奖励；活动保留服务器的 `doing` 列表（加上第 1 步移入的）；
+3. 控制台按同样规则得到有效 `doing` 列表，只列这些条目（真正的已领取奖励、前置未完成的链式奖励不在列表里），进度用 `rewardList[].collect`（没有条目按 0），服务器 `doing` 里配置表没有的 id 保留为 `unknown`。
 
-火星那一段客户端不处理（`_rewardTypeMap` 没有 Mars），控制台也不列。
+一个奖励要可领取需要：配置表里有它（`cfg_reward_task` / `cfg_reward_achievement` / `cfg_reward_activity`）；不在有效 `finished` 里且在有效 `doing` 里；`frontIdList` 都已领完；`collect >= maxNum`（阶段 1 的 `state === 1 && collect >= maxNum` 已把它移入 `doing`）。火星那一段客户端不处理（`_rewardTypeMap` 没有 Mars），控制台也不列。
+
+### 活跃度（`UpCmdGainDailyTaskReward`，`DailyTaskMgr`）
+
+`DownCmdIndex.dailyTaskPo.nums` 是 `"任务类型-次数,任务类型-次数,…"`，每条配置的 `valuePerTime` 乘次数求和得到当前活跃度；`dailyTaskPo.flags` 按阶段下标给状态（0 CanGet、1 HasGet）。一个阶段可领取需要配置里有它、状态是 0 且当前活跃度达到 `type` 门槛；领取发 `UpCmdGainDailyTaskReward { index }`（index 是阶段表下标），客户端成功后把 `type <= 当前活跃度` 的阶段都标成 HasGet。控制台照这个规则判定与更新。
+
+### 战令与基金
+
+这些战令/基金的进度和节点状态已经在主界面批次里：`DownCmdFuelFundInfo`、`DownCmdFundMonthlyInfo`、`DownCmdFundDailyInfo`、`DownCmdCatchUpFundInfo`、`DownCmdMultiTowerFundInfo`。
+
+- **三体战令**（`FuelFundMgr`，`threeBodyFuelFundConfig` / `threeBodyFuelFundLevel`）：漫游/竞速/克敌三个战令，每个有免费、普通、高级三档；`level`、`cost`、`freeGainLevel`/`ordinaryGainLevel`/`advancedGainLevel`、`ordinaryBuy`/`advancedBuy` 判定档位是否已领/可领。`UpCmdFuelFundGain { nodes: [] }` 由服务端按当前等级发放固定的三档奖励；带自选奖励（`*OptionReward`）的档位需要客户端选择，控制台判 `unknown` 不领。
+- **月度基金**（`FundMonthlyMgr`，`fundMonthlyValue` / `fundMonthlyData`，`DownCmdFundMonthlyInfo.fundMonthly`）：节点 `freeStatus === 0` 或（`status === 0` 且基金 `status === 1` 已购买）可领；按节点发 `UpCmdFundMonthlyGain { phaseId, nodes: [{ id, freeBonus, bonus, option: { id: -1, index: 0, groupId: 0 } }] }`。付费自选节点需要选奖励，判 `unknown`。
+- **每日基金**（`FundDailyMgr`，`fundDailyValue` / `fundDailyReward`，`DownCmdFundDailyInfo.fundDaily`）：只在 `fundDaily.id > 0` 时出现；按服务端节点状态判免费/普通/高级三档，活动过期后判 `ended`；一键领取按客户端发 `UpCmdFundDailyGain { phaseId, nodes }`（固定奖励的 `optionRewards` 用 `{ id: -1, index: -1, groupId: -1 }` 占位）。
+- **追赶基金**（`CatchUpFundMgr`，`catchUpFundValue` / `catchUpFundData` / `catchUpFundRewardData`，`DownCmdCatchUpFundInfo.funds`）：`unlockId` 受 `SystemUnlock` 限制，节点配置的 `cond <= progress` 才解锁；免费节点 `freeStatus === 0` 或已购买后的 `status === 0` 可领，节点一键领取 `UpCmdCatchUpFundGain { type, phaseId, nodes: [{ id, freeBonus, bonus, options: [] }] }`；任务状态 0 Claimable 的可一键领取所有非自选任务：`UpCmdCatchUpFundGainTask { type, phaseId, tasks: [{ id, options: [] }] }`；需要自选奖励的节点/任务判 `unknown`。
+- **裂隙远征令**（`MultiTowerFundMgr`，`multiTowerFundActivity` / `multiTowerFundLevelData`，`DownCmdMultiTowerFundInfo`）：等级 `level <= 当前等级` 的免费/付费档位未领则可领，一键领取发 `UpCmdMultiTowerFundGain { phaseId, nodes: [{ level, free, paid }] }`；远征令任务自动累计经验，只展示奖励，不在奖励中心领取。
+
+### 奖励中心分栏
+
+`RewardMgr.getCurShowRewardDataList` 把任务段的奖励按配置的 `isClean` / `isCycle` 拆成「日常任务」（任一 > 0）和「任务」（都为 0），成就、活动各一栏；控制台的奖励中心按同样规则分栏。
 
 ### 行动奖励（`UpCmdGainActionAward`，`ActionAwardMgr`）
 
@@ -68,20 +85,16 @@
 
 `PlatformMgrBase.rewardedVideoAd(type, onReward)`：账号有免看广告特权（`PrivilegeCardMgr.skipAD`，来自 `DownCmdPrivilegeCardInfo.privilegeCards` 里 `activating` 的卡，经 `cfg_privilege-card_data` / `cfg_privilege-card_privilege` 查到类型 2 `NoAd`「免看广告得奖励」）时**不看广告直接回调**；否则要真看完一段激励视频，回调里才发上面那些请求。控制台放不了广告，所以广告类条目（商店免费资源、寻宝免费抽、星际探索广告快速探索）都带 `ad: true`，详情页在标题旁显示「广告」徽标；规则满足时判 `claimable`，领取时直接发真机看完广告后发的那条请求，**能不能领到以服务端的回答为准**（服务端拒绝就是 502「领取失败：…」，本地不应用任何状态）。「免看广告」特权不改变条目的可领取与否，只影响两处：`UpCmdBuyStoreFree` 的 `num`（有特权 `dailyLimit - buyCnt`，一次领完当天剩余；没有就 `num = 1`，一次广告一个），以及特权卡的 `IdleFreeTimes`（快速探索免费次数 +1）。
 
-### 面板的 `*Info` 请求
+### 主界面请求（`UpCmdMultiRequest`）
 
-真机主界面 `SceneMain` 的 `NetHandleCloverImpl.sendAllPlayerRequest` → `fetchPlayerData()` 在每次登录时把约 78 个带条件的 `*Info` 请求用 `startRecordBatchRequests` / `finishRecordBatchRequests` 打包成**一条** `UpCmdMultiRequest` 发出去（每个子请求是完整数据，带自己的 `head.cmdSequence`）。完整复刻这一大包不在本次范围；控制台只发每日免费条目所在面板（外加特权卡，决定 `UpCmdBuyStoreFree` 的 `num` 与快速探索免费次数）的 8 个 `*Info`，**一个一条**，按真机批量里的顺序，字段也和真机一样：
+真机主界面 `NetHandleCloverImpl.fetchPlayerData()` 在每次进入主界面时，用 `startRecordBatchRequests` / `finishRecordBatchRequests` 把主界面的全部数据请求打包成**一条** `UpCmdMultiRequest`（`cmdId 300`）发出去。`packages/features/src/main-page.ts` 的 `MAIN_PAGE_REQUESTS` 按真机调用顺序复刻了全部 **82 个调用点**（含条件和字段）：
 
-1. `UpCmdIdleBonusInfo {}`
-2. `UpCmdFundInfo {}`
-3. `UpCmdPrivilegeCardInfo {}`
-4. `UpCmdTreasureHunt {}`
-5. `UpCmdStorePeriodInfo {}`
-6. `UpCmdDecadeUniteInfo {}` —— `DecadeUnite` 没解锁时真机不发（`sendDecadeUniteInfoRequestData` 直接 return），控制台也不发
-7. `UpCmdTurnTableShow { isRefresh: false }`
-8. `UpCmdSEquipShopInfo { manualOpen: false }` —— `SEquipShop` 没解锁时不发
+- 每个子请求是完整的请求体：带自己的 `head` 和自己的 `head.cmdSequence`（接着前一条序号递增），不是裸 data；外层 `UpCmdMultiRequest` 再占下一个序号。只有外层加密（`ns.e`），子请求以 JSON 留在 `requests` 数组里。
+- 顺序、字段和条件与客户端一致：按 `SystemUnlockMgr` 的解锁状态跳过未开放功能的请求（如 `DecadeUnite`、`SEquipShop`、`GuildShow`/`GuildOpen`、`FestivalSignBonus`、`MultiTower` 等），按活动时间判断（圆月活动、每月基金、节日签到、多塔基金），并按 `isReturnPlayer`、公会 id、`smax` 等条件跳过；带参数的字面量也照真机写（如 `UpCmdTurnTableShow { isRefresh: false }`、`UpCmdSEquipShopInfo { manualOpen: false }`、`UpCmdGuildInfo { isWaitJumpGuildHome: false }`、`UpCmdFriendRank { rankType: 1 }`、`UpCmdRelationshipInfo { type: 1 }` 与 `{ type: 2 }`、`UpCmdMultiTowerInfo { stageType: 13 }`、`UpCmdRefreshShopInfo { shopType: 1 }`、`UpCmdPVPShopShow { refresh: false }`）。
+- 应答 `DownCmdMultiRequest.responses[{ cmdId, data }]` 里的 `data` 是完整的子应答（带自己的 `head`）。控制台先按位置、`cmdId` 对得上时就按位置匹配，否则按尚未匹配的 `cmdId` 匹配，所以重复的 `UpCmdRelationshipInfo` 也能分开；某个子请求失败（`success: false`）只是该子应答不可用，不影响整批，外层失败才整批没有数据。
+- 成功的子应答按各自下行命令名存进快照的 `panels_json`（如 `DownCmdIdleBonusInfo`、`DownCmdStorePeriodInfo`、`DownCmdFundInfo`），每日免费判定读取的就是这些数据；快照里同时保留其他主页面板的应答。某个面板没有应答或服务器回失败时该面板数据留空，相关条目判 `unknown`，不领。
 
-扫码登录成功和上线时在登录管线之后发一次并存进快照（`player_snapshots.panels_json`）；「刷新数据」发 `UpCmdIndex` 后再发一遍这 8 个（真机 `refreshDaily` 的做法）；领每日条目后不重拉面板，而是像客户端一样把应答应用到本地状态（`applyDailyClaim`：`refreshStoreFrees`、`refreshBuyCnt`、`refreshNodesState`、`setOneTreasureHuntData`、`onLotterySuccess`、`updateProductData`、`handleResponse` 等）存回快照，只重发 `UpCmdIndex`。某个面板服务器回失败（`success: false`）时该面板数据留空，里面的条目判 `unknown`，不领。领取中途失败（可能有请求已经发出去）时会先把面板重拉一遍再报 502。
+扫码登录成功和上线时在登录管线之后发一次；「刷新数据」发 `UpCmdIndex` 后再发一遍同样的批次（真机 `refreshDaily` 的做法），上下文取新索引里的关卡进度、`smax` 和当前公会 id。`DownCmdGuildInfo` 会同步 `guildId`，没在公会时跳过 `UpCmdGuildDetail`。领每日条目后不重拉面板，而是像客户端一样把应答应用到本地状态（`applyDailyClaim`：`refreshStoreFrees`、`refreshBuyCnt`、`refreshNodesState`、`setOneTreasureHuntData`、`onLotterySuccess`、`updateProductData`、`handleResponse` 等）存回快照，只重发 `UpCmdIndex`。领取中途失败（可能有请求已经发出去）时会先把面板重拉一遍再报 502。
 
 ## 「功能尚未解锁」是怎么算的
 
@@ -106,24 +119,27 @@ node scripts/config/extract.mjs            # 从 hot-update/current.json 指的�
 node scripts/config/extract.mjs --bundle 主包.js --resources 某个/assets/resources
 ```
 
-产出 `packages/features/src/generated/game-tables.ts`（约 48 KB，随 `@ltzj/features` 编译，不需要运行时读文件）：`systemUnlock`（144 行）、`actionAwards`（16 行）、`rewards.task` / `achievement` / `activity`、`stages`（普通与英雄模式每个大关的小关数）、`util.MarsFunctionAvaliable`，以及每日免费用的 `store.{free,period,goods}`、`funds`、`treasureAd`、`starShop`、`idle`、`privilege.{cards,privileges}`、`decade.{danmaku,minInviteNum}`。热更新只会带上它改过的文件，所以目录按顺序找，APK 的 `apk-extract/assets/assets/resources` 永远是最后一个。`scripts/hotupdate/apply.mjs` 应用热更后会自动重跑它。解码库是 `scripts/config/decode.mjs`（类的槽位布局直接从主包的 `Config.ts` 里解析，不用手抄）。
+产出 `packages/features/src/generated/game-tables.ts`（随 `@ltzj/features` 编译，不需要运行时读文件）：`systemUnlock`（144 行）、`actionAwards`（16 行）、`rewards.task` / `achievement` / `activity`、`stages`（普通与英雄模式每个大关的小关数）、`util.MarsFunctionAvaliable`，活跃度与战令用的 `dailyTasks`、`passes.{monthly,daily,fuel,catchUp,multiTower}`，每日免费用的 `store.{free,period,goods}`、`funds`、`treasureAd`、`starShop`、`idle`、`privilege.{cards,privileges}`、`decade.{danmaku,minInviteNum}`，以及主界面活动请求判断时间窗用的 `moonBonusActivity`、`festivalSignBonusData`、`fundMonthlyValue`、`multiTowerFundActivity`。热更新只会带上它改过的文件，所以目录按顺序找，APK 的 `apk-extract/assets/assets/resources` 永远是最后一个。`scripts/hotupdate/apply.mjs` 应用热更后会自动重跑它。解码库是 `scripts/config/decode.mjs`（类的槽位布局直接从主包的 `Config.ts` 里解析，不用手抄）。
 
 读主包里某个模块、某个枚举时用 `scripts/decrypt/bundle_module.mjs <主包> --list [正则]` / `--out DIR 模块名…`（用 babel 把 SystemJS 模块还原成可读的 JS）和 `scripts/decrypt/bundle_enum.py <主包> 枚举名…`。
 
 ## 控制台里的实现
 
-- `@ltzj/features`：`unlock.ts`（`parseStageState` → `stageCounts` → `systemLock`）、`rewards.ts`（`judgeReward` / `judgeActionAward` / `judgeMail`）、`panels.ts`（`PANEL_REQUESTS` / `Panels`：上面的 8 个面板 `*Info` 请求）、`daily.ts`（`dailyEntries` / `claimDaily` / `applyDailyClaim`：每日免费的判定、领取请求序列、把应答应用到本地；`ad: true` 的条目是要看广告的），每个条目给出一个判定：
+- `@ltzj/features`：`unlock.ts`（`parseStageState` → `stageCounts` → `systemLock`）、`rewards.ts`（`judgeReward` / `judgeActionAward` / `judgeMail`）、`passes.ts`（`activityRewards` / `passRewards` / `claimPass` / `applyPassClaim`：活跃度与战令、基金奖励的判定和领取）、`main-page.ts`（`MAIN_PAGE_REQUESTS` / `MainPage`：按真机顺序和条件把 82 个主界面请求打包成一条 `UpCmdMultiRequest`）、`daily.ts`（`dailyEntries` / `claimDaily` / `applyDailyClaim`：每日免费的判定、领取请求序列、把应答应用到本地；`ad: true` 的条目是要看广告的），每个条目给出一个判定：
   `claimable` 可领取；`locked` 功能未解锁；`notStarted` / `ended` 活动未开始 / 已结束；`cooldown` 冷却中（带 `availableAt`）；`incomplete` 进度未完成；`claimed` 已领取；`unsupported` 只有真机在它的平台上才能领（或不在这个入口领）；`unknown` 控制台没有足够的数据判断。
+- 心跳应答如果是 `head.success: false, head.state: 16, msg: "会话已失效，请重新登录"`，`Heartbeat` 会停止并触发 `sessionExpired`，控制台随即把该账号下线并广播 SSE `kind: "account"`、`reason: "session-expired"`。
 - `apps/web/server/game/snapshot.ts` 的 `accountRewards` 给每个条目附上配置表里的名字、描述、进度上限和判定，再加上 `daily`（每条带 `groupName` 所在位置）；时间用在线时的服务器时钟（`protocol.clock`），详情里同时给出 `serverNow` 供页面倒计时用。
 - `manager.claim` 只对 `claimable` 的条目发请求，其余直接回 409 并带上原因，一个字节都不发。**`unknown` 永远不发。** 每日条目（`{ kind: 'daily', key }`）走 `claimDaily` 的请求序列，其余同上。
-- 详情页的奖励卡片分「可领取」「不可领取」两个 tab（标签带数量，默认停在有条目的那个），每个 tab 里按奖励中心 / 行动奖励 / 系统邮件 / 每日免费分四栏（`lg` 两栏、`xl` 四栏）；「不可领取」里每个条目带判定徽标和原因，只有「可领取」里的才有「领取」按钮；要看完广告的每日条目带「广告」徽标；倒计时（寻宝免费抽、星际探索冷却）按服务器时钟每秒走。
+- 详情页的奖励卡片先展示活跃度（任务进度 + 五档阶段奖励）和战令与基金（每个战令/基金可展开看等级档位与任务奖励）；通用奖励再分「可领取」「不可领取」两个 tab（标签带数量，默认停在有条目的那个），每个 tab 里按日常任务 / 任务 / 成就 / 活动 / 行动奖励 / 系统邮件 / 每日免费分栏（`lg` 两栏）；「不可领取」里每个条目带判定徽标和原因，只有「可领取」里的才有「领取」按钮；要看完广告的每日条目带「广告」徽标；倒计时（寻宝免费抽、星际探索冷却）按服务器时钟每秒走。
 
 实测（2026-12-27，对库里两份快照跑判定，与日志里服务器的回答一致）：关卡 128 的账号，奖励中心全是 `incomplete`（VIP 专属每日任务 0/1、首杀 15-7 BOSS 0/1、无尽模式IV 805/1000）；关卡 5 的账号，月卡礼包 / 时光赠礼 / 单人塔每日票 / 联邦采购站 / 活力礼包都是 `locked`。
 
 ## 还没有覆盖的
 
-- 真机主界面那条约 78 个请求的 `UpCmdMultiRequest` 大包没有复刻，只单发了每日免费面板的 8 个 `*Info`（见上）；其余面板的数据控制台没有。
-- 活动类行动奖励（燃料、礼包、采购站）要进入对应界面才会拉活动数据（各自的 `*Info` 请求），控制台没有发这些请求，所以一律 `unknown`，不领。要领就得按客户端打开那个界面的顺序补上这些请求和解析。
+- 主界面 `UpCmdMultiRequest` 已按真机的 82 个调用点和条件复刻，应答整体存进快照；详情页目前只用其中每日免费相关的面板（外加特权卡，决定 `UpCmdBuyStoreFree` 的 `num` 与快速探索免费次数），公会、活动、排行榜、商店等其余面板的应答已存下但没有展示。
+- 活动类行动奖励（燃料、礼包、采购站）的判定还没接上主界面批次里的活动面板应答（月卡、节日签到、每月基金、多塔基金、回归、采购站等），所以仍一律 `unknown`，不领。要领就得按客户端对应界面的条件解析这些面板；其中每月基金、每日基金、追赶基金和裂隙远征令已经按各自面板接入了奖励模块。
+- 战令 / 基金里带自选奖励（`*OptionReward`）的档位需要在客户端选择，控制台无法确认选择，判 `unknown` 不领；裂隙远征令的任务只展示奖励，不能单独领取。
+- 客户端还有一些不在主界面批次里的请求没有复刻（如聊天心跳的定时器、`UpCmdBestHistory`、每周优势装备刷新、抖音端专属请求），控制台只发登录管线、主界面批次、刷新和领取所需的请求。
 - 控制台不会放激励视频：标「广告」的条目（商店免费资源、寻宝免费抽、星际探索广告快速探索）直接发真机看完广告后发的请求，领没领到以服务端回答为准（拒绝时就是 502「领取失败：…」，状态不变）。
 - 单人塔每日票的票数上限（`UpCmdSoloTowerInfo` 登录管线里其实已经发了，但没有存下来用）。
 - `SystemUnlockMgr` 里 `EndlessWorldPvp` 的一条额外规则（无尽最高分为 0 时也算锁），领取用不到，没有实现。

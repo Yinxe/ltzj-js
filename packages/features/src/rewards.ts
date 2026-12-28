@@ -24,6 +24,8 @@ export type ClaimVerdict =
   | 'cooldown'
   /** The progress has not reached the reward's `maxNum`. */
   | 'incomplete'
+  /** A pass tier that has not been bought. */
+  | 'notPurchased'
   | 'claimed'
   /** Tied to something only the real client on its platform can do (add to desktop, a survey, …). */
   | 'unsupported'
@@ -122,9 +124,75 @@ export interface RewardCenterData {
   list: unknown;
 }
 
+/** `RewardMgr`'s effective state after `checkRewardProgress` and `updateRewardDoing`. */
+export interface RewardAnalysis {
+  /** Active ids per RewardType (1 Task, 2 Achievement, 3 Activity), after the client's updates. */
+  doing: Record<RewardType, Set<number>>;
+  /** Finished (claimed) ids per RewardType, after state-1 full rewards move back to doing. */
+  finished: Record<RewardType, Set<number>>;
+  /** `collect` per `"${type}:${id}"` from `rewardList`. */
+  collected: Map<string, number>;
+}
+
 /**
- * The reward center (`RewardMgr`): a reward is claimed when the config knows it, the server lists
- * it as in progress, every reward it depends on is finished and its `collect` has reached `maxNum`.
+ * `NetHandleCloverImpl` on `DownCmdIndex`: `checkRewardProgress` moves every reward whose
+ * `collect >= maxNum` and `state === 1` from `finished` to `doing`; then
+ * `updateRewardDoing(Task / Achievement)` rebuilds those two lists from the config tables (not
+ * finished, every front reward finished). Activity keeps the server's doing list.
+ */
+export function analyzeRewards(tables: GameTables, data: RewardCenterData): RewardAnalysis {
+  const sets = (): Record<RewardType, Set<number>> => ({
+    [REWARD_TYPE.Task]: new Set(),
+    [REWARD_TYPE.Achievement]: new Set(),
+    [REWARD_TYPE.Activity]: new Set(),
+    [REWARD_TYPE.Mars]: new Set(),
+  });
+  const finished = sets();
+  const doing = sets();
+  for (const type of [1, 2, 3] as const) {
+    for (const id of idsOf(data.finished, type - 1)) finished[type].add(id);
+    for (const id of idsOf(data.doing, type - 1)) doing[type].add(id);
+  }
+  const collected = new Map<string, number>();
+  for (const entry of Array.isArray(data.list) ? data.list : []) {
+    if (!isRecord(entry)) continue;
+    const rawType = num(entry.type);
+    if (rawType === undefined) continue;
+    const type = rawType >= 1 && rawType <= 3
+      ? rawType as RewardType
+      : rawType >= 0 && rawType <= 2 ? (rawType + 1) as RewardType : undefined;
+    if (type === undefined) continue;
+    const id = num(entry.sd_id);
+    if (id === undefined) continue;
+    const row = tableOf(tables, type)?.[String(id)];
+    if (row === undefined) continue;
+    const collect = num(entry.collect) ?? 0;
+    collected.set(`${type}:${id}`, collect);
+    if (collect >= row.max && num(entry.state) === 1) {
+      doing[type].add(id);
+      finished[type].delete(id);
+    }
+  }
+  for (const type of [REWARD_TYPE.Task, REWARD_TYPE.Achievement] as const) {
+    const table = tableOf(tables, type);
+    const active = new Set<number>();
+    if (table !== undefined) {
+      for (const [idText, row] of Object.entries(table)) {
+        const id = Number(idText);
+        if (finished[type].has(id)) continue;
+        if (!row.front.every((frontId) => table[String(frontId)] !== undefined && finished[type].has(frontId))) continue;
+        active.add(id);
+      }
+    }
+    doing[type] = active;
+  }
+  return { doing, finished, collected };
+}
+
+/**
+ * The reward center (`RewardMgr`): a reward is claimed when the config knows it, the client's
+ * effective doing list has it, every reward it depends on is finished and its `collect` has
+ * reached `maxNum`.
  */
 export function judgeReward(tables: GameTables, type: RewardType, id: number, data: RewardCenterData, now: number): ClaimJudgement {
   // Mars rewards never reach the client's doing map in this build (`_rewardTypeMap` has no Mars)
@@ -136,16 +204,15 @@ export function judgeReward(tables: GameTables, type: RewardType, id: number, da
   if (table === undefined || row === undefined) {
     return { verdict: 'unknown', reason: '配置表里没有这个奖励，客户端不会列出它' };
   }
-  const finished = idsOf(data.finished, type - 1);
-  if (finished.has(id)) return CLAIMED;
-  if (!idsOf(data.doing, type - 1).has(id)) {
-    return { verdict: 'unknown', reason: '服务器没有把它列为进行中' };
-  }
+  const analysis = analyzeRewards(tables, data);
+  if (analysis.finished[type].has(id)) return CLAIMED;
   // `getNewRewardsArray`: a reward shows once every reward in its `frontIdList` is finished
-  const front = row.front.find((frontId) => !finished.has(frontId));
+  const front = row.front.find((frontId) => table[String(frontId)] === undefined || !analysis.finished[type].has(frontId));
   if (front !== undefined) return { verdict: 'unknown', reason: `前置奖励 #${front} 尚未领取` };
-  const collect = collectOf(data.list, type, id);
-  if (collect === undefined) return { verdict: 'unknown', reason: '服务器没有回报它的进度' };
+  if (!analysis.doing[type].has(id)) return { verdict: 'unknown', reason: '服务器没有把它列为进行中' };
+  if (row.max <= 0) return { verdict: 'unknown', reason: '配置表里没有这个奖励的进度上限' };
+  // `RewardTaskData` starts at curNum 0; a row the server's rewardList omits simply has 0.
+  const collect = analysis.collected.get(`${type}:${id}`) ?? 0;
   if (collect < row.max) {
     return { verdict: 'incomplete', reason: `进度 ${collect}/${row.max}${row.vip > 0 ? `，VIP${row.vip} 专属` : ''}` };
   }

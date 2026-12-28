@@ -6,6 +6,9 @@ import type { ServerEvent } from '../shared/schemas.ts';
 
 export type EventListener = (event: ServerEvent) => void;
 
+/** Called when a console user's connected event streams cross between zero and one or more. */
+export type UserPresenceListener = (userId: number, online: boolean) => void;
+
 export interface EventBusOptions {
   /** How many past events a new or reconnecting subscriber can be given. Default 200. */
   history?: number;
@@ -14,6 +17,9 @@ export interface EventBusOptions {
 export class EventBus {
   readonly history: number;
   #listeners = new Set<EventListener>();
+  /** Open event streams per console user; anonymous streams are not tracked. */
+  #userStreams = new Map<number, number>();
+  #presenceListeners = new Set<UserPresenceListener>();
   #past: ServerEvent[] = [];
   #next = 1;
 
@@ -32,16 +38,44 @@ export class EventBus {
 
   /**
    * Calls `listener` for every event from now on, first with the kept ones after `after` (the id of
-   * the last event it has seen). Returns what stops the calls.
+   * the last event it has seen). `userId` marks the stream as a connection of that console user so
+   * that `onUserPresence` can tell when they leave; anonymous streams are not tracked. Returns what
+   * stops the calls.
    */
-  subscribe(listener: EventListener, after = 0): () => void {
+  subscribe(listener: EventListener, after = 0, userId?: number): () => void {
     for (const event of this.#past) {
       if (event.id > after) listener(event);
     }
     this.#listeners.add(listener);
+    if (userId !== undefined) {
+      const streams = (this.#userStreams.get(userId) ?? 0) + 1;
+      this.#userStreams.set(userId, streams);
+      if (streams === 1) this.#notifyPresence(userId, true);
+    }
+    let released = false;
     return () => {
-      this.#listeners.delete(listener);
+      if (released || !this.#listeners.delete(listener)) return;
+      released = true;
+      if (userId === undefined) return;
+      const streams = (this.#userStreams.get(userId) ?? 1) - 1;
+      if (streams > 0) this.#userStreams.set(userId, streams);
+      else {
+        this.#userStreams.delete(userId);
+        this.#notifyPresence(userId, false);
+      }
     };
+  }
+
+  /** Called when a user's stream count crosses between zero and one or more (presence tracking). */
+  onUserPresence(listener: UserPresenceListener): () => void {
+    this.#presenceListeners.add(listener);
+    return () => {
+      this.#presenceListeners.delete(listener);
+    };
+  }
+
+  #notifyPresence(userId: number, online: boolean): void {
+    for (const listener of [...this.#presenceListeners]) listener(userId, online);
   }
 
   publish<T>(kind: string, data: T, at = Date.now()): ServerEvent<T> {

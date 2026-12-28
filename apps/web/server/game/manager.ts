@@ -5,20 +5,21 @@
 
 import { randomBytes } from 'node:crypto';
 import {
-  applyDailyClaim, claimDaily, consoleSink, createLogger, Features, GAME_TABLES, LoginLimitError, NoPacing, Notices, Pacing,
-  type ClaimJudgement, type Logger, type LoginOutcome, type XsdkLoginResult,
+  applyDailyClaim, applyPassClaim, claimDaily, claimPass, consoleSink, createLogger, Features, GAME_TABLES, LoginLimitError,
+  NoPacing, Notices, Pacing, redact, type BattlePassView, type ClaimJudgement, type HeartbeatOptions, type Logger,
+  type LoginOutcome, type XsdkLoginResult,
 } from '@ltzj/features';
 import { loadNs, type Ns } from '@ltzj/ns';
 import {
   describeFailure, HTTP_COMMAND_COUNT, loadCatalogSync, ProtocolClient, RELEASE_ZONE, Session, WS_COMMAND_COUNT,
-  type Fetch, type GameResponse,
+  type Fetch, type GameResponse, type ResponseEvent,
 } from '@ltzj/protocol';
 import {
   newDeviceId, QrLoginError, UgClient, WeChatQrLogin, type QrCodeEvent, type UgCredentials,
   type WeChatQrLoginOptions,
 } from '@ltzj/wechat-qr';
 import type {
-  AccountDetail, AccountEventData, ClaimInput, GameAccount, GameNotices, GameVersion, QrState,
+  AccountDetail, AccountEventData, ClaimInput, GameAccount, GameLogEntry, GameNotices, GameVersion, QrState,
 } from '../../shared/schemas.ts';
 import type { EventBus } from '../events.ts';
 import type { GameAccountRow, Store } from '../store.ts';
@@ -54,11 +55,17 @@ export interface GameManagerOptions {
   now?: () => number;
   /** How long notices are cached, default 60 s. */
   noticesTtlMs?: number;
+  /** How long without console operations before an online account is taken offline; default 5 min. */
+  idleOfflineMs?: number;
+  /** How long a console user may have no event stream before their accounts go offline; default 10 s. */
+  presenceGraceMs?: number;
   /**
    * Pacing of the post-login `ClientPipeline`; default its own (80–260 ms, like the client).
    * Tests pass `false`.
    */
   pacing?: Pacing | false;
+  /** Options of the per-account heartbeat; tests inject manual timers. */
+  heartbeatOptions?: HeartbeatOptions;
 }
 
 interface OnlineAccount {
@@ -66,27 +73,97 @@ interface OnlineAccount {
   ownerId: number;
   protocol: ProtocolClient;
   features: Features;
+  /** Stops this account's protocol log listeners. */
+  offTraffic: () => void;
   since: number;
+  /** `PlayerData.isReturnPlayer`: `DownCmdLogin.playerReturnBaseData.returnState > 0`. */
+  returnPlayer: boolean;
+  /** `GuildMgr.guildId`: updated from each main-page `DownCmdGuildInfo`, `"0"` when guildless. */
+  guildId: string;
   /** `sysMsgs` the heartbeat has delivered, by id. */
   messages: Map<number, unknown>;
+  /** Unix ms of the last console operation for this account; drives idle auto-offline. */
+  lastActiveAt: number;
 }
 
 interface QrEntry {
   state: QrState;
   ownerId: number;
-  /** The `ug_device_id` of this QR attempt: it becomes the account's own device id when the login succeeds. */
+  /**
+   * The `ug_device_id` of this QR attempt: a fresh one for `add` (the new account's own id), or the
+   * existing account's id for `relogin` so a re-scan keeps its device identity.
+   */
   deviceId: string;
+  /** The account row to refresh in `relogin` mode; `undefined` in `add` mode. */
+  relogin?: GameAccountRow;
   qr?: QrProvider;
   features?: Features;
+  /** Protocol logs before the QR login has an account id; flushed once the row is saved. */
+  offTraffic?: () => void;
+  flushLogs?: (accountId: number) => void;
   cancelled: boolean;
   createdAt: number;
 }
 
-/** How long a finished QR login stays readable through `GET /api/game/qr/:id`. */
+type GameLogInput = Omit<GameLogEntry, 'id' | 'accountId'>;
+
+  /** How long a finished QR login stays readable through `GET /api/game/qr/:id`. */
 const QR_KEEP_MS = 30 * 60 * 1000;
 const DEFAULT_NOTICES_TTL_MS = 60 * 1000;
+/** An online account with no console activity for this long is taken offline automatically. */
+const IDLE_OFFLINE_MS = 5 * 60 * 1000;
+/** How often idle sessions are checked. */
+const IDLE_CHECK_MS = 60 * 1000;
+/** How long a console user may stay away before their online accounts go offline. */
+const PRESENCE_GRACE_MS = 10_000;
+/** How many protocol log frames are kept per account in process memory. */
+const MAX_GAME_LOGS = 300;
+/** Bodies are compact JSON; anything longer is cut so a main-page batch cannot flood SSE. */
+const MAX_LOG_BODY_CHARS = 12_000;
+
+function logBody(value: unknown): string {
+  let text: string;
+  try {
+    text = JSON.stringify(redact(value)) ?? '';
+  } catch {
+    text = String(value);
+  }
+  return text.length > MAX_LOG_BODY_CHARS ? `${text.slice(0, MAX_LOG_BODY_CHARS)}…(${text.length} chars)` : text;
+}
+
+/** What to call a response: the request's down command when ids match, else the command with that down id. */
+function downCommandName(protocol: ProtocolClient, event: ResponseEvent): string {
+  const id = event.response.head?.cmdId;
+  const ok = event.response.head?.success === true && (event.response.head.state === undefined || event.response.head.state === 0);
+  if (event.request.cmd.downId === id && event.request.cmd.down) return event.request.cmd.down;
+  const match = protocol.catalog.commands.find((command) => command.downId === id)?.down;
+  if (match !== undefined && match !== null) return match;
+  if (ok && event.request.cmd.down) return event.request.cmd.down;
+  return ok ? `cmd ${String(id)}` : 'error reply';
+}
 
 const stoppedError = (err: unknown): boolean => err instanceof QrLoginError && err.code === 'stopped';
+
+/** `PlayerData.isReturnPlayer` off `DownCmdLogin.playerReturnBaseData`. */
+function isReturnPlayer(login: LoginOutcome['login']): boolean {
+  const base = recordOf(login.playerReturnBaseData);
+  return Number(base.returnState) > 0;
+}
+
+/** The claimable verdict of a pass cell / quick claim / task key. */
+function passClaimJudgement(passes: readonly BattlePassView[], key: string): ClaimJudgement | undefined {
+  for (const pass of passes) {
+    const claim = pass.claims.find((entry) => entry.key === key);
+    if (claim !== undefined) return claim.judgment;
+    for (const level of pass.levels) {
+      const cell = level.cells.find((entry) => entry.key === key);
+      if (cell !== undefined) return cell.judgment;
+    }
+    const task = pass.tasks.find((entry) => entry.key === key);
+    if (task !== undefined) return task.judgment;
+  }
+  return undefined;
+}
 
 export class GameManager implements GameService {
   readonly #store: Store;
@@ -98,7 +175,10 @@ export class GameManager implements GameService {
   readonly #logger: Logger;
   readonly #now: () => number;
   readonly #noticesTtlMs: number;
+  readonly #idleOfflineMs: number;
+  readonly #presenceGraceMs: number;
   readonly #pacing: Pacing | false | undefined;
+  readonly #heartbeatOptions: HeartbeatOptions | undefined;
 
   #nsPromise: Promise<Ns> | undefined;
   #catalog: ReturnType<typeof loadCatalogSync> | undefined;
@@ -107,6 +187,12 @@ export class GameManager implements GameService {
 
   readonly #online = new Map<number, OnlineAccount>();
   readonly #qr = new Map<string, QrEntry>();
+  readonly #logs = new Map<number, GameLogEntry[]>();
+  #logSeq = 1;
+  readonly #idleTimer: ReturnType<typeof setInterval>;
+  readonly #unsubscribePresence: () => void;
+  /** Per-user grace timers: userId → what cancels the pending disconnect-offline. */
+  readonly #awayTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
   constructor(options: GameManagerOptions) {
     this.#store = options.store;
@@ -119,7 +205,30 @@ export class GameManager implements GameService {
     this.#logger = options.logger ?? createLogger({ sinks: [{ sink: consoleSink({ stream: process.stderr }), level: 'info' }] });
     this.#now = options.now ?? (() => Date.now());
     this.#noticesTtlMs = options.noticesTtlMs ?? DEFAULT_NOTICES_TTL_MS;
+    this.#idleOfflineMs = options.idleOfflineMs ?? IDLE_OFFLINE_MS;
+    this.#presenceGraceMs = options.presenceGraceMs ?? PRESENCE_GRACE_MS;
     this.#pacing = options.pacing;
+    this.#heartbeatOptions = options.heartbeatOptions;
+    this.#idleTimer = setInterval(() => this.#sweepIdle(), Math.min(IDLE_CHECK_MS, Math.max(100, this.#idleOfflineMs / 2)));
+    this.#idleTimer.unref();
+    // When a console user's last event stream closes (tab closed, network lost, client crashed),
+    // take *their* online accounts offline once a short grace has passed. The grace covers an SPA
+    // page switch, where the old stream closes a moment before the new one opens; another user's
+    // presence does not keep this user's sessions alive, and vice versa.
+    this.#unsubscribePresence = this.#bus.onUserPresence((userId, online) => {
+      const pending = this.#awayTimers.get(userId);
+      if (pending !== undefined) {
+        clearTimeout(pending);
+        this.#awayTimers.delete(userId);
+      }
+      if (online) return;
+      const timer = setTimeout(() => {
+        this.#awayTimers.delete(userId);
+        this.#offlineUser(userId, 'disconnected');
+      }, this.#presenceGraceMs);
+      timer.unref();
+      this.#awayTimers.set(userId, timer);
+    });
   }
 
   // ── accounts ────────────────────────────────────────────────────────────────
@@ -133,14 +242,16 @@ export class GameManager implements GameService {
   async online(accountId: number, actor: GameActor): Promise<GameAccount> {
     const row = this.#rowFor(accountId, actor);
     if (this.#online.has(row.id)) return this.#publicAccount(row);
-    if (row.xsdkUid === '' || row.xsdkToken === '') throw new GameError(400, '这个账号没有保存的 SDK 登录结果，请重新扫码');
+    if (row.xsdkUid === '' || row.xsdkToken === '') throw new GameError(400, '这个账号没有保存的 SDK 登录结果，请重新扫码登录');
 
     // What a restarted client does: AutoLoginDialog sends uid/token/deviceID to /user/autoLogin to
     // get a fresh loginResult, then UpCmdAppLogin (with that fresh token) → UpCmdLogin (empty head)
     // → full post-login pipeline → heartbeat. Replaying the old token to UpCmdAppLogin makes the
     // server reject it with DecryptError(2) 登录失败，请重试.
     const session = new Session(row.url === '' ? {} : { url: row.url });
+    this.#logs.delete(row.id);
     const { protocol, features } = await this.#createFeatures(session);
+    const offTraffic = this.#attachTraffic(protocol, (entry) => this.#recordLog(row.id, entry));
     let loginResult: XsdkLoginResult;
     let outcome: LoginOutcome;
     let friendList: GameResponse | undefined;
@@ -157,10 +268,13 @@ export class GameManager implements GameService {
       outcome = captured.outcome;
       friendList = captured.friendList;
     } catch (err) {
+      offTraffic();
       features.heartbeat.stop();
       features.close();
       if (err instanceof LoginLimitError) throw new GameError(409, err.message);
-      throw new GameError(502, `上线失败：${describeFailure(err)}`);
+      // a failed /user/autoLogin (token expired) or login chain means this account needs a fresh QR
+      // login on its existing device id, not a new account
+      throw new GameError(502, `上线失败：${describeFailure(err)}，请重新扫码登录`);
     }
     const openId = outcome.openId;
     const now = this.#now();
@@ -191,12 +305,16 @@ export class GameManager implements GameService {
       ownerId: row.userId,
       protocol,
       features,
+      offTraffic,
       since: now,
+      returnPlayer: isReturnPlayer(outcome.login),
+      guildId: '0',
       messages: new Map(),
+      lastActiveAt: now,
     };
     this.#online.set(row.id, runtime);
     this.#watchHeartbeat(runtime);
-    await this.#fetchPanels(row.id, runtime);
+    await this.#fetchMainPage(row.id, runtime);
     const updated = this.#store.gameAccount(row.id) ?? row;
     this.#publishAccount('online', row.id, this.#publicAccount(updated));
     return this.#publicAccount(updated);
@@ -205,14 +323,23 @@ export class GameManager implements GameService {
   // ── detail, refresh, claim ──────────────────────────────────────────────────
 
   detail(accountId: number, actor: GameActor): AccountDetail {
-    return this.#detailFor(this.#rowFor(accountId, actor));
+    const row = this.#rowFor(accountId, actor);
+    this.#touch(row.id);
+    return this.#detailFor(row);
   }
 
-  /** `UpCmdIndex` again and the panels' `*Info` requests again, as the client's `refreshDaily` does; both stored. */
+  logs(accountId: number, actor: GameActor): GameLogEntry[] {
+    const row = this.#rowFor(accountId, actor);
+    this.#touch(row.id);
+    return [...(this.#logs.get(accountId) ?? [])];
+  }
+
+  /** `UpCmdIndex` again and the main-page batch again, as the client's `refreshDaily` does; both stored. */
   async refresh(accountId: number, actor: GameActor): Promise<AccountDetail> {
     const row = this.#rowFor(accountId, actor);
     const runtime = this.#online.get(row.id);
     if (runtime === undefined) throw new GameError(409, '账号不在线，先上线再刷新');
+    this.#touch(row.id);
     await this.#reload(row, runtime, true);
     return this.#detailFor(this.#store.gameAccount(row.id) ?? row);
   }
@@ -221,6 +348,7 @@ export class GameManager implements GameService {
     const row = this.#rowFor(accountId, actor);
     const runtime = this.#online.get(row.id);
     if (runtime === undefined) throw new GameError(409, '账号不在线，先上线再领取');
+    this.#touch(row.id);
     const before = this.#detailFor(row);
     if (before.rewards === null) throw new GameError(409, '还没有玩家数据，先刷新再领取');
 
@@ -250,6 +378,19 @@ export class GameManager implements GameService {
       // MessageMgr.sendSysmsgItemRequestData: ids as strings, type = MessageType.System (3)
       command = 'UpCmdSysmsgItem';
       payload = { ids: [String(input.id)], type: 3 };
+    } else if (input.kind === 'activityStage') {
+      const item = before.rewards.activity.stages.find((entry) => entry.index === input.index);
+      if (item === undefined) throw new GameError(409, '这个活跃度阶段不在列表里');
+      target = item.judgment;
+      // DailyTaskMgr.sendGainDailyTaskRewardRequestData(index)
+      command = 'UpCmdGainDailyTaskReward';
+      payload = { index: input.index };
+    } else if (input.kind === 'pass') {
+      const item = passClaimJudgement(before.rewards.passes, input.key);
+      if (item === undefined) throw new GameError(409, '这一项不在战令奖励列表里');
+      target = item;
+      command = '';
+      payload = {};
     } else {
       // a daily item: its panel's own request(s), several for some of them (`claimDaily`)
       const item = before.rewards.daily.find((entry) => entry.key === input.key);
@@ -262,6 +403,7 @@ export class GameManager implements GameService {
       throw new GameError(409, `不能领取：${target.reason ?? target.verdict}（客户端不会发这个请求）`);
     }
     if (input.kind === 'daily') return this.#claimDaily(row, runtime, input.key);
+    if (input.kind === 'pass') return this.#claimPass(row, runtime, input.key);
     try {
       await runtime.protocol.front.send(command, payload);
     } catch (err) {
@@ -300,8 +442,36 @@ export class GameManager implements GameService {
       applyDailyClaim(GAME_TABLES, key, results, panels, index);
       this.#store.saveSnapshotPanels(row.id, JSON.stringify(panels), this.#now());
     } catch (err) {
-      // part of a claim of several requests may have gone out: read the panels again before reporting
-      await this.#fetchPanels(row.id, runtime).catch(() => undefined);
+      // part of a claim of several requests may have gone out: read the main page again before reporting
+      await this.#fetchMainPage(row.id, runtime).catch(() => undefined);
+      throw new GameError(502, `领取失败：${describeFailure(err)}`);
+    }
+    try {
+      await this.#reload(row, runtime, false);
+    } catch (err) {
+      this.#logger.warn(`claim succeeded but the refresh failed: ${describeFailure(err)}`);
+    }
+    return this.#detailFor(this.#store.gameAccount(row.id) ?? row);
+  }
+
+  /**
+   * A pass reward: `claimPass` sends the client's own request(s) from the current snapshot and
+   * `applyPassClaim` updates the panels the way the client's handlers do, then the index is read again.
+   */
+  async #claimPass(row: GameAccountRow, runtime: OnlineAccount, key: string): Promise<AccountDetail> {
+    const snapshot = this.#store.snapshot(row.id);
+    if (snapshot === undefined || snapshot.indexJson === '') throw new GameError(409, '还没有玩家数据，先刷新再领取');
+    const index = recordOf(parseJson(snapshot.indexJson));
+    const panels = parsePanels(parseJson(snapshot.panelsJson));
+    const now = runtime.protocol.clock.currentTime;
+    const data = { index, panels, counts: stageCountsOf(index), now };
+    const pacing = this.#pacing === false ? new NoPacing() : this.#pacing ?? new Pacing();
+    try {
+      const results = await claimPass(GAME_TABLES, key, data, (cmd, input) => runtime.protocol.front.send(cmd, input), pacing);
+      applyPassClaim(GAME_TABLES, key, results, panels, index);
+      this.#store.saveSnapshotPanels(row.id, JSON.stringify(panels), this.#now());
+    } catch (err) {
+      await this.#fetchMainPage(row.id, runtime).catch(() => undefined);
       throw new GameError(502, `领取失败：${describeFailure(err)}`);
     }
     try {
@@ -324,6 +494,7 @@ export class GameManager implements GameService {
   remove(accountId: number, actor: GameActor): void {
     const row = this.#rowFor(accountId, actor);
     this.#stopRuntime(row.id);
+    this.#logs.delete(row.id);
     this.#store.deleteGameAccount(row.id);
     this.#publishAccount('removed', row.id);
   }
@@ -331,13 +502,29 @@ export class GameManager implements GameService {
   // ── QR login ────────────────────────────────────────────────────────────────
 
   async startQr(actor: GameActor): Promise<QrState> {
+    return this.#startQr({ mode: 'add' }, actor, { deviceId: newDeviceId() });
+  }
+
+  async startRelogin(accountId: number, actor: GameActor): Promise<QrState> {
+    const row = this.#rowFor(accountId, actor);
+    // an account without a device id would change identity here; ask for a fresh QR bind instead
+    if (row.deviceId === '') throw new GameError(400, '这个账号没有设备 id，请移除后用「扫码登录」重新绑定');
+    return this.#startQr({ mode: 'relogin', accountId: row.id }, actor, { deviceId: row.deviceId, relogin: row });
+  }
+
+  async #startQr(
+    state: Pick<QrState, 'mode'> & { accountId?: number },
+    actor: GameActor,
+    options: { deviceId: string; relogin?: GameAccountRow },
+  ): Promise<QrState> {
     this.#pruneQr();
     const now = this.#now();
     const id = randomBytes(16).toString('base64url');
     const entry: QrEntry = {
-      state: { id, status: 'starting', createdAt: now, updatedAt: now },
+      state: { id, status: 'starting', ...state, createdAt: now, updatedAt: now },
       ownerId: actor.id,
-      deviceId: newDeviceId(),
+      deviceId: options.deviceId,
+      ...(options.relogin === undefined ? {} : { relogin: options.relogin }),
       cancelled: false,
       createdAt: now,
     };
@@ -350,6 +537,20 @@ export class GameManager implements GameService {
       const created = await this.#createFeatures(new Session());
       features = created.features;
       entry.features = features;
+      const bufferedLogs: GameLogInput[] = [];
+      let logAccountId: number | undefined;
+      entry.offTraffic = this.#attachTraffic(created.protocol, (log) => {
+        if (logAccountId === undefined) {
+          bufferedLogs.push(log);
+          if (bufferedLogs.length > MAX_GAME_LOGS) bufferedLogs.shift();
+        } else {
+          this.#recordLog(logAccountId, log);
+        }
+      });
+      entry.flushLogs = (accountId) => {
+        logAccountId = accountId;
+        for (const log of bufferedLogs.splice(0)) this.#recordLog(accountId, log);
+      };
       // UpCmdXsdkConfig on the login connection: the UG SDK server and key, no account needed
       const config: GameResponse = await features.auth.xsdkConfig();
       const url = typeof config.url === 'string' ? config.url : '';
@@ -364,6 +565,9 @@ export class GameManager implements GameService {
       });
       entry.qr = qr;
     } catch (err) {
+      entry.offTraffic?.();
+      entry.offTraffic = undefined;
+      entry.flushLogs = undefined;
       features?.close();
       entry.features = undefined;
       this.#setQr(entry, { status: 'error', error: `获取二维码失败：${describeFailure(err)}` });
@@ -425,59 +629,99 @@ export class GameManager implements GameService {
       const session = features.protocol.session;
       const now = this.#now();
 
-      // `openId` is renewed at every login: the account is the SDK user (`loginResult.uid`)
-      const existing = this.#store.gameAccountByIdentity(String(loginResult.uid ?? ''), session.uid);
-      if (existing !== undefined && existing.userId !== actor.id && actor.role !== 'admin') {
-        throw new GameError(409, '该游戏账号已绑定到其他用户');
-      }
-      const data = {
-        openId: outcome.openId,
-        url: features.protocol.url,
-        uid: session.uid,
-        sid: session.sid,
-        serverId: session.data.serverId ?? null,
-        flowType: session.data.flowType ?? null,
-        registered: session.data.registered === undefined ? null : session.data.registered ? 1 : 0,
-        loggedInAt: session.data.loggedInAt ?? now,
-        deviceId: entry.deviceId,
-        xsdkUid: String(loginResult.uid ?? ''),
-        xsdkToken: String(loginResult.token ?? ''),
-        name: String(loginResult.name ?? ''),
-        loginName: String(loginResult.loginName ?? ''),
-        wxOpenId: loginResult.wxOpenID ?? null,
-        accountType: String(loginResult.accountType ?? ''),
-        newAccount: loginResult.newAccount === true || String(loginResult.newAccount) === '1' ? 1 : 0,
-        now,
-      };
-      let row: GameAccountRow;
-      if (existing !== undefined) {
-        this.#store.updateGameAccount(existing.id, data);
-        const updated = this.#store.gameAccount(existing.id);
+      const xsdkUid = String(loginResult.uid ?? '');
+      const target = entry.relogin;
+      const sameAccount = target !== undefined
+        && (xsdkUid !== '' ? xsdkUid === target.xsdkUid : session.uid === target.uid);
+      if (target !== undefined && sameAccount) {
+        // re-logged in as the same SDK user: refresh this row, keeping its device id
+        this.#store.updateGameAccount(target.id, {
+          openId: outcome.openId,
+          url: features.protocol.url,
+          uid: session.uid,
+          sid: session.sid,
+          serverId: session.data.serverId ?? null,
+          flowType: session.data.flowType ?? null,
+          registered: session.data.registered === undefined ? null : session.data.registered ? 1 : 0,
+          loggedInAt: session.data.loggedInAt ?? now,
+          deviceId: entry.deviceId,
+          xsdkUid,
+          xsdkToken: String(loginResult.token ?? ''),
+          name: String(loginResult.name ?? ''),
+          loginName: String(loginResult.loginName ?? ''),
+          wxOpenId: loginResult.wxOpenID ?? null,
+          accountType: String(loginResult.accountType ?? ''),
+          newAccount: loginResult.newAccount === true || String(loginResult.newAccount) === '1' ? 1 : 0,
+          now,
+        });
+        const updated = this.#store.gameAccount(target.id);
         if (updated === undefined) throw new Error('游戏账号更新后读不到');
-        row = updated;
+        entry.state.accountId = target.id;
+        var row: GameAccountRow = updated;
       } else {
-        row = this.#store.createGameAccount({ userId: actor.id, ...data });
+        // a fresh QR bind, or a re-login that scanned a *different* SDK user: always add a new row,
+        // reusing the device id of the account whose 「重新扫码登录」 started this QR
+        row = this.#store.createGameAccount({
+          userId: actor.id,
+          openId: outcome.openId,
+          url: features.protocol.url,
+          uid: session.uid,
+          sid: session.sid,
+          serverId: session.data.serverId ?? null,
+          flowType: session.data.flowType ?? null,
+          registered: session.data.registered === undefined ? null : session.data.registered ? 1 : 0,
+          loggedInAt: session.data.loggedInAt ?? now,
+          deviceId: entry.deviceId,
+          xsdkUid,
+          xsdkToken: String(loginResult.token ?? ''),
+          name: String(loginResult.name ?? ''),
+          loginName: String(loginResult.loginName ?? ''),
+          wxOpenId: loginResult.wxOpenID ?? null,
+          accountType: String(loginResult.accountType ?? ''),
+          newAccount: loginResult.newAccount === true || String(loginResult.newAccount) === '1' ? 1 : 0,
+          now,
+        });
+        entry.state.accountId = row.id;
       }
       this.#saveLoginSnapshot(row.id, outcome.index, friendList, session.uid, now);
 
-      // a re-scan of an account that is already online replaces its session
+      // a re-login of an account that is already online replaces its session
+      this.#logs.delete(row.id);
+      entry.flushLogs?.(row.id);
+      const offTraffic = entry.offTraffic;
+      entry.offTraffic = undefined;
+      entry.flushLogs = undefined;
       this.#stopRuntime(row.id);
       const runtime: OnlineAccount = {
         accountId: row.id,
         ownerId: row.userId,
         protocol: features.protocol,
         features,
+        offTraffic: offTraffic ?? (() => undefined),
         since: now,
+        returnPlayer: isReturnPlayer(outcome.login),
+        guildId: '0',
         messages: new Map(),
+        lastActiveAt: now,
       };
       this.#online.set(row.id, runtime);
       this.#watchHeartbeat(runtime);
-      await this.#fetchPanels(row.id, runtime);
+      await this.#fetchMainPage(row.id, runtime);
       entry.qr = undefined;
       entry.features = undefined;
       this.#setQr(entry, { status: 'success', accountId: row.id });
+      if (target !== undefined && !sameAccount) {
+        // tell the detail page of the old account which new row was just added, so it can link there
+        this.#bus.publish<{ accountId: number; newAccountId: number }>('relogin-added', {
+          accountId: target.id,
+          newAccountId: row.id,
+        });
+      }
       this.#publishAccount('online', row.id, this.#publicAccount(row));
     } catch (err) {
+      entry.offTraffic?.();
+      entry.offTraffic = undefined;
+      entry.flushLogs = undefined;
       features.heartbeat.stop();
       features.close();
       entry.qr = undefined;
@@ -551,10 +795,17 @@ export class GameManager implements GameService {
   }
 
   close(): void {
+    this.#unsubscribePresence();
+    clearInterval(this.#idleTimer);
+    for (const timer of this.#awayTimers.values()) clearTimeout(timer);
+    this.#awayTimers.clear();
     for (const accountId of [...this.#online.keys()]) this.#stopRuntime(accountId);
     for (const entry of this.#qr.values()) {
       entry.cancelled = true;
       entry.qr?.cancel();
+      entry.offTraffic?.();
+      entry.offTraffic = undefined;
+      entry.flushLogs = undefined;
       entry.features?.close();
     }
     this.#qr.clear();
@@ -572,6 +823,74 @@ export class GameManager implements GameService {
     }
   }
 
+  /** Captures the protocol traffic of one `ProtocolClient`: request, response and transport failures. */
+  #attachTraffic(protocol: ProtocolClient, emit: (entry: GameLogInput) => void): () => void {
+    const offRequest = protocol.on('request', (request) => {
+      emit({
+        at: this.#now(),
+        kind: 'request',
+        channel: request.channel,
+        cmd: request.cmd.name,
+        cmdId: request.cmd.id,
+        seq: request.seq,
+        body: logBody(request.body),
+      });
+    });
+    const offResponse = protocol.on('response', (event) => {
+      const response = event.response;
+      const ok = response.head?.success === true && (response.head.state === undefined || response.head.state === 0);
+      emit({
+        at: this.#now(),
+        kind: 'response',
+        channel: event.request.channel,
+        cmd: event.request.cmd.name,
+        cmdId: event.request.cmd.id,
+        seq: event.request.seq,
+        down: downCommandName(protocol, event),
+        downId: response.head?.cmdId,
+        success: ok,
+        state: response.head?.state,
+        message: ok
+          ? response.head?.msg || 'ok'
+          : response.head?.msg || `state ${response.head?.state ?? '?'}`,
+        durationMs: event.durationMs,
+        httpStatus: event.status,
+        body: logBody(response),
+      });
+    });
+    const offError = protocol.on('error', (event) => {
+      emit({
+        at: this.#now(),
+        kind: 'error',
+        channel: event.request.channel,
+        cmd: event.request.cmd.name,
+        cmdId: event.request.cmd.id,
+        seq: event.request.seq,
+        message: describeFailure(event.error),
+        durationMs: event.durationMs,
+        ...(event.status === undefined ? {} : { httpStatus: event.status }),
+        body: logBody(event.request.body),
+      });
+    });
+    return () => {
+      offRequest();
+      offResponse();
+      offError();
+    };
+  }
+
+  #recordLog(accountId: number, input: GameLogInput): void {
+    const entry: GameLogEntry = { id: this.#logSeq++, accountId, ...input };
+    const entries = this.#logs.get(accountId);
+    if (entries === undefined) {
+      this.#logs.set(accountId, [entry]);
+    } else {
+      entries.push(entry);
+      if (entries.length > MAX_GAME_LOGS) entries.splice(0, entries.length - MAX_GAME_LOGS);
+    }
+    this.#bus.publish<GameLogEntry>('game-log', entry);
+  }
+
   async #createFeatures(session: Session): Promise<{ protocol: ProtocolClient; features: Features }> {
     const ns = await this.#ns();
     const protocol = new ProtocolClient({
@@ -584,7 +903,8 @@ export class GameManager implements GameService {
       ns,
       log: this.#logger,
       heartbeat: false,
-      ...(this.#pacing === undefined ? {} : { pipeline: { pacing: this.#pacing }, panels: { pacing: this.#pacing } }),
+      ...(this.#heartbeatOptions === undefined ? {} : { heartbeatOptions: this.#heartbeatOptions }),
+      ...(this.#pacing === undefined ? {} : { pipeline: { pacing: this.#pacing } }),
       ...(this.#fetch === undefined ? {} : { fetch: this.#fetch }),
     });
     return { protocol, features };
@@ -644,7 +964,7 @@ export class GameManager implements GameService {
 
   /**
    * The client's `refreshIndex()` — `UpCmdIndex` again, without `head.data2` (only the first one
-   * carries it — and, with `panels`, the panels' `*Info` requests again; both stored.
+   * carries it — and, when `panels` is set, the main-page `UpCmdMultiRequest` again; both stored.
    */
   async #reload(row: GameAccountRow, runtime: OnlineAccount, panels: boolean): Promise<void> {
     const snapshot = this.#store.snapshot(row.id);
@@ -660,13 +980,28 @@ export class GameManager implements GameService {
     } catch (err) {
       throw new GameError(502, `刷新失败：${describeFailure(err)}`);
     }
-    if (panels) await this.#fetchPanels(row.id, runtime);
+    if (panels) await this.#fetchMainPage(row.id, runtime);
   }
 
-  /** `Panels.fetch`: the `*Info` requests of the daily items' panels, in the order the client sends them; stored with the snapshot. */
-  async #fetchPanels(accountId: number, runtime: OnlineAccount): Promise<void> {
+  /**
+   * The main-page `UpCmdMultiRequest` with the client's guards: stage unlocks, the login's return
+   * player state, the guild last seen in `DownCmdGuildInfo`, and `DownCmdIndex.smax`. The answers
+   * are stored with the snapshot; `DownCmdGuildInfo.info.guildId` updates the guild state for the
+   * next batch, as `GuildMgr` does.
+   */
+  async #fetchMainPage(accountId: number, runtime: OnlineAccount): Promise<void> {
     const snapshot = this.#store.snapshot(accountId);
-    const panels = await runtime.features.panels.fetch(stageCountsOf(parseJson(snapshot?.indexJson ?? '')));
+    const index = parseJson(snapshot?.indexJson ?? '');
+    const panels = await runtime.features.mainPage.fetch({
+      counts: stageCountsOf(index),
+      isReturnPlayer: runtime.returnPlayer,
+      guildId: runtime.guildId,
+      hasSMaxEquip: Boolean(recordOf(index).smax),
+      now: runtime.protocol.clock.currentTime,
+    });
+    const guild = recordOf(panels.DownCmdGuildInfo?.info);
+    if (typeof guild.guildId === 'string') runtime.guildId = guild.guildId;
+    else if (typeof guild.guildId === 'number') runtime.guildId = String(guild.guildId);
     this.#store.saveSnapshotPanels(accountId, JSON.stringify(panels), this.#now());
   }
 
@@ -747,6 +1082,12 @@ export class GameManager implements GameService {
       const row = this.#store.gameAccount(runtime.accountId);
       if (row !== undefined) this.#publishAccount('offline', row.id, this.#publicAccount(row), 'timeout');
     });
+    runtime.features.heartbeat.on('sessionExpired', () => {
+      if (this.#online.get(runtime.accountId) !== runtime) return;
+      this.#stopRuntime(runtime.accountId);
+      const row = this.#store.gameAccount(runtime.accountId);
+      if (row !== undefined) this.#publishAccount('offline', row.id, this.#publicAccount(row), 'session-expired');
+    });
     runtime.features.heartbeat.on('response', (response) => {
       this.#captureMessages(runtime, response);
     });
@@ -770,10 +1111,39 @@ export class GameManager implements GameService {
     if (row !== undefined) this.#publishAccount('updated', row.id, this.#publicAccount(row));
   }
 
+  /** Mark activity for an online account, so its idle timer is reset. */
+  #touch(accountId: number): void {
+    const runtime = this.#online.get(accountId);
+    if (runtime !== undefined) runtime.lastActiveAt = this.#now();
+  }
+
+  /** Take online accounts offline when no console operation happened for `idleOfflineMs`. */
+  #sweepIdle(): void {
+    const cutoff = this.#now() - this.#idleOfflineMs;
+    for (const runtime of [...this.#online.values()]) {
+      if (runtime.lastActiveAt > cutoff) continue;
+      this.#offline(runtime.accountId, 'idle');
+    }
+  }
+
+  /** Take one console user's online accounts offline (their last stream closed past the grace). */
+  #offlineUser(userId: number, reason: string): void {
+    for (const runtime of [...this.#online.values()]) {
+      if (runtime.ownerId === userId) this.#offline(runtime.accountId, reason);
+    }
+  }
+
+  #offline(accountId: number, reason: string): void {
+    this.#stopRuntime(accountId);
+    const row = this.#store.gameAccount(accountId);
+    if (row !== undefined) this.#publishAccount('offline', row.id, this.#publicAccount(row), reason);
+  }
+
   #stopRuntime(accountId: number): void {
     const runtime = this.#online.get(accountId);
     if (runtime === undefined) return;
     this.#online.delete(accountId);
+    runtime.offTraffic();
     runtime.features.heartbeat.stop();
     runtime.features.close();
   }

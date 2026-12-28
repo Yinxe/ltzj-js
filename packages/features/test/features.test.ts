@@ -222,6 +222,25 @@ test('heartbeat: a rejected heartbeat counts as answered and is a warning', asyn
   assert.ok(memory.records().some((r) => r.level === 'warn' && r.event === 'heartbeat.rejected'));
 });
 
+test('heartbeat: state 16 session expired stops the heartbeat and emits sessionExpired', async () => {
+  let heartbeats = 0;
+  const { protocol, ns } = harness((request) => (request.cmdId === 16 && ++heartbeats === 1
+    ? responseBytes(failResponse(1016, 16, '会话已失效，请重新登录'))
+    : loginScript(request)));
+  const timers = manualTimers();
+  const memory = memorySink();
+  const features = new Features({ protocol, ns, log: createLogger({ sinks: [memory] }), heartbeatOptions: { timers } });
+  await features.loginWithXsdk(loginResult);
+  const expired: number[] = [];
+  features.heartbeat.on('sessionExpired', (response) => expired.push(response.head?.state ?? -1));
+  timers.run();
+  await flush();
+  assert.deepEqual(expired, [16]);
+  assert.equal(features.heartbeat.isRunning, false);
+  assert.equal(timers.pending, false, 'nothing is scheduled any more');
+  assert.ok(memory.records().some((r) => r.level === 'warn' && r.event === 'heartbeat.expired'));
+});
+
 test('heartbeat options: flags and galaxy switches go into the body', async () => {
   const { protocol, ns, sent } = harness(loginScript);
   const timers = manualTimers();

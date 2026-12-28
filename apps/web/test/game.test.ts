@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { noopLogger, type XsdkLoginResult } from '@ltzj/features';
+import { noopLogger, type HeartbeatOptions, type XsdkLoginResult } from '@ltzj/features';
 import type { Ns } from '@ltzj/ns';
 import { HTTP_COMMAND_COUNT, loadCatalogSync, WS_COMMAND_COUNT, type Fetch } from '@ltzj/protocol';
 import { QrLoginError, type QrCodeEvent, type WeChatQrLoginOptions } from '@ltzj/wechat-qr';
@@ -17,8 +17,8 @@ import { GameError, type GameService } from '../server/game/service.ts';
 import { createApp } from '../server/index.ts';
 import { Store } from '../server/store.ts';
 import type {
-  AccountDetail, AccountEventData, ApiError, AuthResult, GameAccount, GameAccountsResult, GameNotices, GameVersion,
-  QrResult, QrState, RequestCodeResult, ServerEvent, User,
+  AccountDetail, AccountEventData, ApiError, AuthResult, GameAccount, GameAccountsResult, GameLogEntry, GameLogsResult,
+  GameNotices, GameVersion, QrResult, QrState, RequestCodeResult, ServerEvent, User,
 } from '../shared/schemas.ts';
 
 const catalog = loadCatalogSync();
@@ -31,14 +31,15 @@ const PIPELINE_CALLS = [
   'UpCmdLateLogin', 'UpCmdIndex', 'UpCmdGetClientVars', 'UpCmdGetClientData', 'UpCmdGetClientVars',
 ];
 /**
- * The panels' `*Info` requests `Panels.fetch` sends right after the pipeline, in the order of the
- * client's main-page request; the fixture player (story 关卡 100) has every function unlocked.
+ * The panels whose answers the daily items and claim gate read, as children of the one main-page
+ * `UpCmdMultiRequest` the console sends right after the pipeline.
  */
 const PANEL_CALLS = [
   'UpCmdIdleBonusInfo', 'UpCmdFundInfo', 'UpCmdPrivilegeCardInfo', 'UpCmdTreasureHunt', 'UpCmdStorePeriodInfo',
   'UpCmdDecadeUniteInfo', 'UpCmdTurnTableShow', 'UpCmdSEquipShopInfo',
 ];
-const LOGIN_CALLS = ['UpCmdAppLogin', 'UpCmdLogin', ...PIPELINE_CALLS, ...PANEL_CALLS];
+const MAIN_PAGE_CALL = 'UpCmdMultiRequest';
+const LOGIN_CALLS = ['UpCmdAppLogin', 'UpCmdLogin', ...PIPELINE_CALLS, MAIN_PAGE_CALL];
 /** Going online fetches UpCmdXsdkConfig first to get the UG server credentials for /user/autoLogin. */
 const ONLINE_CALLS = ['UpCmdXsdkConfig', ...LOGIN_CALLS];
 
@@ -80,6 +81,8 @@ interface FakeState {
   failCommands: Set<string>;
   uid: string;
   heartbeats: number;
+  /** Answer heartbeats with the state-16 session-expired answer the server sends when the session is gone. */
+  heartbeatExpired: boolean;
 }
 
 /** Every daily item still to take, and no privilege card: the ad-gated ones are claimable here, marked 广告. */
@@ -104,6 +107,10 @@ function panelsFixture(): Record<string, Record<string, unknown>> {
       refreshCostTime: 1, refreshCost: 10, refreshMillis: 1_700_000_000_000, alreadyBuyTime: 0,
     },
     UpCmdSEquipShopInfo: { coin: 12, manualOpened: false, shopItems: [{ id: 1, buyCount: 0 }] },
+    UpCmdFundMonthlyInfo: { fundMonthly: {
+      id: 27, num: 127, status: 0,
+      nodes: [{ id: 1, freeStatus: 1, status: 0 }, { id: 2, freeStatus: 0, status: 0 }],
+    } },
   };
 }
 
@@ -149,6 +156,8 @@ function indexFixture(): Record<string, unknown> {
     allPilots: [{ id: 1 }],
     // the 商店 tab's free goods: 1 and 4 untouched, 3 used up for the day
     storeFrees: [{ buyCnt: 0, id: 1 }, { buyCnt: 2, id: 3 }, { buyCnt: 0, id: 4 }],
+    // 活跃度: 50 points from three tasks, no stage claimed yet (stages 20 and 40 are claimable)
+    dailyTaskPo: { nums: '0-5,1-0,2-4,3-0,4-0,', flags: '0,0,0,0,0,' },
   };
 }
 
@@ -177,6 +186,8 @@ interface FakeNet {
   autoLoginRequests: Array<Record<string, string>>;
   noticesRequests: number;
   failNotices: boolean;
+  /** Make `/user/autoLogin` refuse the stored token, like an expired SDK token. */
+  failAutoLogin: boolean;
 }
 
 function makeNet(): FakeNet {
@@ -184,7 +195,7 @@ function makeNet(): FakeNet {
   const requests: Array<{ name: string; body: Record<string, unknown> }> = [];
   const state: FakeState = {
     index: indexFixture(), sysMsgs: systemMessages(), panels: panelsFixture(), failPanels: new Set(), failCommands: new Set(),
-    uid: '', heartbeats: 0,
+    uid: '', heartbeats: 0, heartbeatExpired: false,
   };
   const net: FakeNet = {
     calls,
@@ -196,9 +207,13 @@ function makeNet(): FakeNet {
     sdkUids: new Map(),
     noticesRequests: 0,
     failNotices: false,
+    failAutoLogin: false,
     fetch: async (input, init) => {
       const url = String(input);
       if (url === 'https://ugsrv.test/user/autoLogin') {
+        if (net.failAutoLogin) {
+          return new Response(JSON.stringify({ code: 2, msg: 'token 失效' }), { status: 200 });
+        }
         const form = new URLSearchParams(String(init?.body ?? ''));
         const refreshed = `tok-${String(form.get('token') ?? '')}-${net.autoLoginCalls}`;
         net.autoLoginCalls += 1;
@@ -217,142 +232,201 @@ function makeNet(): FakeNet {
       const raw = init?.body;
       const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw as ArrayBuffer);
       const body = JSON.parse(new TextDecoder().decode(bytes)) as {
-        head: { cmdId: number; cmdSequence: number; data2?: string };
+        head: { cmdId: number; cmdSequence: number; data2?: string; requests?: unknown };
       } & Record<string, unknown>;
       const command = catalog.commands.find((entry) => entry.id === body.head.cmdId && entry.channel === 'http');
       const name = command?.name ?? `unknown-${body.head.cmdId}`;
       calls.push(name);
       requests.push({ name, body: body as unknown as Record<string, unknown> });
-      const reply: Record<string, unknown> = {};
-      const panel = state.panels[name];
-      /** The answer: a refused request (`failed`) gets state 172, as for a function the server will not serve. */
-      const respond = (failed: boolean) => new Response(new TextEncoder().encode(JSON.stringify({
-        head: {
-          headVersion: 0, cmdId: 2000 + (command?.id ?? 0), cmdVersion: 13301, cmdLength: 0,
-          cmdSequence: body.head.cmdSequence, timestamp: SERVER_NOW, cmdDataSplitLength: 0,
-          success: !failed, state: failed ? 172 : 0, msg: failed ? '功能尚未解锁' : '', gain: '', properties: '', refresh: 0, crcVerify: 0,
-        },
-        ...reply,
-      })), { status: 200 });
-      // a refused request changes nothing
-      if ((panel !== undefined && state.failPanels.has(name)) || state.failCommands.has(name)) return respond(true);
-      /** A panel's state; the fixture defines every panel. */
-      const stored = <T> (name: string): T => state.panels[name] as T;
+      /** A panel's state; the fixture defines every panel the daily items read. */
+      const stored = <T> (panelName: string): T => state.panels[panelName] as T;
       const periodOf = (id: unknown) =>
         (stored<{ storePeriods: Array<{ id: number; buyCnt: number }> }>('UpCmdStorePeriodInfo').storePeriods)
           .find((entry) => entry.id === Number(id));
-      if (name === 'UpCmdXsdkConfig') Object.assign(reply, { url: 'https://ugsrv.test', id: 2, key: 'k3y' });
-      else if (name === 'UpCmdAppLogin') {
-        // the real server renews the openId at every login; the player is the SDK user
-        net.appLogins += 1;
-        const openId = `open-${String(body.token ?? '')}-${net.appLogins}`;
-        net.sdkUids.set(openId, String(body.xsdkUid ?? ''));
-        Object.assign(reply, { openId });
-      } else if (name === 'UpCmdLogin') {
-        state.uid = `u-${net.sdkUids.get(String(body.openId ?? '')) ?? 'unknown'}`;
-        state.heartbeats = 0;
-        Object.assign(reply, { uid: state.uid, sid: `sid-${String(body.openId ?? '')}`, serverId: 1, flowType: 2, registered: true });
-      } else if (name === 'UpCmdLateLogin') Object.assign(reply, { secret: 's' });
-      else if (name === 'UpCmdGetClientVars') Object.assign(reply, { value: '' });
-      else if (name === 'UpCmdFriendList') {
-        const token = state.uid.replace(/^u-sdk-/, '');
-        Object.assign(reply, {
-          friendsBaseInfo: [
-            { uid: state.uid, nick: `玩家${token}`, head_url: `https://head.test/${token}.png`, platform: 0 },
-            { uid: 'friend-1', nick: '好友一', head_url: '', platform: 0 },
-          ],
-          lastScoreData: [],
-          highestScoreData: { score: 0, wave: 0 },
-        });
-      } else if (name === 'UpCmdIndex') {
-        Object.assign(reply, state.index);
-      } else if (name === 'UpCmdHeartbeat') {
-        if (state.heartbeats === 0) Object.assign(reply, { sysMsgs: state.sysMsgs.map((message) => ({ ...message })) });
-        state.heartbeats += 1;
-      } else if (name === 'UpCmdGainReward') {
-        const type = Number(body.type);
-        const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).map(Number) : [];
-        const statePo = state.index.rewardStatePo as { doing: string; finished: string };
-        const segments = statePo.doing.split('#');
-        const segment = segments[type - 1];
-        if (segment !== undefined) {
-          segments[type - 1] = segment
-            .split(',')
-            .filter((part) => part !== '' && !ids.includes(Number(part)))
-            .join(',');
-          statePo.doing = segments.join('#');
+      const head = (
+        cmdId: number, seq: number, failed: boolean,
+        state = failed ? 172 : 0, msg = failed ? '功能尚未解锁' : '',
+      ) => ({
+        headVersion: 0, cmdId, cmdVersion: 13301, cmdLength: 0, cmdSequence: seq, timestamp: SERVER_NOW,
+        cmdDataSplitLength: 0, success: !failed, state,
+        msg, gain: '', properties: '', refresh: 0, crcVerify: 0,
+      });
+      const encode = (rawHead: Record<string, unknown>, reply: Record<string, unknown>) =>
+        new Response(new TextEncoder().encode(JSON.stringify({ head: rawHead, ...reply })), { status: 200 });
+
+      /** The state changes and answer body of one request; a refused request changes nothing. */
+      const apply = (
+        commandName: string, requestBody: Record<string, unknown>,
+      ): { failed: boolean; reply: Record<string, unknown>; state?: number; msg?: string } => {
+        const reply: Record<string, unknown> = {};
+        const panel = state.panels[commandName];
+        if ((panel !== undefined && state.failPanels.has(commandName)) || state.failCommands.has(commandName)) {
+          return { failed: true, reply };
         }
-      } else if (name === 'UpCmdGainActionAward') {
-        for (const award of state.index.actionAwards as Array<{ actionId: number; status: number }>) {
-          if (award.actionId === Number(body.actionId)) award.status = 1;
-        }
-      } else if (name === 'UpCmdSysmsgItem') {
-        const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).map(String) : [];
-        for (const message of state.sysMsgs) {
-          if (ids.includes(String(message.id))) message.state = 0;
-        }
-      } else if (panel !== undefined) {
-        Object.assign(reply, panel);
-      } else if (name === 'UpCmdBuyStorePeriod') {
-        const period = periodOf(body.id);
-        if (period) period.buyCnt += 1;
-      } else if (name === 'UpCmdTurnTableLastRefreshTime') {
-        // the table was not refreshed since it was shown
-        Object.assign(reply, { refreshMillis: stored<Record<string, unknown>>('UpCmdTurnTableShow').refreshMillis });
-      } else if (name === 'UpCmdTurnTableBuy') {
-        // `NWheel.onLotterySuccess`: a free spin is used first
-        const table = stored<{ freeTime: number; alreadyBuyTime: number }>('UpCmdTurnTableShow');
-        table.freeTime = Math.max(0, table.freeTime - 1);
-        table.alreadyBuyTime += 1;
-        Object.assign(reply, { result: [] });
-      } else if (name === 'UpCmdSEquipShopBuy') {
-        const shop = stored<{ shopItems: Array<{ id: number; buyCount: number }> }>('UpCmdSEquipShopInfo');
-        const item = shop.shopItems.find((entry) => entry.id === Number(body.shopItemId));
-        if (item) item.buyCount += 1;
-        Object.assign(reply, { id: body.shopItemId, buyCount: item?.buyCount ?? 1, coin: 12 });
-      } else if (name === 'UpCmdGainIdleBonus') {
-        // the bonus is taken: the cooldown starts over
-        Object.assign(stored<Record<string, unknown>>('UpCmdIdleBonusInfo'), { lastGainTime: SERVER_NOW, bonus: [] });
-        Object.assign(reply, { lastGainTime: SERVER_NOW });
-      } else if (name === 'UpCmdGainQuickIdleBonus') {
-        const idle = stored<{ quickAdCnt: number; quickFreeCnt: number }>('UpCmdIdleBonusInfo');
-        if (body.type === 1) idle.quickAdCnt += 1;
-        else idle.quickFreeCnt += 1;
-        Object.assign(reply, { quickBonus: [] });
-      } else if (name === 'UpCmdGainFund') {
-        // `StoreFundPayData.refreshNodesState`: each half asked for is marked as gained
-        for (const fund of stored<{ funds: Fund[] }>('UpCmdFundInfo').funds) {
-          if (fund.type !== body.type || fund.phaseId !== body.phaseId) continue;
-          for (const sent of body.nodes as GainNode[]) {
-            const node = fund.nodes.find((entry) => entry.id === sent.id);
+        if (commandName === 'UpCmdXsdkConfig') Object.assign(reply, { url: 'https://ugsrv.test', id: 2, key: 'k3y' });
+        else if (commandName === 'UpCmdAppLogin') {
+          // the real server renews the openId at every login; the player is the SDK user
+          net.appLogins += 1;
+          const openId = `open-${String(requestBody.token ?? '')}-${net.appLogins}`;
+          net.sdkUids.set(openId, String(requestBody.xsdkUid ?? ''));
+          Object.assign(reply, { openId });
+        } else if (commandName === 'UpCmdLogin') {
+          state.uid = `u-${net.sdkUids.get(String(requestBody.openId ?? '')) ?? 'unknown'}`;
+          state.heartbeats = 0;
+          Object.assign(reply, { uid: state.uid, sid: `sid-${String(requestBody.openId ?? '')}`, serverId: 1, flowType: 2, registered: true });
+        } else if (commandName === 'UpCmdLateLogin') Object.assign(reply, { secret: 's' });
+        else if (commandName === 'UpCmdGetClientVars') Object.assign(reply, { value: '' });
+        else if (commandName === 'UpCmdFriendList') {
+          const token = state.uid.replace(/^u-sdk-/, '');
+          Object.assign(reply, {
+            friendsBaseInfo: [
+              { uid: state.uid, nick: `玩家${token}`, head_url: `https://head.test/${token}.png`, platform: 0 },
+              { uid: 'friend-1', nick: '好友一', head_url: '', platform: 0 },
+            ],
+            lastScoreData: [],
+            highestScoreData: { score: 0, wave: 0 },
+          });
+        } else if (commandName === 'UpCmdIndex') {
+          Object.assign(reply, state.index);
+        } else if (commandName === 'UpCmdHeartbeat') {
+          if (state.heartbeatExpired) return { failed: true, reply: {}, state: 16, msg: '会话已失效，请重新登录' };
+          if (state.heartbeats === 0) Object.assign(reply, { sysMsgs: state.sysMsgs.map((message) => ({ ...message })) });
+          state.heartbeats += 1;
+        } else if (commandName === 'UpCmdGainReward') {
+          const type = Number(requestBody.type);
+          const ids = Array.isArray(requestBody.ids) ? (requestBody.ids as unknown[]).map(Number) : [];
+          const statePo = state.index.rewardStatePo as { doing: string; finished: string };
+          const segments = statePo.doing.split('#');
+          const segment = segments[type - 1];
+          if (segment !== undefined) {
+            segments[type - 1] = segment
+              .split(',')
+              .filter((part) => part !== '' && !ids.includes(Number(part)))
+              .join(',');
+            statePo.doing = segments.join('#');
+          }
+          const finished = statePo.finished.split('#');
+          while (finished.length < 4) finished.push('');
+          const done = new Set((finished[type - 1] ?? '').split(',').filter((part) => part !== '').map(Number));
+          for (const id of ids) done.add(id);
+          finished[type - 1] = [...done].join(',');
+          statePo.finished = finished.join('#');
+          for (const entry of state.index.rewardList as Array<{ type: number; sd_id: number; state: number }>) {
+            if ((entry.type === type || entry.type === type - 1) && ids.includes(entry.sd_id)) entry.state = 0;
+          }
+        } else if (commandName === 'UpCmdGainActionAward') {
+          for (const award of state.index.actionAwards as Array<{ actionId: number; status: number }>) {
+            if (award.actionId === Number(requestBody.actionId)) award.status = 1;
+          }
+        } else if (commandName === 'UpCmdSysmsgItem') {
+          const ids = Array.isArray(requestBody.ids) ? (requestBody.ids as unknown[]).map(String) : [];
+          for (const message of state.sysMsgs) {
+            if (ids.includes(String(message.id))) message.state = 0;
+          }
+        } else if (panel !== undefined) {
+          Object.assign(reply, panel);
+        } else if (commandName === 'UpCmdBuyStorePeriod') {
+          const period = periodOf(requestBody.id);
+          if (period) period.buyCnt += 1;
+        } else if (commandName === 'UpCmdTurnTableLastRefreshTime') {
+          // the table was not refreshed since it was shown
+          Object.assign(reply, { refreshMillis: stored<Record<string, unknown>>('UpCmdTurnTableShow').refreshMillis });
+        } else if (commandName === 'UpCmdTurnTableBuy') {
+          // `NWheel.onLotterySuccess`: a free spin is used first
+          const table = stored<{ freeTime: number; alreadyBuyTime: number }>('UpCmdTurnTableShow');
+          table.freeTime = Math.max(0, table.freeTime - 1);
+          table.alreadyBuyTime += 1;
+          Object.assign(reply, { result: [] });
+        } else if (commandName === 'UpCmdSEquipShopBuy') {
+          const shop = stored<{ shopItems: Array<{ id: number; buyCount: number }> }>('UpCmdSEquipShopInfo');
+          const item = shop.shopItems.find((entry) => entry.id === Number(requestBody.shopItemId));
+          if (item) item.buyCount += 1;
+          Object.assign(reply, { id: requestBody.shopItemId, buyCount: item?.buyCount ?? 1, coin: 12 });
+        } else if (commandName === 'UpCmdGainIdleBonus') {
+          // the bonus is taken: the cooldown starts over
+          Object.assign(stored<Record<string, unknown>>('UpCmdIdleBonusInfo'), { lastGainTime: SERVER_NOW, bonus: [] });
+          Object.assign(reply, { lastGainTime: SERVER_NOW });
+        } else if (commandName === 'UpCmdGainQuickIdleBonus') {
+          const idle = stored<{ quickAdCnt: number; quickFreeCnt: number }>('UpCmdIdleBonusInfo');
+          if (requestBody.type === 1) idle.quickAdCnt += 1;
+          else idle.quickFreeCnt += 1;
+          Object.assign(reply, { quickBonus: [] });
+        } else if (commandName === 'UpCmdGainDailyTaskReward') {
+          const po = state.index.dailyTaskPo as { flags: string };
+          const flags = po.flags.split(',');
+          const index = Number(requestBody.index);
+          if (index >= 0 && index < flags.length) flags[index] = '1';
+          po.flags = flags.join(',');
+        } else if (commandName === 'UpCmdFundMonthlyGain') {
+          const monthly = stored<{ fundMonthly: { nodes: Array<{ id: number; freeStatus: number; status: number }> } }>('UpCmdFundMonthlyInfo').fundMonthly;
+          for (const sent of (requestBody.nodes as Array<{ id: number; freeBonus: boolean; bonus: boolean }>) ?? []) {
+            const node = monthly.nodes.find((entry) => entry.id === sent.id);
             if (node === undefined) continue;
             if (sent.freeBonus) node.freeStatus = 1;
-            if (sent.bonus) node.status = 2;
+            if (sent.bonus) node.status = 1;
           }
+        } else if (commandName === 'UpCmdGainFund') {
+          // `StoreFundPayData.refreshNodesState`: each half asked for is marked as gained
+          for (const fund of stored<{ funds: Fund[] }>('UpCmdFundInfo').funds) {
+            if (fund.type !== requestBody.type || fund.phaseId !== requestBody.phaseId) continue;
+            for (const sent of requestBody.nodes as GainNode[]) {
+              const node = fund.nodes.find((entry) => entry.id === sent.id);
+              if (node === undefined) continue;
+              if (sent.freeBonus) node.freeStatus = 1;
+              if (sent.bonus) node.status = 2;
+            }
+          }
+        } else if (commandName === 'UpCmdBuyStoreFree') {
+          // `StoreMgr.refreshStoreFrees(t.id, t.num)`: the answer carries the good and the day's count taken so far
+          const free = (state.index.storeFrees as Array<{ id: number; buyCnt: number }>).find((entry) => entry.id === Number(requestBody.id));
+          if (free) free.buyCnt += Number(requestBody.num);
+          Object.assign(reply, { id: requestBody.id, num: free?.buyCnt ?? Number(requestBody.num) });
+        } else if (commandName === 'UpCmdBuy') {
+          // a 寻宝 ad draw: `setOneTreasureHuntData(a)` — the answer is the box, its free draw cooling down again
+          const box = stored<{ explores: Array<{ boxType: number; adsCdTime: number; dayLeftNum: number }> }>('UpCmdTreasureHunt').explores
+            .find((entry) => entry.boxType === ((requestBody.sdTargetData as { sd_id: number }).sd_id === 21 ? 70 : 71));
+          if (box !== undefined) {
+            box.adsCdTime = SERVER_NOW + 3_600_000;
+            box.dayLeftNum -= 1;
+          }
+          Object.assign(reply, box ?? {});
+        } else if (commandName === 'UpCmdDecadeUniteSendBullet') {
+          // `danmakuDiamondGained = !0`: the day's first send paid the diamonds
+          stored<{ firstSend: boolean }>('UpCmdDecadeUniteInfo').firstSend = false;
+          Object.assign(reply, { message: requestBody.presetMessage });
+        } else if (commandName === 'UpCmdGainDecadeUniteInviteReward') {
+          stored<{ invite: Record<string, unknown> }>('UpCmdDecadeUniteInfo').invite.inviteRewardState = 1;
+          Object.assign(reply, { invitedNum: 2 });
         }
-      } else if (name === 'UpCmdBuyStoreFree') {
-        // `StoreMgr.refreshStoreFrees(t.id, t.num)`: the answer carries the good and the day's count taken so far
-        const free = (state.index.storeFrees as Array<{ id: number; buyCnt: number }>).find((entry) => entry.id === Number(body.id));
-        if (free) free.buyCnt += Number(body.num);
-        Object.assign(reply, { id: body.id, num: free?.buyCnt ?? Number(body.num) });
-      } else if (name === 'UpCmdBuy') {
-        // a 寻宝 ad draw: `setOneTreasureHuntData(a)` — the answer is the box, its free draw cooling down again
-        const box = stored<{ explores: Array<{ boxType: number; adsCdTime: number; dayLeftNum: number }> }>('UpCmdTreasureHunt').explores
-          .find((entry) => entry.boxType === ((body.sdTargetData as { sd_id: number }).sd_id === 21 ? 70 : 71));
-        if (box !== undefined) {
-          box.adsCdTime = SERVER_NOW + 3_600_000;
-          box.dayLeftNum -= 1;
+        return { failed: false, reply };
+      };
+
+      if (name === 'UpCmdMultiRequest') {
+        if (state.failCommands.has(name)) {
+          return encode(head(2000 + (command?.id ?? 0), body.head.cmdSequence, true), {});
         }
-        Object.assign(reply, box ?? {});
-      } else if (name === 'UpCmdDecadeUniteSendBullet') {
-        // `danmakuDiamondGained = !0`: the day's first send paid the diamonds
-        stored<{ firstSend: boolean }>('UpCmdDecadeUniteInfo').firstSend = false;
-        Object.assign(reply, { message: body.presetMessage });
-      } else if (name === 'UpCmdGainDecadeUniteInviteReward') {
-        stored<{ invite: Record<string, unknown> }>('UpCmdDecadeUniteInfo').invite.inviteRewardState = 1;
-        Object.assign(reply, { invitedNum: 2 });
+        const childBodies = Array.isArray(body.requests) ? body.requests as Array<Record<string, unknown>> : [];
+        const responses = childBodies.map((childBody) => {
+          const childHead = childBody.head as { cmdId: number; cmdSequence: number };
+          const childCommand = catalog.commands.find((entry) => entry.id === childHead.cmdId && entry.channel === 'http');
+          const childName = childCommand?.name ?? `unknown-${childHead.cmdId}`;
+          requests.push({ name: childName, body: childBody });
+          const result = apply(childName, childBody);
+          return {
+            cmdId: childHead.cmdId,
+            data: {
+              head: head(2000 + (childCommand?.id ?? 0), childHead.cmdSequence, result.failed, result.state, result.msg),
+              ...result.reply,
+            },
+          };
+        });
+        return encode(head(2000 + (command?.id ?? 0), body.head.cmdSequence, false), { responses });
       }
-      return respond(false);
+      const result = apply(name, body);
+      return encode(
+        head(2000 + (command?.id ?? 0), body.head.cmdSequence, result.failed, result.state, result.msg),
+        result.reply,
+      );
     },
   };
   return net;
@@ -482,13 +556,14 @@ async function registerOn(app: App, email: string, name?: string): Promise<{ coo
   return { cookie, user: body.user };
 }
 
-function setup() {
+function setup(options: {
+  idleOfflineMs?: number; presenceGraceMs?: number; heartbeatOptions?: HeartbeatOptions;
+} = {}) {
   const store = new Store({ path: ':memory:' });
   const bus = new EventBus();
   const net = makeNet();
   const qrs: FakeQr[] = [];
   const events: ServerEvent[] = [];
-  bus.subscribe((event) => events.push(event));
   const game = new GameManager({
     store,
     bus,
@@ -501,8 +576,12 @@ function setup() {
     },
     logger: noopLogger,
     pacing: false,
+    ...(options.idleOfflineMs === undefined ? {} : { idleOfflineMs: options.idleOfflineMs }),
+    ...(options.presenceGraceMs === undefined ? {} : { presenceGraceMs: options.presenceGraceMs }),
+    ...(options.heartbeatOptions === undefined ? {} : { heartbeatOptions: options.heartbeatOptions }),
   });
   const app = createApp({ store, bus, game, log: () => undefined });
+  const stopTestEvents = bus.subscribe((event) => events.push(event));
 
   const call = async <T>(method: string, url: string, cookie?: string, payload?: unknown): Promise<Reply<T>> => {
     const response = await app.request(url, {
@@ -538,6 +617,7 @@ function setup() {
 
   return {
     app, store, bus, net, qrs, events, game, call, qrState, qrLogin,
+    stopTestEvents,
     register: (email: string, name?: string) => registerOn(app, email, name),
   };
 }
@@ -582,9 +662,11 @@ test('anonymous callers are refused on the account and QR routes', async () => {
     ['POST', '/api/game/qr'],
     ['GET', '/api/game/qr/x'],
     ['DELETE', '/api/game/qr/x'],
+    ['POST', '/api/game/accounts/1/relogin'],
     ['POST', '/api/game/accounts/1/online'],
     ['POST', '/api/game/accounts/1/offline'],
     ['DELETE', '/api/game/accounts/1'],
+    ['GET', '/api/game/accounts/1/logs'],
   ];
   for (const [method, url] of endpoints) {
     const reply = await h.call<ApiError>(method, url);
@@ -668,31 +750,52 @@ test('QR login binds the account, saves the session in SQLite and brings it onli
   assert.equal(fetched.body.qr.status, 'success');
   assert.equal(fetched.body.qr.accountId, 1);
 
-  // every QR attempt gets a fresh device id; re-scanning the same account moves it onto that id
+  // a normal QR login always adds a new account with its own device id, even for the same SDK user
   const again = await h.call<QrResult>('POST', '/api/game/qr', owner.cookie);
   assert.equal(again.status, 200);
+  assert.equal(again.body.qr.mode, 'add');
   const second = h.qrs[1];
   assert.ok(second);
   assert.notEqual(second.options.deviceId, provider.options.deviceId, 'each QR attempt uses its own device id');
   await h.call<{ ok: true }>('DELETE', `/api/game/qr/${again.body.qr.id}`, owner.cookie);
 
-  const rescan = await h.call<QrResult>('POST', '/api/game/qr', owner.cookie);
-  assert.equal(rescan.status, 200);
+  const added = await h.call<QrResult>('POST', '/api/game/qr', owner.cookie);
+  assert.equal(added.status, 200);
   const third = h.qrs[2];
   assert.ok(third);
   third.finish('a');
-  const rescanDone = await waitFor(() =>
+  const addedDone = await waitFor(() =>
     h.events.find(
       (event) =>
-        event.kind === 'qr' && (event.data as QrState).id === rescan.body.qr.id && (event.data as QrState).status === 'success',
+        event.kind === 'qr' && (event.data as QrState).id === added.body.qr.id && (event.data as QrState).status === 'success',
     ),
   );
-  assert.equal((rescanDone.data as QrState).accountId, 1, 'the same SDK account is the same account');
-  assert.equal(h.store.gameAccounts().length, 1, 'a renewed openId does not make a second row');
-  assert.equal(h.store.gameAccount(1)?.openId, 'open-a-2', 'the row takes the renewed openId');
-  assert.equal(h.store.gameAccount(1)?.uid, 'u-sdk-a');
-  assert.equal(h.store.gameAccount(1)?.deviceId, third.options.deviceId);
-  assert.notEqual(h.store.gameAccount(1)?.deviceId, provider.options.deviceId);
+  assert.equal((addedDone.data as QrState).accountId, 2, 'scanning the same SDK user again adds a second row');
+  assert.equal(h.store.gameAccounts().length, 2);
+  assert.equal(h.store.gameAccount(1)?.deviceId, provider.options.deviceId, 'the first row keeps its device id');
+  assert.equal(h.store.gameAccount(2)?.deviceId, third.options.deviceId);
+  assert.equal(h.store.gameAccount(2)?.xsdkUid, 'sdk-a');
+
+  // re-login of an existing account keeps its device id and updates only that row
+  const relogin = await h.call<QrResult>('POST', '/api/game/accounts/1/relogin', owner.cookie);
+  assert.equal(relogin.status, 200);
+  assert.equal(relogin.body.qr.mode, 'relogin');
+  assert.equal(relogin.body.qr.accountId, 1);
+  const fourth = h.qrs[3];
+  assert.ok(fourth);
+  assert.equal(fourth.options.deviceId, provider.options.deviceId, 're-login uses the account\'s own device id');
+  fourth.finish('a');
+  const reloginDone = await waitFor(() =>
+    h.events.find(
+      (event) =>
+        event.kind === 'qr' && (event.data as QrState).id === relogin.body.qr.id && (event.data as QrState).status === 'success',
+    ),
+  );
+  assert.equal((reloginDone.data as QrState).accountId, 1);
+  assert.equal(h.store.gameAccounts().length, 2, 're-login does not add a row');
+  assert.equal(h.store.gameAccount(1)?.deviceId, provider.options.deviceId, 'the device id is unchanged');
+  assert.notEqual(h.store.gameAccount(1)?.openId, 'open-a-1', 'the session credentials were refreshed');
+  assert.equal(h.store.gameAccount(2)?.deviceId, third.options.deviceId);
 });
 
 test('accounts belong to their owner; admins see and manage all of them', async () => {
@@ -735,19 +838,28 @@ test('accounts belong to their owner; admins see and manage all of them', async 
   const after = await h.call<GameAccountsResult>('GET', '/api/game/accounts', bob.cookie);
   assert.equal(after.body.accounts[0]?.online, false);
 
-  // a third user cannot bind a game account that already belongs to someone else
+  // adding by QR is open to everyone: another console user may bind the same SDK user on a new device
   const carol = await h.register('carol@qq.com');
   const started = await h.call<QrResult>('POST', '/api/game/qr', carol.cookie);
   const provider = h.qrs.at(-1);
   assert.ok(provider);
-  provider.finish('a'); // sdk-a is admin's
+  provider.finish('a'); // sdk-a is admin's too
   const failed = await waitFor(() => {
     const state = h.qrState(started.body.qr.id, carol.user);
-    return state?.status === 'error' ? state : undefined;
+    return state?.status === 'success' ? state : undefined;
   });
-  assert.match(failed.error ?? '', /已绑定到其他用户/);
-  assert.equal(h.store.gameAccounts().length, 2);
-  assert.deepEqual((await h.call<GameAccountsResult>('GET', '/api/game/accounts', carol.cookie)).body.accounts, []);
+  assert.equal(failed.accountId, 3);
+  const carolAccounts = (await h.call<GameAccountsResult>('GET', '/api/game/accounts', carol.cookie)).body.accounts;
+  assert.equal(carolAccounts.length, 1);
+  assert.equal(carolAccounts[0]?.deviceId, provider.options.deviceId);
+  assert.equal(h.store.gameAccounts().length, 3);
+
+  // re-login is still limited to the account's owner (or an admin)
+  const deniedRelogin = await h.call<ApiError>('POST', '/api/game/accounts/1/relogin', carol.cookie);
+  assert.equal(deniedRelogin.status, 403);
+  assert.equal((await h.call<ApiError>('POST', '/api/game/accounts/999/relogin', carol.cookie)).status, 404);
+  assert.equal((await h.call<ApiError>('POST', '/api/game/accounts/abc/relogin', carol.cookie)).status, 400);
+  assert.equal((await h.call<ApiError>('POST', '/api/game/accounts/1/relogin')).status, 401);
 });
 
 test('offline stops the heartbeat, online logs in again, remove deletes the account', async () => {
@@ -873,6 +985,9 @@ test('route errors from any GameService become their status and message', async 
     startQr: async () => {
       throw new GameError(503, 'qr down');
     },
+    startRelogin: async () => {
+      throw new GameError(503, 'relogin down');
+    },
     qr: () => undefined,
     cancelQr: () => false,
     online: async () => {
@@ -885,6 +1000,9 @@ test('route errors from any GameService become their status and message', async 
       throw new GameError(404, 'missing');
     },
     detail: () => {
+      throw new GameError(404, 'missing');
+    },
+    logs: () => {
       throw new GameError(404, 'missing');
     },
     refresh: async () => {
@@ -909,10 +1027,12 @@ test('route errors from any GameService become their status and message', async 
   };
 
   assert.equal((await call<ApiError>('POST', '/api/game/qr', user.cookie)).status, 503);
+  assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/relogin', user.cookie)).status, 503);
   assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/online', user.cookie)).status, 409);
   assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/offline', user.cookie)).status, 403);
   assert.equal((await call<ApiError>('DELETE', '/api/game/accounts/1', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('GET', '/api/game/accounts/1', user.cookie)).status, 404);
+  assert.equal((await call<ApiError>('GET', '/api/game/accounts/1/logs', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/refresh', user.cookie)).status, 409);
   assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/claim', user.cookie)).status, 400, 'no body is a 400');
   assert.equal((await call<ApiError>('GET', '/api/game/qr/x', user.cookie)).status, 404);
@@ -987,6 +1107,8 @@ test('rows that are one account under renewed open_ids fold into one when the st
     // account scanned twice got two rows because open_id differs at every login
     new Store({ path: file }).close();
     const db = new DatabaseSync(file);
+    // simulate a database written before the one-time migration: user_version 0 and no unique index
+    db.exec('pragma user_version = 0');
     db.exec('drop index game_accounts_sdk_uid');
     db.exec("insert into users (email, name, password_hash, role, created_at) values ('u@qq.com', 'u', 'h', 'admin', 1)");
     const insert = db.prepare(`insert into game_accounts (user_id, open_id, uid, xsdk_uid, xsdk_token, device_id, created_at, updated_at)
@@ -1017,16 +1139,17 @@ test('rows that are one account under renewed open_ids fold into one when the st
     assert.equal(store.gameAccountByIdentity('', '777')?.id, 4);
     assert.equal(store.gameAccountByIdentity('', '16594605010')?.id, undefined, 'a row with an SDK uid is not matched by its game uid alone');
     assert.equal(store.gameAccountByIdentity('nobody', ''), undefined);
-    // and the table now refuses a second row for one SDK uid
-    assert.throws(() => store.createGameAccount({
+    // the unique index is gone: the same SDK user can now be added again with its own device id
+    const extra = store.createGameAccount({
       userId: 1, openId: 'open-again', url: '', uid: '16594605010', sid: '', serverId: null, flowType: null,
       registered: null, loggedInAt: null, deviceId: 'd'.repeat(32), xsdkUid: '1264101444643574739', xsdkToken: 'x',
       name: 'n', loginName: 'l', wxOpenId: null, accountType: '4', newAccount: 0, now: 1,
-    }), /UNIQUE/);
+    });
+    assert.equal(extra.deviceId, 'd'.repeat(32));
     store.close();
     // opening again changes nothing
     const again = new Store({ path: file });
-    assert.equal(again.gameAccounts().length, 3);
+    assert.equal(again.gameAccounts().length, 4);
     again.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -1066,14 +1189,22 @@ test('account detail after login: player summary, reward center, action awards a
 
   const rewards = detail.body.rewards;
   assert.ok(rewards);
-  assert.deepEqual(rewards.rewards.map((item) => [item.category, item.id, item.name, item.progress, item.judgment.verdict]), [
-    ['task', 52, '战机升级奖励进阶材料', 1, 'claimable'],
-    ['task', 1106, '首杀BOSS奖励100钻石、魔方', 0, 'unknown'],
-    ['achievement', 106, '“无尽模式I”', 1, 'claimable'],
-    ['achievement', 8, '“无尽模式IV”', 805, 'incomplete'],
-  ], 'Mars ids are not listed; each row carries the config name and the claim verdict');
-  assert.equal(rewards.rewards[1]?.judgment.reason, '前置奖励 #1105 尚未领取');
-  assert.deepEqual(rewards.rewards[3]?.judgment, { verdict: 'incomplete', reason: '进度 805/1000' });
+  const byKey = new Map(rewards.rewards.map((item) => [`${item.type}:${item.id}`, item]));
+  assert.deepEqual(
+    ['1:52', '2:106', '2:8'].map((key) => {
+      const item = byKey.get(key);
+      return [item?.category, item?.id, item?.name, item?.progress, item?.judgment.verdict];
+    }),
+    [
+      ['task', 52, '战机升级奖励进阶材料', 1, 'claimable'],
+      ['achievement', 106, '“无尽模式I”', 1, 'claimable'],
+      ['achievement', 8, '“无尽模式IV”', 805, 'incomplete'],
+    ],
+    'Mars ids are not listed; each row carries the config name and the claim verdict',
+  );
+  assert.equal(byKey.has('1:1106'), false, 'front-locked task stays hidden until #1105 is finished');
+  assert.deepEqual(byKey.get('2:8')?.judgment, { verdict: 'incomplete', reason: '进度 805/1000' });
+  assert.ok(rewards.rewards.some((item) => item.category === 'daily' && item.id === 80), 'completed daily tasks are listed as claimable');
   assert.deepEqual(rewards.actionAwards.map((item) => [item.actionId, item.name, item.judgment.verdict]), [
     [2, '添加到小程序', 'unsupported'],
     [12, '三体飞行员预览奖励', 'claimable'],
@@ -1112,8 +1243,11 @@ test('refresh and claim: the client requests, validation, and updated detail', a
     { type: rewardCall.body.type, ids: rewardCall.body.ids, rewardIndex: rewardCall.body.rewardIndex },
     { type: 1, ids: [52], rewardIndex: 0 },
   );
-  assert.equal(claimedReward.body.rewards?.rewards.some((item) => item.id === 52), false);
-  assert.equal(claimedReward.body.rewards?.rewards.length, 3);
+  assert.equal(
+    claimedReward.body.rewards?.rewards.some((item) => item.type === 1 && item.id === 52),
+    false,
+    'a claimed reward leaves the doing list',
+  );
 
   // what the real client would not claim is refused here, before anything is sent
   const gainBefore = gainCalls().length;
@@ -1126,7 +1260,7 @@ test('refresh and claim: the client requests, validation, and updated detail', a
     kind: 'reward', type: 1, id: 1106,
   });
   assert.equal(frontMissing.status, 409);
-  assert.match(frontMissing.body.error, /前置奖励 #1105/);
+  assert.match(frontMissing.body.error, /不在可领列表/);
   const platformOnly = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
     kind: 'actionAward', actionId: 2,
   });
@@ -1161,7 +1295,7 @@ test('refresh and claim: the client requests, validation, and updated detail', a
 
   // rejects a claim that is not in the current snapshot, and malformed bodies
   const stale = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
-    kind: 'reward', type: 1, id: 101,
+    kind: 'reward', type: 1, id: 99999,
   });
   assert.equal(stale.status, 409);
   assert.equal(stale.body.error, '该奖励不在可领列表里');
@@ -1175,6 +1309,114 @@ test('refresh and claim: the client requests, validation, and updated detail', a
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, bob.cookie, { kind: 'mail', id: 5 })).status, 403);
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/refresh`)).status, 401);
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, undefined, { kind: 'mail', id: 5 })).status, 401);
+});
+
+test('protocol logs: account-scoped history, redaction and live game-log events', async () => {
+  const h = setup();
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
+
+  const listed = await h.call<GameLogsResult>('GET', `/api/game/accounts/${accountId}/logs`, owner.cookie);
+  assert.equal(listed.status, 200);
+  const entries = listed.body.entries;
+  assert.ok(entries.length > 0);
+  assert.ok(entries.some((entry) => entry.kind === 'request' && entry.cmd === 'UpCmdIndex' && entry.channel === 'front'));
+  const indexResponse = entries.find((entry) => entry.kind === 'response' && entry.cmd === 'UpCmdIndex');
+  assert.ok(indexResponse);
+  assert.equal(indexResponse.success, true);
+  assert.equal(indexResponse.state, 0);
+  assert.equal(indexResponse.down, 'DownCmdIndex');
+  assert.ok(indexResponse.body?.includes('"head"'));
+  assert.ok(entries.some((entry) => entry.kind === 'response' && entry.cmd === 'UpCmdMultiRequest' && entry.down === 'DownCmdMultiRequest'));
+  assert.ok(entries.some((entry) => entry.kind === 'request' && entry.cmd === 'UpCmdXsdkConfig' && entry.channel === 'login'));
+  assert.ok(entries.every((entry) => entry.accountId === accountId));
+  assert.deepEqual(entries.map((entry) => entry.id), entries.map((entry) => entry.id).slice().sort((a, b) => a - b));
+
+  const loginResponse = entries.find((entry) => entry.kind === 'response' && entry.cmd === 'UpCmdLogin');
+  assert.ok(loginResponse?.body?.includes('"sid"'));
+  const json = JSON.stringify(entries);
+  assert.equal(json.includes('sid-open-a-1'), false, 'the session sid is masked in request logs');
+  assert.equal(json.includes('k3y'), false, 'the UpCmdXsdkConfig key is masked in request logs');
+
+  const before = entries.length;
+  const refreshed = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/refresh`, owner.cookie);
+  assert.equal(refreshed.status, 200);
+  const live = h.events
+    .filter((event) => event.kind === 'game-log')
+    .map((event) => event.data as GameLogEntry)
+    .filter((entry) => entry.accountId === accountId);
+  assert.ok(live.length > before, 'live logs are published as game-log events');
+  assert.ok(live.some((entry) => entry.kind === 'request' && entry.cmd === 'UpCmdIndex'));
+  assert.ok(live.some((entry) => entry.kind === 'response' && entry.cmd === 'UpCmdIndex' && entry.success === true));
+  const after = await h.call<GameLogsResult>('GET', `/api/game/accounts/${accountId}/logs`, owner.cookie);
+  assert.ok(after.body.entries.length > before);
+  assert.equal(after.body.entries.at(-1)?.accountId, accountId);
+
+  const bob = await h.register('bob@qq.com');
+  assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}/logs`, bob.cookie)).status, 403);
+  assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}/logs`)).status, 401);
+  const claimed = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
+    kind: 'reward', type: 1, id: 52,
+  });
+  assert.equal(claimed.status, 200);
+  const afterClaim = await h.call<GameLogsResult>('GET', `/api/game/accounts/${accountId}/logs`, owner.cookie);
+  assert.ok(afterClaim.body.entries.some((entry) => entry.kind === 'request' && entry.cmd === 'UpCmdGainReward'));
+});
+
+test('activity and pass rewards: activity stages and monthly fund nodes are claimed with client requests', async () => {
+  const h = setup();
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
+  const path = `/api/game/accounts/${accountId}`;
+  const detail = async () => {
+    const shown = await h.call<AccountDetail>('GET', path, owner.cookie);
+    assert.equal(shown.status, 200);
+    return shown.body.rewards!;
+  };
+
+  const before = await detail();
+  assert.equal(before.activity.value, 50);
+  assert.deepEqual(before.activity.stages.map((stage) => stage.judgment.verdict), [
+    'claimable', 'claimable', 'incomplete', 'incomplete', 'incomplete',
+  ]);
+  const monthlyBefore = before.passes.find((pass) => pass.kind === 'monthly');
+  assert.ok(monthlyBefore);
+  assert.equal(monthlyBefore.levels[1]?.cells[0]?.judgment.verdict, 'claimable');
+
+  const stageClaim = await h.call<AccountDetail>('POST', `${path}/claim`, owner.cookie, {
+    kind: 'activityStage', index: 0,
+  });
+  assert.equal(stageClaim.status, 200);
+  const stageCall = h.net.requests.filter((request) => request.name === 'UpCmdGainDailyTaskReward').at(-1);
+  assert.ok(stageCall);
+  assert.equal(stageCall.body.index, 0);
+  assert.deepEqual(stageClaim.body.rewards?.activity.stages.map((stage) => stage.judgment.verdict), [
+    'claimed', 'claimable', 'incomplete', 'incomplete', 'incomplete',
+  ]);
+
+  const nodeClaim = await h.call<AccountDetail>('POST', `${path}/claim`, owner.cookie, {
+    kind: 'pass', key: 'monthly:27:2',
+  });
+  assert.equal(nodeClaim.status, 200);
+  const passCall = h.net.requests.filter((request) => request.name === 'UpCmdFundMonthlyGain').at(-1);
+  assert.ok(passCall);
+  const { head: _passHead, ...passBody } = passCall.body;
+  assert.deepEqual(passBody, {
+    phaseId: 27,
+    nodes: [{ id: 2, freeBonus: true, bonus: false, option: { id: -1, index: 0, groupId: 0 } }],
+  });
+  const monthlyAfter = nodeClaim.body.rewards?.passes.find((pass) => pass.kind === 'monthly');
+  assert.equal(monthlyAfter?.levels[1]?.cells[0]?.judgment.verdict, 'claimed');
+
+  // a pass item the client would not claim is refused without a request
+  const callsBefore = h.net.requests.length;
+  const refused = await h.call<ApiError>('POST', `${path}/claim`, owner.cookie, {
+    kind: 'pass', key: 'monthly:27:2',
+  });
+  assert.equal(refused.status, 409);
+  assert.equal(h.net.requests.length, callsBefore, 'nothing was sent for a refused pass claim');
 });
 
 test('daily items: judged from the panels, refused like the client, claimed with each panel\'s own requests', async () => {
@@ -1328,13 +1570,16 @@ test('daily items: judged from the panels, refused like the client, claimed with
     'nothing else is claimable',
   );
   for (const name of ['UpCmdFundInfo', 'UpCmdTurnTableShow', 'UpCmdStorePeriodInfo', 'UpCmdDecadeUniteInfo']) {
-    assert.equal(h.net.calls.filter((sent) => sent === name).length, 1, `${name} was only asked at the login`);
+    assert.equal(
+      h.net.requests.filter((request) => request.name === name).length, 1,
+      `${name} was only asked in the login's main-page batch`,
+    );
   }
 
-  // refresh asks the index and the panels again
+  // refresh asks the index and sends the main-page batch again
   from = h.net.calls.length;
   assert.equal((await refresh()).status, 200);
-  assert.deepEqual(sentSince(from), ['UpCmdIndex', ...PANEL_CALLS]);
+  assert.deepEqual(sentSince(from), ['UpCmdIndex', MAIN_PAGE_CALL]);
   assert.deepEqual(
     [...(await daily()).values()].filter((item) => item.judgment.verdict === 'claimable').map((item) => item.key),
     ['storeFree:1', 'storeFree:4'],
@@ -1359,7 +1604,7 @@ test('daily items: judged from the panels, refused like the client, claimed with
   const failed = await claim('idleQuick');
   assert.equal(failed.status, 502);
   assert.match((failed.body as ApiError).error, /^领取失败：/);
-  assert.deepEqual(sentSince(from), ['UpCmdGainQuickIdleBonus', ...PANEL_CALLS]);
+  assert.deepEqual(sentSince(from), ['UpCmdGainQuickIdleBonus', MAIN_PAGE_CALL]);
   assert.equal((await daily()).get('idleQuick')?.judgment.verdict, 'claimable', 'nothing was applied locally');
 
   // with the privilege card's 「免看广告得奖励」 one 商店 take is the whole rest of the day, and the
@@ -1398,11 +1643,15 @@ test('daily items: judged from the panels, refused like the client, claimed with
   assert.equal((await claim('idleQuickAd')).status, 200);
   assert.deepEqual([sentSince(from), last('UpCmdGainQuickIdleBonus')], [['UpCmdGainQuickIdleBonus', 'UpCmdIndex'], { type: 1 }]);
 
-  // a player who has not reached 关卡 16 yet: 十年集结 is locked and its panel is not asked
+  // a player who has not reached 关卡 16 yet: 十年集结 is locked and its panel is not in the batch
   (h.net.state.index.playerPo as Record<string, unknown>).stageState = '1-1';
   from = h.net.calls.length;
   const rookieId = await h.qrLogin(owner.cookie, 'b');
-  assert.deepEqual(sentSince(from), ONLINE_CALLS.filter((name) => name !== 'UpCmdDecadeUniteInfo'));
+  assert.deepEqual(sentSince(from), ONLINE_CALLS);
+  const rookieBatch = h.net.requests.filter((request) => request.name === MAIN_PAGE_CALL).at(-1);
+  assert.ok(rookieBatch);
+  const rookieChildren = rookieBatch.body.requests as Array<{ head: { cmdId: number } }>;
+  assert.equal(rookieChildren.some((child) => child.head.cmdId === 121), false, 'UpCmdDecadeUniteInfo is left out');
   const rookie = await h.call<AccountDetail>('GET', `/api/game/accounts/${rookieId}`, owner.cookie);
   assert.deepEqual(
     (rookie.body.rewards?.daily ?? []).filter((item) => item.group === 'decade').map((item) => item.judgment),
@@ -1431,6 +1680,168 @@ test('offline accounts still show their snapshot, but refresh and claim refuse w
   });
   assert.equal(claim.status, 409);
   assert.equal(claim.body.error, '账号不在线，先上线再领取');
+});
+
+test('a failed online asks for a QR re-login on the same device id, not a new account', async () => {
+  const h = setup();
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  const deviceId = h.store.gameAccount(accountId)?.deviceId;
+  assert.ok(deviceId);
+  await h.call('POST', `/api/game/accounts/${accountId}/offline`, owner.cookie);
+
+  h.net.failAutoLogin = true;
+  const failed = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/online`, owner.cookie);
+  assert.equal(failed.status, 502);
+  assert.match(failed.body.error, /上线失败/);
+  assert.match(failed.body.error, /请重新扫码登录/);
+  assert.equal(h.store.gameAccounts().length, 1);
+
+  // a re-login on this account reuses its device id and refreshes its token
+  const started = await h.call<QrResult>('POST', `/api/game/accounts/${accountId}/relogin`, owner.cookie);
+  assert.equal(started.status, 200);
+  const provider = h.qrs.at(-1);
+  assert.ok(provider);
+  assert.equal(provider.options.deviceId, deviceId);
+  h.net.failAutoLogin = false;
+  provider.finish('a');
+  await waitFor(() =>
+    h.events.find(
+      (event) => event.kind === 'qr' && (event.data as QrState).id === started.body.qr.id && (event.data as QrState).status === 'success',
+    ),
+  );
+  assert.equal(h.store.gameAccounts().length, 1);
+  assert.equal(h.store.gameAccount(accountId)?.deviceId, deviceId);
+  assert.equal((await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${accountId}/offline`, owner.cookie)).status, 200);
+  const on = await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${accountId}/online`, owner.cookie);
+  assert.equal(on.status, 200, 'the fresh token from re-login works for online');
+});
+
+test('re-login scanning a different SDK user adds a new row sharing the device id', async () => {
+  const h = setup();
+  const owner = await h.register('owner@qq.com');
+  const first = await h.qrLogin(owner.cookie, 'a');
+  const deviceId = h.store.gameAccount(first)?.deviceId;
+  assert.ok(deviceId);
+
+  const started = await h.call<QrResult>('POST', `/api/game/accounts/${first}/relogin`, owner.cookie);
+  assert.equal(started.status, 200);
+  assert.equal(started.body.qr.mode, 'relogin');
+  assert.equal(started.body.qr.accountId, first);
+  const provider = h.qrs.at(-1);
+  assert.ok(provider);
+  assert.equal(provider.options.deviceId, deviceId, 're-login uses the account\'s device id');
+  provider.finish('b'); // a different SDK user
+  const success = await waitFor(() =>
+    h.events.find(
+      (event) => event.kind === 'qr' && (event.data as QrState).id === started.body.qr.id && (event.data as QrState).status === 'success',
+    ),
+  );
+  const newId = (success.data as QrState).accountId;
+  assert.ok(newId !== undefined && newId !== first);
+  assert.equal(h.store.gameAccounts().length, 2, 'the different account was added rather than replacing the first');
+  assert.equal(h.store.gameAccount(first)?.xsdkUid, 'sdk-a');
+  assert.equal(h.store.gameAccount(newId)?.xsdkUid, 'sdk-b');
+  assert.equal(h.store.gameAccount(newId)?.deviceId, deviceId, 'the new row shares the same device id');
+  assert.ok(
+    h.events.some((event) => event.kind === 'relogin-added' &&
+      (event.data as { accountId: number; newAccountId: number }).newAccountId === newId),
+    'the old account detail page is told where to navigate',
+  );
+});
+
+test('a heartbeat answered with state 16 takes the account offline', async () => {
+  let next: (() => void) | undefined;
+  const timers = {
+    set(callback: () => void): unknown { next = callback; return 1; },
+    clear(): void { next = undefined; },
+    run(): void { const callback = next; next = undefined; callback?.(); },
+    get pending(): boolean { return next !== undefined; },
+  };
+  const h = setup({ heartbeatOptions: { timers } });
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  // the first heartbeat goes out normally, then the server says the session is gone
+  timers.run();
+  await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
+  assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie)).body.account.online, true);
+  h.net.state.heartbeatExpired = true;
+  timers.run();
+  const offline = await waitFor(() =>
+    h.events.find((event) =>
+      event.kind === 'account'
+      && (event.data as AccountEventData).action === 'offline'
+      && (event.data as AccountEventData).accountId === accountId
+      && (event.data as AccountEventData).reason === 'session-expired'),
+  );
+  assert.equal((offline.data as AccountEventData).account?.online, false);
+  assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie)).body.account.online, false);
+  assert.equal(timers.pending, false, 'the heartbeat is stopped');
+});
+
+test('an online account with no console operations goes offline automatically', async () => {
+  const h = setup({ idleOfflineMs: 60 });
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  assert.equal(h.store.gameAccounts().length, 1);
+  assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie)).body.account.online, true);
+
+  // reading the detail of an account counts as activity: the timer starts from the last operation
+  const offline = await waitFor(() =>
+    h.events.find(
+      (event) => event.kind === 'account' &&
+        (event.data as AccountEventData).accountId === accountId &&
+        (event.data as AccountEventData).action === 'offline',
+    ),
+    5000,
+  );
+  assert.equal((offline.data as AccountEventData).reason, 'idle');
+  const detail = await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie);
+  assert.equal(detail.body.account.online, false);
+  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/refresh`, owner.cookie)).status, 409);
+});
+
+test('a console user leaving takes only their own accounts offline, with a reconnect grace', async () => {
+  const h = setup({ idleOfflineMs: 60 * 60 * 1000, presenceGraceMs: 60 }); // no idle timeout here
+  const owner = await h.register('owner@qq.com');
+  const other = await h.register('other@qq.com');
+  const ownedId = await h.qrLogin(owner.cookie, 'a');
+  const otherId = await h.qrLogin(other.cookie, 'b');
+  assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${ownedId}`, owner.cookie)).body.account.online, true);
+
+  const stopOwner = h.bus.subscribe(() => undefined, 0, owner.user.id);
+  const stopOther = h.bus.subscribe(() => undefined, 0, other.user.id);
+
+  // the stream of an SPA page switch closes and reopens within the grace: the session survives
+  stopOwner();
+  const backOwner = h.bus.subscribe(() => undefined, 0, owner.user.id);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(
+    h.events.some((event) => event.kind === 'account' &&
+      (event.data as AccountEventData).accountId === ownedId &&
+      (event.data as AccountEventData).action === 'offline'),
+    false,
+    'a reconnect within the grace cancels the disconnect',
+  );
+
+  // the other user really leaves: only their own account goes offline, the owner keeps theirs
+  stopOther();
+  const offline = await waitFor(() =>
+    h.events.find((event) => event.kind === 'account' &&
+      (event.data as AccountEventData).accountId === otherId &&
+      (event.data as AccountEventData).action === 'offline'),
+  );
+  assert.equal((offline.data as AccountEventData).reason, 'disconnected');
+  assert.equal((await h.call<AccountDetail>('GET', `/api/game/accounts/${ownedId}`, owner.cookie)).body.account.online, true,
+    'another user connected does not matter, and the owner still has a stream');
+
+  backOwner(); // the owner's last stream closes past the grace: their account goes offline
+  const offlineOwner = await waitFor(() =>
+    h.events.find((event) => event.kind === 'account' &&
+      (event.data as AccountEventData).accountId === ownedId &&
+      (event.data as AccountEventData).action === 'offline'),
+  );
+  assert.equal((offlineOwner.data as AccountEventData).reason, 'disconnected');
 });
 
 test('the snapshot is kept in SQLite and removed with its account', () => {

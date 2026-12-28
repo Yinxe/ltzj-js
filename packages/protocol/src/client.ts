@@ -108,12 +108,49 @@ export interface LoginChannelApi {
   send(cmd: CommandKey, input?: RequestInput, options?: SendOptions): Promise<GameResponse>;
 }
 
+/** One request of a batch sent inside `UpCmdMultiRequest`. */
+export interface BatchItem {
+  cmd: CommandKey;
+  input?: RequestInput;
+  /** Per-request `head.timestamp` / `head.cmdVersion` / `head.data2`; the batch option when omitted. */
+  options?: SendOptions;
+}
+
+/** A child request of a batch and the response the server sent for it, when it did. */
+export interface BatchChild {
+  cmd: Command;
+  /** `head.cmdSequence` of the child request inside the outer batch. */
+  seq: number;
+  body: RequestBody;
+  /** `JSON.stringify(body)` */
+  json: string;
+  /** The child's `DownCmd` response, with its own `head`; undefined when the server left it out. */
+  response?: GameResponse;
+}
+
+export interface BatchResult {
+  /** The outer `UpCmdMultiRequest`. */
+  request: PreparedRequest;
+  /** The outer `DownCmdMultiRequest`. */
+  response: GameResponse;
+  /** The children in request order, with their responses matched by position and `cmdId`. */
+  children: BatchChild[];
+}
+
 export interface FrontChannelApi {
   readonly isOpen: boolean;
   /** Send the first request of the front connection, `cmdSequence` 0. It opens the connection. */
   open(cmd: CommandKey, input?: RequestInput, options?: SendOptions): Promise<GameResponse>;
   /** Send a later request, `cmdSequence` 1, 2, …, the same counter the heartbeat uses. */
   send(cmd: CommandKey, input?: RequestInput, options?: SendOptions): Promise<GameResponse>;
+  /**
+   * Send several requests in one `UpCmdMultiRequest`, as the client's main page does
+   * (`NetConnectionCloverFront.startRecordBatchRequests` / `finishRecordBatchRequests`): every child
+   * takes its own consecutive `cmdSequence` and is a full request body in `requests`, then the outer
+   * request takes the next number. A child that fails (`head.success` false) is returned in
+   * `children`, not thrown; the outer request's `head` decides whether this rejects.
+   */
+  batch(items: readonly BatchItem[], options?: SendOptions): Promise<BatchResult>;
   /**
    * Treat the connection as opened by a handshake that this process did not send, so that `send()`
    * starts at 1. The client never does this — it always handshakes —; it is for tools that hold
@@ -164,6 +201,7 @@ export class ProtocolClient {
       },
       open: async (cmd, input, options) => this.send('front', cmd, input, options, true),
       send: async (cmd, input, options) => this.send('front', cmd, input, options),
+      batch: async (items, options) => this.batchFront(items, options ?? {}),
       adopt: () => {
         frontSeq.open();
       },
@@ -244,6 +282,83 @@ export class ProtocolClient {
     const cmd = findCommand(this.catalog, key, 'http');
     if (!cmd) throw new Error(`unknown HTTP command "${key}"`);
     return cmd;
+  }
+
+  /**
+   * Build and queue one `UpCmdMultiRequest`. The child sequence numbers and the outer one are taken
+   * synchronously in call order, as `NetConnection.send` does for each recorded child and for the
+   * outer request (`finishRecordBatchRequests` assigns `++requestSequence`).
+   */
+  private batchFront(items: readonly BatchItem[], options: SendOptions): Promise<BatchResult> {
+    const outerCmd = this.command('UpCmdMultiRequest');
+    // resolve every child command before taking a sequence number, so a typo leaves the counter untouched
+    const commands = items.map((item) => this.command(item.cmd));
+    const startedAt = this.clock.localNow();
+    const timestamp = options.timestamp ?? this.clock.currentTime;
+    const children: BatchChild[] = commands.map((command, index) => {
+      const item = items[index]!;
+      const itemOptions = item.options;
+      const body = buildBody(command, this.catalog.constants, item.input, {
+        seq: this.#frontSeq.next(),
+        sid: this.session.sid,
+        uid: this.session.uid,
+        timestamp: itemOptions?.timestamp ?? timestamp,
+        os: this.os,
+        buildVersion: itemOptions?.buildVersion ?? options.buildVersion ?? this.#buildVersion,
+        data2: itemOptions?.data2,
+      });
+      return { cmd: command, seq: body.head.cmdSequence, body, json: JSON.stringify(body) };
+    });
+    const seq = this.#frontSeq.next();
+    const body = buildBody(outerCmd, this.catalog.constants, { requests: children.map((child) => child.body) }, {
+      seq,
+      sid: this.session.sid,
+      uid: this.session.uid,
+      timestamp,
+      os: this.os,
+      buildVersion: options.buildVersion ?? this.#buildVersion,
+      data2: options.data2,
+    });
+    const json = JSON.stringify(body);
+    const { plain, cipher } = encryptBody(this.#ns, outerCmd.encrypt, json);
+    const request: PreparedRequest = {
+      cmd: outerCmd, channel: 'front', seq: body.head.cmdSequence, url: this.url, body, json, plain, cipher,
+      encrypt: outerCmd.encrypt, startedAt,
+    };
+    return this.#frontQueue.add(() => this.performBatch(request, children, options));
+  }
+
+  private async performBatch(request: PreparedRequest, children: BatchChild[], options: SendOptions): Promise<BatchResult> {
+    const response = await this.perform(request, options);
+    const rawEntries = (response as unknown as { responses?: unknown }).responses;
+    const entries = Array.isArray(rawEntries) ? rawEntries : [];
+    const matched = new Set<number>();
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index];
+      if (entry === null || typeof entry !== 'object') continue;
+      const { cmdId: rawCmdId, data: rawData } = entry as { cmdId?: unknown; data?: unknown };
+      const cmdId = Number(rawCmdId);
+      if (!Number.isFinite(cmdId)) continue;
+      // the client looks at the same position first, then searches by cmdId; duplicates (two
+      // UpCmdRelationshipInfo in the main-page batch) are allowed
+      let target = -1;
+      if (children[index]?.cmd.id === cmdId && !matched.has(index)) target = index;
+      else target = children.findIndex((child, childIndex) => !matched.has(childIndex) && child.cmd.id === cmdId);
+      if (target < 0) target = children.findIndex((child) => child.cmd.id === cmdId);
+      if (target < 0) continue;
+      let data = rawData;
+      if (typeof data === 'string') {
+        try {
+          data = JSON.parse(data) as unknown;
+        } catch {
+          continue;
+        }
+      }
+      if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+      children[target]!.response = data as GameResponse;
+      matched.add(target);
+    }
+    return { request, response, children };
   }
 
   private async perform(request: PreparedRequest, options: SendOptions): Promise<GameResponse> {

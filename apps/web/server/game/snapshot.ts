@@ -5,8 +5,8 @@
 // throw.
 
 import {
-  DAILY_GROUP_NAME, dailyEntries, GAME_TABLES, judgeActionAward, judgeMail, judgeReward, parseStageState, REWARD_TYPE,
-  stageCounts, type PanelData, type RewardRow, type RewardType, type StageCounts,
+  activityRewards, analyzeRewards, DAILY_GROUP_NAME, dailyEntries, GAME_TABLES, judgeActionAward, judgeMail, judgeReward,
+  parseStageState, passRewards, REWARD_TYPE, stageCounts, type PanelData, type RewardRow, type RewardType, type StageCounts,
 } from '@ltzj/features';
 import type {
   AccountRewards, ActionAwardItem, PlayerSummary, RewardCenterItem, SystemMail,
@@ -164,7 +164,7 @@ export function playerSummary(index: unknown, self: SelfFriend): PlayerSummary {
 
 /**
  * The daily free items (`@ltzj/features` `daily.ts`): each with the name of where it lives in
- * the game. `panels` are the answers of `Panels.fetch`; without them every item is `unknown`.
+ * the game. `panels` are the answers stored by `MainPage.fetch`; without them every item is `unknown`.
  */
 function dailyItems(index: unknown, panels: PanelData, now: number): AccountRewards['daily'] {
   return dailyEntries(GAME_TABLES, { index, panels, counts: stageCountsOf(index), now })
@@ -229,25 +229,63 @@ export function accountRewards(index: unknown, sysMsgs: readonly unknown[], now:
   const rewardList = list(root.rewardList);
   const data = { doing: state.doing, finished: state.finished, list: root.rewardList };
   const counts = stageCountsOf(root);
+  const analysis = analyzeRewards(GAME_TABLES, data);
   const seen = new Set<string>();
   const rewards: RewardCenterItem[] = [];
-  for (const entry of parseDoing(text(state.doing))) {
-    const key = `${entry.type}:${entry.id}`;
-    if (seen.has(key)) continue;
+  const categoryOf = (type: RewardType, row: RewardRow | undefined): Pick<RewardCenterItem, 'category' | 'categoryName'> => {
+    if (type === REWARD_TYPE.Task) {
+      return row !== undefined && (row.clean > 0 || row.cycle > 0)
+        ? { category: 'daily', categoryName: '日常任务' }
+        : { category: 'task', categoryName: '任务' };
+    }
+    if (type === REWARD_TYPE.Achievement) return { category: 'achievement', categoryName: '成就' };
+    return { category: 'activity', categoryName: '活动' };
+  };
+  const pushReward = (
+    type: RewardType, id: number, row: RewardRow | undefined, categoryName?: string,
+  ): void => {
+    const key = `${type}:${id}`;
+    if (seen.has(key)) return;
     seen.add(key);
-    const row = rewardRow(entry.type, entry.id);
-    const progress = progressOf(rewardList, entry.type, entry.id);
+    const progress = analysis.collected.get(key);
+    const category = categoryOf(type, row);
     rewards.push({
-      type: entry.type,
-      category: entry.category,
-      categoryName: entry.name,
-      id: entry.id,
-      name: row?.name ?? `奖励 #${entry.id}`,
+      type,
+      category: category.category,
+      categoryName: categoryName ?? category.categoryName,
+      id,
+      name: row?.name ?? `奖励 #${id}`,
       ...(row === undefined ? {} : { desc: row.desc.replace(/\s*\n\s*/g, ' · '), max: row.max }),
       ...(progress === undefined ? {} : { progress }),
-      judgment: judgeReward(GAME_TABLES, entry.type, entry.id, data, now),
+      judgment: judgeReward(GAME_TABLES, type, id, data, now),
     });
+  };
+  // `RewardMgr`: Task/Achievement are rebuilt from config by `updateRewardDoing` (and a full
+  // reward with state 1 moves from finished to doing); Activity keeps the server's doing list.
+  const tables: ReadonlyArray<[RewardType, Record<string, RewardRow> | undefined]> = [
+    [REWARD_TYPE.Task, GAME_TABLES.rewards.task],
+    [REWARD_TYPE.Achievement, GAME_TABLES.rewards.achievement],
+    [REWARD_TYPE.Activity, GAME_TABLES.rewards.activity],
+  ];
+  const rows: Array<{ type: RewardType; id: number; row: RewardRow; order: number }> = [];
+  for (const [type, table] of tables) {
+    if (table === undefined) continue;
+    let order = 0;
+    for (const [idText, row] of Object.entries(table)) {
+      const id = Number(idText);
+      if (analysis.doing[type].has(id)) rows.push({ type, id, row, order: order++ });
+    }
   }
+  rows.sort((a, b) => a.row.sort - b.row.sort || a.order - b.order || a.id - b.id);
+  for (const { type, id, row } of rows) pushReward(type, id, row);
+  // A server doing id the config does not know still shows as an unknown entry.
+  const unknown: Array<{ type: RewardType; id: number }> = [];
+  for (const entry of parseDoing(text(state.doing))) {
+    if (rewardRow(entry.type, entry.id) !== undefined) continue;
+    if (unknown.some((item) => item.type === entry.type && item.id === entry.id)) continue;
+    unknown.push({ type: entry.type, id: entry.id });
+  }
+  for (const { type, id } of unknown) pushReward(type, id, undefined);
 
   const actionAwards: ActionAwardItem[] = list(root.actionAwards)
     .filter((entry): entry is Record<string, unknown> => isRecord(entry) && num(entry.status, -1) === 0)
@@ -285,5 +323,12 @@ export function accountRewards(index: unknown, sysMsgs: readonly unknown[], now:
   }
   mails.sort((a, b) => b.id - a.id);
 
-  return { rewards, actionAwards, mails, daily: dailyItems(index, panels, now) };
+  return {
+    rewards,
+    actionAwards,
+    mails,
+    daily: dailyItems(index, panels, now),
+    activity: activityRewards(GAME_TABLES, root),
+    passes: passRewards(GAME_TABLES, { index, panels, counts, now }),
+  };
 }

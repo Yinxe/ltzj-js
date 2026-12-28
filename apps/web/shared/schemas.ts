@@ -1,7 +1,9 @@
 // What the client and the server agree on: the request bodies with their rules, and the shapes of the
 // JSON answers. The client imports the types only (`import type`), so zod stays on the server.
 
-import type { ClaimJudgement, ClaimVerdict, DailyGroup } from '@ltzj/features';
+import type {
+  ActivityRewardData, BattlePassView, ClaimJudgement, ClaimVerdict, DailyGroup, PassCellView, PassLevelView,
+} from '@ltzj/features';
 import type { Zone } from '@ltzj/protocol';
 import { z } from 'zod';
 
@@ -131,10 +133,14 @@ export interface ApiError {
 
 export type QrStatus = 'starting' | 'qrcode' | 'scanned' | 'success' | 'error' | 'cancelled';
 
-/** One WeChat QR login attempt: `POST /api/game/qr`, `GET /api/game/qr/:id`, SSE `kind: "qr"`. */
+/** One WeChat QR login attempt: `POST /api/game/qr` or `.../relogin`, `GET /api/game/qr/:id`, SSE `kind: "qr"`. */
 export interface QrState {
   id: string;
   status: QrStatus;
+  /** `add` binds a new game account; `relogin` refreshes an existing one without changing its device id. */
+  mode: 'add' | 'relogin';
+  /** The account once the login succeeded. */
+  accountId?: number;
   /** The QR code as an `<img src>` data URL, from `qrcode` on. */
   dataUrl?: string;
   /** What the QR code encodes, when it could be read. */
@@ -142,13 +148,11 @@ export interface QrState {
   appName?: string;
   /** Why it failed. */
   error?: string;
-  /** The account once the login succeeded. */
-  accountId?: number;
   createdAt: number;
   updatedAt: number;
 }
 
-/** `POST /api/game/qr` and `GET /api/game/qr/:id`. */
+/** `POST /api/game/qr`, `POST /api/game/accounts/:id/relogin` and `GET /api/game/qr/:id`. */
 export interface QrResult {
   qr: QrState;
 }
@@ -165,7 +169,7 @@ export interface GameAccount {
   name: string;
   loginName: string;
   xsdkUid: string;
-  /** This account's own `ug_device_id` (32 hex): one per game account, never shared. */
+  /** This account's own `ug_device_id` (32 hex): one per game account, never shared, kept across re-logins. */
   deviceId: string;
   /** `DownCmdLogin.uid`; "" before the first login. */
   gameUid: string;
@@ -182,6 +186,45 @@ export interface GameAccount {
 /** `GET /api/game/accounts`. */
 export interface GameAccountsResult {
   accounts: GameAccount[];
+}
+
+/** One captured game protocol frame, as `kind: "game-log"` on the SSE stream and `GET .../logs`. */
+export interface GameLogEntry {
+  /** Monotonic id inside this server process. */
+  id: number;
+  accountId: number;
+  /** Unix ms. */
+  at: number;
+  kind: 'request' | 'response' | 'error';
+  channel: 'login' | 'front';
+  cmd: string;
+  cmdId: number;
+  seq: number;
+  /** The answering `DownCmd` name and id, for a response. */
+  down?: string;
+  downId?: number;
+  /** Whether the response was `success: true` with `state: 0`. */
+  success?: boolean;
+  /** `head.state` of the response. */
+  state?: number;
+  /** Response `msg`, `ok`, or the transport/protocol failure description. */
+  message?: string;
+  durationMs?: number;
+  /** HTTP status when the transport returned one. */
+  httpStatus?: number;
+  /** Redacted JSON body (request body or response body), truncated when large. */
+  body?: string;
+}
+
+/** `GET /api/game/accounts/:id/logs`. */
+export interface GameLogsResult {
+  entries: GameLogEntry[];
+}
+
+/** `kind: "relogin-added"` on the SSE stream: a re-login scanned a different SDK user, adding a row sharing the device id. */
+export interface ReloginAddedData {
+  accountId: number;
+  newAccountId: number;
 }
 
 /** `kind: "account"` on the SSE stream, and what the game service broadcasts. */
@@ -242,6 +285,10 @@ export const claimInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('mail'), id: z.number().int() }),
   /** One entry of `AccountRewards.daily`, by its `key`. */
   z.object({ kind: z.literal('daily'), key: z.string().min(1).max(64) }),
+  /** One stage of `AccountRewards.activity`, by its `index`. */
+  z.object({ kind: z.literal('activityStage'), index: z.number().int().min(0).max(64) }),
+  /** One pass reward / quick claim of `AccountRewards.passes`, by its `key`. */
+  z.object({ kind: z.literal('pass'), key: z.string().min(1).max(128) }),
 ]);
 export type ClaimInput = z.infer<typeof claimInput>;
 
@@ -276,7 +323,7 @@ export interface PlayerSummary {
   endlessCoin: { gained: number; limit: number };
 }
 
-export type { ClaimJudgement, ClaimVerdict, DailyGroup };
+export type { ActivityRewardData, BattlePassView, ClaimJudgement, ClaimVerdict, DailyGroup, PassCellView, PassLevelView };
 
 /**
  * One daily free item — a 商城 free good or pack, a store fund, a 寻宝 free draw, a 转盘 free
@@ -308,7 +355,7 @@ export interface DailyItem {
 export interface RewardCenterItem {
   /** `RewardType`: 1 Task, 2 Achievement, 3 Activity — what `UpCmdGainReward` takes. */
   type: number;
-  category: 'task' | 'achievement' | 'activity';
+  category: 'daily' | 'task' | 'achievement' | 'activity';
   categoryName: string;
   id: number;
   /** The config row's name; `奖励 #id` when the table has no such row. */
@@ -351,6 +398,10 @@ export interface AccountRewards {
   actionAwards: ActionAwardItem[];
   mails: SystemMail[];
   daily: DailyItem[];
+  /** 活跃度: daily task progress and activity stage rewards. */
+  activity: ActivityRewardData;
+  /** 战令 / 基金 passes, their tiers and task rewards. */
+  passes: BattlePassView[];
 }
 
 /** `GET /api/game/accounts/:id`, `POST .../refresh`, `POST .../claim`. */

@@ -4,7 +4,7 @@
 import { Hono, type Context } from 'hono';
 import {
   claimInput,
-  type AccountDetail, type ApiError, type GameAccount, type GameAccountsResult, type GameNotices,
+  type AccountDetail, type ApiError, type GameAccount, type GameAccountsResult, type GameLogsResult, type GameNotices,
   type GameVersion, type QrResult,
 } from '../../shared/schemas.ts';
 import { GameError, type GameActor, type GameService } from '../game/service.ts';
@@ -79,6 +79,28 @@ export function gameRoute(game: GameService): Hono<AppEnv> {
       if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
       try {
         return c.json<AccountDetail>(game.detail(id, actor));
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .get('/accounts/:id/logs', (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      try {
+        return c.json<GameLogsResult>({ entries: game.logs(id, actor) });
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .post('/accounts/:id/relogin', async (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      try {
+        return c.json<QrResult>({ qr: await game.startRelogin(id, actor) });
       } catch (err) {
         return handleError(c, err);
       }

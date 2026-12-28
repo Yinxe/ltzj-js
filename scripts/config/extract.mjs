@@ -24,6 +24,8 @@
  *   idle          `cfg_idle-bonus_value`, by `IdleBonusValueType`
  *   privilege     `cfg_privilege-card_data` + `cfg_privilege-card_privilege`: what a card grants
  *   decade        十年集结: the preset danmaku and the invite counts (`decadeUniteInviteData`)
+ *   activities    the main-page request time windows: `moonBonusActivity`, `festivalSignBonusData`,
+ *                 `fundMonthlyValue` (fund phases), `multiTowerFundActivity`
  *
  * Nothing here talks to any server. After a hot update run it again (see `scripts/hotupdate/apply.mjs`).
  */
@@ -78,6 +80,36 @@ function readdirSafe(dir) {
 function defaultResources() {
   const update = currentUpdate();
   return update?.dir ? [path.join(ROOT, update.dir, 'assets/resources')] : [];
+}
+
+/** `rewardStr` ("type,id,star,level,num;…") as `[type, id, num, level, star]`, the order `itemRef` uses. */
+const rewardStrItems = (text) => String(text ?? '').split(';').filter((part) => part.trim() !== '').map((part) => {
+  const parts = part.split(',').map((piece) => Number.parseInt(piece.trim(), 10));
+  return parts.length >= 5 && parts.every(Number.isFinite) ? [parts[0], parts[1], parts[4], parts[3], parts[2]] : undefined;
+}).filter((ref) => ref !== undefined);
+
+/** The first optionId of an option list, or 0 when the tier has fixed rewards only. */
+const optionIdOf = (items) => {
+  for (const item of Array.isArray(items) ? items : []) if (item && Number(item.optionId) > 0) return Number(item.optionId);
+  return 0;
+};
+
+/** One pass level row as the console shows it: thresholds and the three tiers' rewards. */
+function passLevelRow(row) {
+  const level = {
+    id: row.id,
+    progress: row.progress ?? row.cond ?? 0,
+    free: itemRefs(row.freeReward ?? row.freeBonus),
+    ordinary: itemRefs(row.ordinaryReward ?? row.bonus ?? []),
+    advanced: itemRefs(row.advancedReward),
+  };
+  const freeOption = optionIdOf(row.freeOptionReward);
+  const ordinaryOption = optionIdOf(row.ordinaryOptionReward ?? row.optionReward);
+  const advancedOption = optionIdOf(row.advancedOptionReward);
+  if (freeOption > 0) level.freeOption = freeOption;
+  if (ordinaryOption > 0) level.ordinaryOption = ordinaryOption;
+  if (advancedOption > 0) level.advancedOption = advancedOption;
+  return level;
 }
 
 /** JSON with one line per member; arrays of primitives stay on one line. */
@@ -205,6 +237,11 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
     'storeFree', 'storeData', 'storePeriod', 'fundData',
     'shopTreasureHuntData', 'sEquipShopProduct', 'idleBonusValue', 'privilegeCardData', 'privilegeCardPrivilege',
     'decadeUniteDanmakuData', 'decadeUniteInviteData',
+    'moonBonusActivity', 'festivalSignBonusData', 'fundMonthlyValue', 'multiTowerFundActivity',
+    'dailyTaskData', 'dailyTaskStageData', 'fundMonthlyData', 'fundDailyValue', 'fundDailyReward',
+    'threeBodyFuelFundConfig', 'threeBodyFuelFundLevel',
+    'catchUpFundValue', 'catchUpFundData', 'catchUpFundRewardData',
+    'multiTowerFundLevelData', 'multiTowerFundRewardData',
   ];
   const wanted = new Set(tableNames);
   const tables = Object.fromEntries(tableNames.map((name) => [name, undefined]));
@@ -292,6 +329,124 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
       danmaku: rows(tables.decadeUniteDanmakuData).map((row) => row.content ?? ''),
       minInviteNum: Math.min(...rows(tables.decadeUniteInviteData).map((row) => row.num)),
     },
+    moonBonusActivity: rows(tables.moonBonusActivity).map((row) => ({
+      type: row.type,
+      startTime: row.startTime ?? '',
+      endTime: row.endTime ?? '',
+    })),
+    festivalSignBonusData: rows(tables.festivalSignBonusData).map((row) => ({
+      id: row.id,
+      startTime: row.startTime ?? '',
+      endTime: row.endTime ?? '',
+    })),
+    fundMonthlyValue: rows(tables.fundMonthlyValue).map((row) => ({
+      phaseId: row.phaseId,
+      dtStart: row.dtStart ?? '',
+      dtEnd: row.dtEnd ?? '',
+    })),
+    multiTowerFundActivity: rows(tables.multiTowerFundActivity).map((row) => ({
+      id: row.id,
+      startTime: row.startTime ?? '',
+      endTime: row.endTime ?? '',
+      levelsId: row.levelsId ?? 0,
+      taskIds: row.taskIds ?? [],
+    })),
+    dailyTasks: {
+      tasks: rows(tables.dailyTaskData).map((row) => ({
+        type: row.type,
+        name: stripTags(row.name),
+        desc: stripTags(row.desc),
+        max: row.maxNum ?? 0,
+        value: row.valuePerTime ?? 0,
+      })),
+      stages: rows(tables.dailyTaskStageData).map((row) => ({
+        threshold: row.type,
+        coin: row.coin ?? 0,
+        diamond: row.diamond ?? 0,
+        rewards: itemRefs(row.rewardItem),
+      })),
+    },
+    passes: {
+      monthly: Object.fromEntries(Object.entries(tables.fundMonthlyData).map(([phaseId, list]) => [
+        phaseId, rows(list).map(passLevelRow),
+      ])),
+      daily: {
+        phases: Object.fromEntries(rows(tables.fundDailyValue).map((row) => [row.phaseId, {
+          phaseId: row.phaseId,
+          dtStart: row.dtStart ?? '',
+          dtEnd: row.dtEnd ?? '',
+        }])),
+        levels: Object.fromEntries(Object.entries(tables.fundDailyReward).map(([phaseId, list]) => [
+          phaseId, rows(list).map((row) => ({
+            id: row.id,
+            progress: row.id ?? 0,
+            free: itemRefs(row.freeReward),
+            ordinary: itemRefs(row.ordinaryReward),
+            advanced: itemRefs(row.advancedReward),
+            ...(optionIdOf(row.freeOptionReward) > 0 ? { freeOption: optionIdOf(row.freeOptionReward) } : {}),
+            ...(optionIdOf(row.ordinaryOptionReward) > 0 ? { ordinaryOption: optionIdOf(row.ordinaryOptionReward) } : {}),
+            ...(optionIdOf(row.advancedOptionReward) > 0 ? { advancedOption: optionIdOf(row.advancedOptionReward) } : {}),
+          })),
+        ])),
+      },
+      fuel: {
+        activities: rows(tables.threeBodyFuelFundConfig).map((row) => ({
+          id: row.id,
+          name: String(row.emailTitle ?? `战令 #${row.id}`).replace(/补发$/, ''),
+          startTime: row.startTime ?? '',
+          endTime: row.endTime ?? '',
+          unlockId: row.unlockId ?? 0,
+          ordinaryStoreId: row.ordinaryStoreId ?? 0,
+          advancedStoreId: row.advancedStoreId ?? 0,
+        })),
+        levels: Object.fromEntries(Object.entries(tables.threeBodyFuelFundLevel).map(([activityId, list]) => [
+          activityId, rows(list).map(passLevelRow),
+        ])),
+      },
+      catchUp: {
+        funds: rows(tables.catchUpFundValue).map((row) => ({
+          type: row.type,
+          phaseId: row.phaseId,
+          unlockId: row.unlockId ?? 0,
+          taskIds: row.taskIds ?? [],
+        })),
+        nodes: rows(tables.catchUpFundData).map((row) => ({
+          id: row.id,
+          type: row.type,
+          phaseId: row.phaseId,
+          cond: row.cond ?? 0,
+          free: itemRefs(row.freeBonus),
+          bonus: itemRefs(row.bonus),
+          ...(optionIdOf(row.optionReward) > 0 ? { option: optionIdOf(row.optionReward) } : {}),
+        })),
+        tasks: Object.fromEntries(Object.entries(tables.catchUpFundRewardData ?? {}).map(([id, row]) => [id, {
+          id: Number(id),
+          name: stripTags(row.name),
+          desc: stripTags(row.desc),
+          max: row.maxNum ?? 0,
+          rewards: rewardStrItems(row.rewardStr),
+          ...(optionIdOf(row.optionReward) > 0 ? { option: optionIdOf(row.optionReward) } : {}),
+        }])),
+      },
+      multiTower: {
+        levels: Object.fromEntries(Object.entries(tables.multiTowerFundLevelData).map(([levelsId, list]) => [
+          levelsId, rows(list).map((row) => ({
+            level: row.level,
+            exp: row.exp ?? 0,
+            free: itemRefs(row.freeReward),
+            paid: itemRefs(row.paidReward),
+          })),
+        ])),
+        tasks: Object.fromEntries(Object.entries(tables.multiTowerFundRewardData ?? {}).map(([id, row]) => [id, {
+          id: Number(id),
+          name: stripTags(row.name),
+          desc: stripTags(row.desc ?? row.subDesc),
+          max: row.maxNum ?? 0,
+          rewards: rewardStrItems(row.rewardStr),
+          daily: Number(row.isDaily) > 0,
+        }])),
+      },
+    },
   };
 
   const body = format(data);
@@ -307,7 +462,11 @@ actionAwardTypeNames[6] ??= 'StarDomainDailyFuel';
     `task ${count(data.rewards.task)}, achievement ${count(data.rewards.achievement)}, activity ${count(data.rewards.activity)}, ` +
     `stages normal ${normal.stages.ids.length}/${Object.keys(normal.stages.subStages).length}, hero ${hero.stages.ids.length}/${Object.keys(hero.stages.subStages).length}, ` +
     `store free ${count(data.store.free)} period ${count(data.store.period)}, funds ${Object.values(data.funds).reduce((n, phases) => n + phases.length, 0)}, ` +
-    `treasureAd ${count(data.treasureAd)}, starShop ${count(data.starShop)}, decade danmaku ${data.decade.danmaku.length}`);
+    `treasureAd ${count(data.treasureAd)}, starShop ${count(data.starShop)}, decade danmaku ${data.decade.danmaku.length}, ` +
+    `activities moon ${data.moonBonusActivity.length} sign ${data.festivalSignBonusData.length} ` +
+    `fundMonthly ${data.fundMonthlyValue.length} multiTowerFund ${data.multiTowerFundActivity.length} ` +
+    `dailyTasks ${data.dailyTasks.tasks.length}/${data.dailyTasks.stages.length} fuel ${data.passes.fuel.activities.length} ` +
+    `catchUp ${data.passes.catchUp.funds.length}/${data.passes.catchUp.nodes.length}/${Object.keys(data.passes.catchUp.tasks).length}`);
 };
 
 main();

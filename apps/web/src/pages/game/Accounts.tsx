@@ -1,17 +1,18 @@
-// The game accounts page: WeChat QR login and the accounts bound to this console user (admins
-// see every account). 上线 / 下线 / 移除 drive the server-side game sessions; QR progress and
-// account changes arrive over the SSE stream.
+// The game accounts page: WeChat QR login binds a new game account, and the accounts bound to this
+// console user (admins see every account). 上线 / 下线 / 移除 drive the server-side game sessions; QR
+// progress and account changes arrive over the SSE stream.
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LogIn, Power, PowerOff, QrCode, RefreshCw, Trash2 } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { QrPanel } from '@/components/game/QrPanel';
 import { api, ApiError } from '@/lib/api';
 import { useServerEvents } from '@/lib/sse';
 import type { AccountEventData, GameAccount, QrState } from '@shared/schemas';
@@ -19,76 +20,13 @@ import { cn } from 'cn';
 
 const QR_PENDING: ReadonlySet<QrState['status']> = new Set(['starting', 'qrcode', 'scanned']);
 
-const QR_STATUS_TEXT: Record<QrState['status'], string> = {
-  starting: '正在获取二维码…',
-  qrcode: '请用微信扫一扫，并在手机上确认登录',
-  scanned: '已扫码，请在手机上确认',
-  success: '登录成功，账号已上线',
-  error: '登录失败',
-  cancelled: '已取消',
-};
-
-const QR_STATUS_VARIANT: Record<QrState['status'], 'secondary' | 'default' | 'destructive' | 'outline'> = {
-  starting: 'secondary',
-  qrcode: 'default',
-  scanned: 'default',
-  success: 'default',
-  error: 'destructive',
-  cancelled: 'outline',
-};
-
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function QrPanel({
-  qr,
-  cancelling,
-  onCancel,
-  onClose,
-}: {
-  qr: QrState;
-  cancelling: boolean;
-  onCancel: () => void;
-  onClose: () => void;
-}) {
-  const pending = QR_PENDING.has(qr.status);
-  return (
-    <div className="flex flex-col gap-4 rounded-md border p-4 sm:flex-row sm:items-center">
-      {qr.dataUrl !== undefined && pending ? (
-        <img src={qr.dataUrl} alt="微信登录二维码" className="size-44 shrink-0 rounded-md border bg-white p-1.5" />
-      ) : qr.status === 'starting' ? (
-        <Skeleton className="size-44 shrink-0" />
-      ) : null}
-      <div className="min-w-0 space-y-1.5 text-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">微信扫码登录</span>
-          <Badge variant={QR_STATUS_VARIANT[qr.status]}>{qr.status}</Badge>
-        </div>
-        <p className="text-muted-foreground">
-          {QR_STATUS_TEXT[qr.status]}
-          {qr.appName !== undefined && ` · ${qr.appName}`}
-        </p>
-        {qr.error !== undefined && <p className="text-xs text-destructive">{qr.error}</p>}
-        {qr.url !== undefined && pending && <p className="text-xs break-all text-muted-foreground">{qr.url}</p>}
-        <div className="flex gap-2 pt-1">
-          {pending ? (
-            <Button variant="outline" size="sm" disabled={cancelling} onClick={onCancel}>
-              {cancelling ? '取消中…' : '取消'}
-            </Button>
-          ) : (
-            <Button variant="outline" size="sm" onClick={onClose}>
-              关闭
-            </Button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function Accounts() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const accounts = useQuery({ queryKey: ['game', 'accounts'], queryFn: api.game.accounts, retry: false });
   const status = accounts.error instanceof ApiError ? accounts.error.status : undefined;
   const anonymous = status === 401;
@@ -116,12 +54,6 @@ export function Accounts() {
       setQr(state);
       setQrError(undefined);
     },
-    onError: (err) => setQrError(errorText(err)),
-  });
-
-  const cancelQr = useMutation({
-    mutationFn: (id: string) => api.game.cancelQr(id),
-    onSuccess: () => setQr((current) => (current === undefined ? current : { ...current, status: 'cancelled' })),
     onError: (err) => setQrError(errorText(err)),
   });
 
@@ -198,7 +130,11 @@ export function Accounts() {
           {accounts.data.map((account: GameAccount) => {
             const pending = act.isPending && act.variables?.id === account.id;
             return (
-              <TableRow key={account.id}>
+              <TableRow
+                key={account.id}
+                className="cursor-pointer hover:bg-muted/50"
+                onClick={() => void navigate(`/game/accounts/${account.id}`)}
+              >
                 <TableCell>{account.id}</TableCell>
                 <TableCell>
                   <div className="text-sm font-medium">
@@ -223,7 +159,7 @@ export function Accounts() {
                 <TableCell>
                   {account.online ? <Badge>在线</Badge> : <Badge variant="secondary">离线</Badge>}
                 </TableCell>
-                <TableCell>
+                <TableCell onClick={(event) => event.stopPropagation()}>
                   <div className="flex flex-wrap items-center justify-end gap-1.5">
                     <Link
                       to={`/game/accounts/${account.id}`}
@@ -310,14 +246,7 @@ export function Accounts() {
             {qrError}
           </p>
         )}
-        {qr !== undefined && (
-          <QrPanel
-            qr={qr}
-            cancelling={cancelQr.isPending}
-            onCancel={() => cancelQr.mutate(qr.id)}
-            onClose={() => setQr(undefined)}
-          />
-        )}
+        {qr !== undefined && <QrPanel qr={qr} onClose={() => setQr(undefined)} onQrChange={setQr} />}
         {renderAccounts()}
       </CardContent>
     </Card>

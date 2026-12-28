@@ -33,9 +33,9 @@ export interface GameAccountRow {
   flowType: number | null;
   registered: number | null;
   loggedInAt: number | null;
-  /** This account's own `ug_device_id`: one per game account, never shared. */
+  /** This account's own `ug_device_id`: one per game account, never shared, kept across re-logins. */
   deviceId: string;
-  /** The UG SDK identity from the QR login's `loginResult`: the one stable id of a game account. */
+  /** The UG SDK identity from the QR login's `loginResult`: several rows may share it, each with its own device id. */
   xsdkUid: string;
   /** What `UpCmdAppLogin` needs; refreshed by `/user/autoLogin` on every 「上线」. */
   xsdkToken: string;
@@ -96,7 +96,7 @@ export const CODE_MAX_ATTEMPTS = 5;
 
 /**
  * The last player snapshot of an account: the raw `DownCmdIndex`, the self friend entry, `sysMsgs`,
- * and the answers of the panels' `*Info` requests behind the daily items (`Panels.fetch`).
+ * and the answers of the main-page batch behind the daily items (`MainPage.fetch`), by `DownCmd` name.
  */
 export interface PlayerSnapshot {
   accountId: number;
@@ -308,9 +308,13 @@ export class Store {
       'update player_snapshots set panels_json = ?, updated_at = ? where account_id = ?',
     );
     this.#snapshotSelves = this.#db.prepare('select account_id, friend_json from player_snapshots');
-    // rows that are the same account under different open_ids (re-scanned before 2026-12-27) fold into one
+    // rows that were re-scanned before 2026-12-28 are one account under different open_ids: fold those
+    // into one once (user_version 0 → 1), then drop the unique index so an SDK account can be added
+    // again with its own device id
     this.mergeDuplicateGameAccounts();
-    this.#db.exec("create unique index if not exists game_accounts_sdk_uid on game_accounts(xsdk_uid) where xsdk_uid <> ''");
+    this.#db.exec('drop index if exists game_accounts_sdk_uid');
+    this.#db.exec("create index if not exists game_accounts_sdk_uid on game_accounts(xsdk_uid) where xsdk_uid <> ''");
+    this.#db.exec('pragma user_version = 1');
   }
 
   close(): void {
@@ -418,8 +422,9 @@ export class Store {
   }
 
   /**
-   * The account of a UG SDK user: `xsdk_uid` is what stays the same between logins (`open_id` is
-   * renewed at every `UpCmdAppLogin`). A row that predates the SDK uid is matched by its game uid.
+   * Finds the legacy row of a UG SDK user by its only identity fields, used by the one-time
+   * duplicate migration. Two rows may now share an `xsdk_uid` (two devices), so regular callers
+   * address an account by id instead.
    */
   gameAccountByIdentity(xsdkUid: string, gameUid: string): GameAccountRow | undefined {
     if (xsdkUid !== '') {
@@ -434,12 +439,15 @@ export class Store {
   }
 
   /**
-   * Accounts this console once told apart by `open_id`, which the server renews at every login, so
-   * that re-scanning one made a second row. Per identity (SDK uid, else game uid) the oldest row
-   * stays and keeps its id and owner; the credentials of the newest login and the newest snapshot
-   * move onto it, the other rows go. Runs once when the store opens; returns how many rows went.
+   * One-time migration of rows this console once told apart by `open_id`, which the server renews at
+   * every login, so that re-scanning before 2026-12-28 made a second row. Per identity (SDK uid, else
+   * game uid) the oldest row stays and keeps its id and owner; the credentials of the newest login and
+   * the newest snapshot move onto it, the other rows go. Runs once (user_version 0 → 1) when the store
+   * opens on a database that still has the old unique index on `xsdk_uid`; returns how many rows went.
    */
   mergeDuplicateGameAccounts(): number {
+    const version = Number((this.#db.prepare('pragma user_version').get() as { user_version: number | bigint }).user_version);
+    if (version >= 1) return 0;
     const groups = new Map<string, GameAccountDbRow[]>();
     for (const row of this.#allGameAccounts.all() as unknown as GameAccountDbRow[]) {
       const key = row.xsdk_uid !== '' ? `sdk:${row.xsdk_uid}` : row.uid !== '' ? `uid:${row.uid}` : `id:${row.id}`;

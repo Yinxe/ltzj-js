@@ -5,6 +5,7 @@ import { type Context, Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { ServerEvent } from '../../shared/schemas.ts';
 import type { EventBus } from '../events.ts';
+import type { AppEnv } from '../middleware.ts';
 
 /** A comment every this many ms, so that proxies do not close an idle stream. */
 export const KEEPALIVE_MS = 15_000;
@@ -23,14 +24,15 @@ function idle(ms: number): Promise<void> {
   });
 }
 
-export function eventsRoute(bus: EventBus): Hono {
-  return new Hono().get('/', (c) =>
+export function eventsRoute(bus: EventBus): Hono<AppEnv> {
+  return new Hono<AppEnv>().get('/', (c) =>
     streamSSE(c, async (stream) => {
       const send = (event: ServerEvent): void => {
         // the listener is called synchronously; a closed stream only logs at most once
         stream.writeSSE({ event: event.kind, id: String(event.id), data: JSON.stringify(event) }).catch(() => undefined);
       };
-      const stop = bus.subscribe(send, lastEventId(c));
+      // the signed-in user, if any: their open streams are what keeps their game accounts online
+      const stop = bus.subscribe(send, lastEventId(c), c.get('user')?.id);
       stream.onAbort(stop);
       await stream.writeSSE({ event: 'ready', data: JSON.stringify({ listeners: bus.listenerCount }) });
       while (!stream.aborted) {

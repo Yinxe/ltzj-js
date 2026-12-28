@@ -7,7 +7,7 @@ export type {
 export { Features } from './client.ts';
 export type { CredentialLoginOutcome, FeaturesEvents, FeaturesOptions, LoginOutcome, LoginWithXsdkOptions } from './client.ts';
 export {
-  defaultTimers, HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS, Heartbeat, SomeDataRing,
+  defaultTimers, HEARTBEAT_INTERVAL_MS, HEARTBEAT_SESSION_EXPIRED_STATE, HEARTBEAT_TIMEOUT_MS, Heartbeat, SomeDataRing,
 } from './heartbeat.ts';
 export type {
   HeartbeatEvents, HeartbeatOptions, HeartbeatTimers, MessageIds, NsRuntime, TimeoutInfo,
@@ -27,7 +27,8 @@ export type {
 } from './pipeline.ts';
 export { GAME_TABLES } from './game-tables.ts';
 export type {
-  ActionAwardRow, FundPhaseRow, GameTables, ItemRef, RewardRow, RewardTable, StageMode, StarShopProductRow,
+  ActionAwardRow, FestivalSignBonusRow, FundMonthlyValueRow, FundPhaseRow, GameTables, ItemRef,
+  MoonBonusActivityRow, MultiTowerFundActivityRow, RewardRow, RewardTable, StageMode, StarShopProductRow,
   StoreFreeRow, StoreGoodsRow, StorePeriodRow, SystemUnlockRow, TreasureAdRow,
 } from './game-tables.ts';
 export {
@@ -37,14 +38,21 @@ export {
 export type {
   DailyClaimResult, DailyData, DailyEntry, DailyGroup, DailySend, FundClaim, PrivilegeState,
 } from './daily.ts';
-export { PANEL_REQUESTS, Panels, bodyOf } from './panels.ts';
-export type { PanelData, PanelRequest, PanelsOptions } from './panels.ts';
+export {
+  MAIN_PAGE_REQUESTS, MainPage, bodyOf, festivalSignInProgress, fundMonthlyIsStart, moonBonusIsStart, multiTowerFundIsOpen,
+} from './main-page.ts';
+export type { MainPageContext, MainPageOptions, MainPageRequest, PanelData } from './main-page.ts';
+export { activityRewards, applyPassClaim, claimPass, passRewards } from './passes.ts';
+export type {
+  ActivityRewardData, ActivityStageView, ActivityTaskView, BattlePassView, PassCellView, PassClaimView,
+  PassLevelView, PassTaskView,
+} from './passes.ts';
 export { Player } from './player.ts';
 export {
-  ACTION_AWARD_TYPE, judgeActionAward, judgeMail, judgeReward, REWARD_TYPE,
+  ACTION_AWARD_TYPE, analyzeRewards, judgeActionAward, judgeMail, judgeReward, REWARD_TYPE,
 } from './rewards.ts';
 export type {
-  ActionAwardState, ClaimJudgement, ClaimVerdict, RewardCenterData, RewardType,
+  ActionAwardState, ClaimJudgement, ClaimVerdict, RewardAnalysis, RewardCenterData, RewardType,
 } from './rewards.ts';
 export {
   parseStageState, stageCounts, subStageNum, SYSTEM_UNLOCK, systemLock, SYSTEM_UNLOCK_TYPE,

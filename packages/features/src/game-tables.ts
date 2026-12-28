@@ -118,6 +118,134 @@ export interface TreasureAdRow {
   shopItem: { sortId: number; itemId: number; star: number; level: number };
 }
 
+/** `MoonBonusActivity`: `SignData.MoonIsStart` reads month/day from the first row. */
+export interface MoonBonusActivityRow {
+  type: number;
+  startTime: string;
+  endTime: string;
+}
+
+/** `FestivalSignBonusData`: a festival's sign-in window (`FestivalSignData`). */
+export interface FestivalSignBonusRow {
+  id: number;
+  startTime: string;
+  endTime: string;
+}
+
+/** `FundMonthlyValue`: the monthly fund phase window (`FundMonthlyMgr.getIsStart`). */
+export interface FundMonthlyValueRow {
+  phaseId: number;
+  dtStart: string;
+  dtEnd: string;
+}
+
+/** `MultiTowerFundActivity`: the multi-tower fund activity window (`MultiTowerFundMgr.isActivityOpen`). */
+export interface MultiTowerFundActivityRow {
+  id: number;
+  startTime: string;
+  endTime: string;
+  levelsId: number;
+  taskIds: number[];
+}
+
+/** One daily activity task (`cfg_daily-task_data`). */
+export interface DailyTaskRow {
+  type: number;
+  name: string;
+  desc: string;
+  max: number;
+  /** Activity value one completion is worth. */
+  value: number;
+}
+
+/** One daily activity stage reward (`cfg_daily-task_reward`); `index` is the stage map key. */
+export interface DailyTaskStageRow {
+  /** The activity value the stage opens at. */
+  threshold: number;
+  coin: number;
+  diamond: number;
+  rewards: ItemRef[];
+}
+
+/** One level of a fund / battle pass with its tier rewards. */
+export interface PassLevelRow {
+  id: number;
+  /** `progress` (cost) or `cond` (fund node) the level opens at. */
+  progress: number;
+  free: ItemRef[];
+  ordinary: ItemRef[];
+  advanced: ItemRef[];
+  /** The optionId when the tier is a choice reward; claiming needs a selection. */
+  freeOption?: number;
+  ordinaryOption?: number;
+  advancedOption?: number;
+}
+
+/** One `threeBodyFuelFundConfig` pass (漫游/竞速/克敌战令). */
+export interface FuelFundActivityRow {
+  id: number;
+  name: string;
+  startTime: string;
+  endTime: string;
+  unlockId: number;
+  ordinaryStoreId: number;
+  advancedStoreId: number;
+}
+
+/** One fund phase window (`fundDailyValue`; `fundMonthlyValue` has the monthly phases). */
+export interface FundPhaseWindowRow {
+  phaseId: number;
+  dtStart: string;
+  dtEnd: string;
+}
+
+/** One `catchUpFundValue` row: which tasks a catch-up fund phase has. */
+export interface CatchUpFundConfigRow {
+  type: number;
+  phaseId: number;
+  unlockId: number;
+  taskIds: number[];
+}
+
+/** One `catchUpFundData` node / reward tier. */
+export interface CatchUpNodeRow {
+  id: number;
+  type: number;
+  phaseId: number;
+  cond: number;
+  free: ItemRef[];
+  bonus: ItemRef[];
+  option?: number;
+}
+
+/** One `catchUpFundRewardData` task. */
+export interface CatchUpTaskRow {
+  id: number;
+  name: string;
+  desc: string;
+  max: number;
+  rewards: ItemRef[];
+  option?: number;
+}
+
+/** One `multiTowerFundLevelData` level. */
+export interface MultiTowerLevelRow {
+  level: number;
+  exp: number;
+  free: ItemRef[];
+  paid: ItemRef[];
+}
+
+/** One `multiTowerFundRewardData` task. */
+export interface MultiTowerTaskRow {
+  id: number;
+  name: string;
+  desc: string;
+  max: number;
+  rewards: ItemRef[];
+  daily: boolean;
+}
+
 export interface GameTables {
   source: {
     clientVersion: string;
@@ -147,6 +275,25 @@ export interface GameTables {
   privilege: { cards: Record<string, number[]>; privileges: Record<string, { type: number; param: string }> };
   /** 十年集结: the preset danmaku and the smallest invite count that pays a chest. */
   decade: { danmaku: string[]; minInviteNum: number };
+  /** The main-page requests' activity time windows, in configuration order. */
+  moonBonusActivity: MoonBonusActivityRow[];
+  festivalSignBonusData: FestivalSignBonusRow[];
+  fundMonthlyValue: FundMonthlyValueRow[];
+  multiTowerFundActivity: MultiTowerFundActivityRow[];
+  /** 活跃度: the daily tasks and their activity-value stage rewards. */
+  dailyTasks: { tasks: DailyTaskRow[]; stages: DailyTaskStageRow[] };
+  /** The funds / battle passes shown in the rewards module, by their config tables. */
+  passes: {
+    monthly: Record<string, PassLevelRow[]>;
+    daily: { phases: Record<string, FundPhaseWindowRow>; levels: Record<string, PassLevelRow[]> };
+    fuel: { activities: FuelFundActivityRow[]; levels: Record<string, PassLevelRow[]> };
+    catchUp: {
+      funds: CatchUpFundConfigRow[];
+      nodes: CatchUpNodeRow[];
+      tasks: Record<string, CatchUpTaskRow>;
+    };
+    multiTower: { levels: Record<string, MultiTowerLevelRow[]>; tasks: Record<string, MultiTowerTaskRow> };
+  };
 }
 
 /** The tables shipped with this package, from the bundle named in `source`. */

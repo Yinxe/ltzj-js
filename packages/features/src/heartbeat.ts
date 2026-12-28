@@ -32,6 +32,8 @@ export class SomeDataRing {
 /** `NetConstant.FRONT_HEART_INTERNAL_SECS` and `FRONT_HEART_TIMEOUT_SECS` */
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const HEARTBEAT_TIMEOUT_MS = 30_000;
+/** The server answer `head.success: false, head.state: 16` ("会话已失效，请重新登录"): log in again. */
+export const HEARTBEAT_SESSION_EXPIRED_STATE = 16;
 
 export interface HeartbeatTimers {
   set(callback: () => void, delayMs: number): unknown;
@@ -83,6 +85,8 @@ export interface HeartbeatEvents {
   response: (response: GameResponse) => void;
   /** `NetConnection`: “因心跳超时而断开连接”. The heartbeat has stopped when this fires. */
   timeout: (info: TimeoutInfo) => void;
+  /** The server answered the heartbeat with state 16 (“会话已失效，请重新登录”). The heartbeat has stopped. */
+  sessionExpired: (response: GameResponse) => void;
 }
 
 export class Heartbeat {
@@ -251,6 +255,12 @@ export class Heartbeat {
       if (err instanceof ProtocolError) {
         // the server did answer; a rejected heartbeat is its error, not a lost connection
         this.receivedCount += 1;
+        if (err.code === HEARTBEAT_SESSION_EXPIRED_STATE && err.response.head?.success === false) {
+          this.stop();
+          this.log.warn(`heartbeat session expired: ${describeFailure(err)}`, { event: 'heartbeat.expired' });
+          this.listeners.emit('sessionExpired', err.response);
+          return;
+        }
         this.log.warn(`heartbeat rejected: ${describeFailure(err)}`, { event: 'heartbeat.rejected' });
       } else {
         this.log.warn(`heartbeat without response: ${describeFailure(err)}`, { event: 'heartbeat.missed' });

@@ -46,6 +46,24 @@ test('EventBus: a new subscriber is given the past, from after the id it has alr
   assert.deepEqual(upToDate, []);
 });
 
+test('EventBus: onUserPresence fires when a user first connects and when their last stream closes', () => {
+  const bus = new EventBus();
+  const seen: Array<[number, boolean]> = [];
+  const offPresence = bus.onUserPresence((userId, online) => seen.push([userId, online]));
+  const anon = bus.subscribe(() => undefined);
+  assert.deepEqual(seen, [], 'anonymous streams are not presence');
+  const offA = bus.subscribe(() => undefined, 0, 7);
+  const offB = bus.subscribe(() => undefined, 0, 7);
+  assert.deepEqual(seen, [[7, true]], 'the first stream of a user is a connect');
+  offA();
+  assert.deepEqual(seen, [[7, true]], 'one of two streams closing is not a disconnect');
+  offB();
+  assert.deepEqual(seen, [[7, true], [7, false]], 'the last stream closing is a disconnect');
+  anon();
+  assert.equal(bus.listenerCount, 0);
+  offPresence();
+});
+
 test('EventBus: a listener that stops itself while an event is given out gets no more', () => {
   const bus = new EventBus();
   const seen: string[] = [];

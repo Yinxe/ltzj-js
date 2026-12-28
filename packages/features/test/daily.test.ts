@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  applyDailyClaim, claimDaily, dailyEntries, GAME_TABLES, PANEL_REQUESTS, Panels, parseStageState,
-  stageCounts, type DailyClaimResult, type PanelData,
+  applyDailyClaim, claimDaily, dailyEntries, festivalSignInProgress, fundMonthlyIsStart, GAME_TABLES, MainPage,
+  moonBonusIsStart, multiTowerFundIsOpen, parseStageState, stageCounts, type DailyClaimResult, type PanelData,
 } from '../src/index.ts';
 import type { GameResponse } from '@ltzj/protocol';
-import { headOf, harness, okResponse, requestJson, responseBytes } from './helpers.ts';
+import { harness, okResponse, requestJson, responseBytes } from './helpers.ts';
 
 // The shipped tables are the hot-update 1.33.1 ones; the numbers below are rows of them.
 const NOW = Date.UTC(2026, 11, 27, 12);
@@ -345,11 +345,32 @@ test('applyDailyClaim keeps the stored panels and index at what the client would
   assert.equal(entry(base, 'treasureAd:71', index)?.judgment.verdict, 'cooldown');
 });
 
-// ── the panel requests ───────────────────────────────────────────────────────
+// ── the main-page batch ──────────────────────────────────────────────────────
 
-const CMD = { idleBonusInfo: 86, fundInfo: 111, privilegeCardInfo: 113, treasureHunt: 112, storePeriodInfo: 116, decadeUniteInfo: 121, turnTableShow: 63, sEquipShopInfo: 273 };
+const CMD = {
+  multi: 300, idleBonusInfo: 86, fundInfo: 111, privilegeCardInfo: 113, treasureHunt: 112,
+  storePeriodInfo: 116, decadeUniteInfo: 121, turnTableShow: 63, sEquipShopInfo: 273,
+};
+const fields = (body: Record<string, unknown>) => Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'head'));
 
-test('Panels.fetch sends the panel requests one by one, each as the client sends it', async () => {
+/** Answers one UpCmdMultiRequest: bodies by child cmdId, `failing` children with state 172. */
+function batchScript(bodies: Record<number, Record<string, unknown>>, failing: ReadonlySet<number>) {
+  return (request: { cmdId: number; body: Record<string, unknown> }) => {
+    assert.equal(request.cmdId, CMD.multi, 'the whole main page is one UpCmdMultiRequest');
+    const children = request.body.requests as Array<{ head: { cmdId: number } }>;
+    const responses = children.map((child) => {
+      const cmdId = child.head.cmdId;
+      const failed = failing.has(cmdId);
+      return {
+        cmdId,
+        data: okResponse(cmdId + 1000, failed ? {} : bodies[cmdId] ?? {}, failed ? { success: false, state: 172 } : {}),
+      };
+    });
+    return responseBytes(okResponse(1300, { responses }));
+  };
+}
+
+test('MainPage.fetch sends the main-page requests in one UpCmdMultiRequest, each as the client sends it', async () => {
   const bodies: Record<number, Record<string, unknown>> = {
     [CMD.idleBonusInfo]: { bonus: [], quickBonus: [], lastGainTime: 5, quickGainCnt: 0, quickFreeCnt: 0, quickAdCnt: 0 },
     [CMD.fundInfo]: { funds: [] },
@@ -358,40 +379,90 @@ test('Panels.fetch sends the panel requests one by one, each as the client sends
     [CMD.storePeriodInfo]: { storePeriods: [] },
     [CMD.decadeUniteInfo]: { firstSend: true },
     [CMD.turnTableShow]: { freeTime: 0 },
-    // the one that fails is left out, as the client leaves that panel's data unset
-    [CMD.sEquipShopInfo]: { state: 172 },
   };
-  const { protocol, sent } = harness((request) => {
-    const body = bodies[request.cmdId];
-    const state = body?.state;
-    const failed = typeof state === 'number' && state !== 0;
-    return responseBytes(okResponse(request.cmdId + 1000, failed ? {} : body ?? {}, failed ? { success: false, state } : {}));
-  });
+  // the one that fails is left out, as the client leaves that panel's data unset
+  const { protocol, sent } = harness(batchScript(bodies, new Set([CMD.sEquipShopInfo])));
   protocol.front.adopt();
-  const fetched = await new Panels(protocol, { pacing: false }).fetch(veteran);
-  assert.deepEqual(sent.map((item) => {
-    const head = requestJson(item).head as { cmdId: number; cmdSequence: number };
-    return { cmdId: head.cmdId, seq: head.cmdSequence };
-  }), [
-    { cmdId: 86, seq: 1 }, { cmdId: 111, seq: 2 }, { cmdId: 113, seq: 3 }, { cmdId: 112, seq: 4 },
-    { cmdId: 116, seq: 5 }, { cmdId: 121, seq: 6 }, { cmdId: 63, seq: 7 }, { cmdId: 273, seq: 8 },
-  ], 'in the order of the client\'s main-page request, one sequence number each');
-  assert.deepEqual(requestJson(sent[6]!), { head: requestJson(sent[6]!).head, isRefresh: false });
-  assert.deepEqual(requestJson(sent[7]!), { head: requestJson(sent[7]!).head, manualOpen: false });
-  assert.deepEqual(Object.keys(fetched).sort(), [
-    'DownCmdDecadeUniteInfo', 'DownCmdFundInfo', 'DownCmdIdleBonusInfo', 'DownCmdPrivilegeCardInfo',
-    'DownCmdStorePeriodInfo', 'DownCmdTreasureHunt', 'DownCmdTurnTableShow',
-  ]);
+  const page = new MainPage(protocol);
+  const ctx = { counts: veteran, now: NOW };
+  const expected = page.requests(ctx);
+  const fetched = await page.fetch(ctx);
+  assert.equal(sent.length, 1, 'one HTTP request');
+  const outer = requestJson(sent[0]!);
+  const outerHead = outer.head as { cmdId: number; cmdSequence: number };
+  const children = outer.requests as Array<Record<string, unknown> & { head: { cmdId: number; cmdSequence: number } }>;
+  assert.equal(outerHead.cmdId, CMD.multi);
+  assert.equal(children.length, expected.length);
+  assert.equal(outerHead.cmdSequence, children.length + 1, 'every child consumes a sequence number, then the outer request');
+  assert.deepEqual(children.map((child) => child.head.cmdSequence), children.map((_, index) => index + 1));
+  assert.deepEqual(children.slice(0, 11).map((child) => child.head.cmdId), [
+    495, 27, 110, 86, 111, 59, 113, 112, 116, 121, 150,
+  ], 'in the order of the client\'s main-page handlers');
+  const childOf = (cmd: string): Record<string, unknown> => {
+    const index = expected.findIndex((entry) => entry.cmd === cmd);
+    assert.notEqual(index, -1, `${cmd} is sent`);
+    return children[index]!;
+  };
+  assert.deepEqual(fields(childOf('UpCmdTurnTableShow')), { isRefresh: false });
+  assert.deepEqual(fields(childOf('UpCmdSEquipShopInfo')), { manualOpen: false });
+  assert.deepEqual(fields(childOf('UpCmdGuildInfo')), { isWaitJumpGuildHome: false });
+  assert.deepEqual(fields(childOf('UpCmdFriendRank')), { rankType: 1 });
+  assert.deepEqual(fields(childOf('UpCmdMultiTowerInfo')), { protocolId: 402, stageType: 13 });
+  assert.deepEqual(fields(childOf('UpCmdRefreshShopInfo')), { protocolId: 501, shopType: 1 });
+  assert.deepEqual(fields(childOf('UpCmdPVPShopShow')), { refresh: false });
+  const relationships = children.filter((_, index) => expected[index]?.cmd === 'UpCmdRelationshipInfo');
+  assert.deepEqual(relationships.map(fields), [{ type: 1 }, { type: 2 }]);
+  const expectedDowns = new Set(expected.map((entry) => entry.down));
+  expectedDowns.delete('DownCmdSEquipShopInfo');
+  assert.deepEqual(Object.keys(fetched).sort(), [...expectedDowns].sort(), 'every successful child is kept by DownCmd name');
+  assert.equal(fetched.DownCmdSEquipShopInfo, undefined, 'a failed child is left out');
   assert.deepEqual(fetched.DownCmdTurnTableShow, { freeTime: 0 }, 'without the head');
 });
 
-test('Panels.fetch leaves out the panels of locked functions', async () => {
-  const { protocol, sent } = harness((request) => responseBytes(okResponse(request.cmdId + 1000, {})));
-  protocol.front.adopt();
-  await new Panels(protocol, { pacing: false }).fetch(rookie);
-  assert.equal(sent.some((item) => Number(headOf(item).cmdId) === CMD.decadeUniteInfo), false, '十年集结 opens at 关卡 16');
-  assert.equal(sent.some((item) => Number(headOf(item).cmdId) === CMD.sEquipShopInfo), true, '星辉兑换 opens at 关卡 2');
-  sent.length = 0;
-  await new Panels(protocol, { pacing: false }).fetch(stageCounts(GAME_TABLES, parseStageState('0-0')));
-  assert.equal(sent.length, PANEL_REQUESTS.length - 2);
+test('MainPage runs only the requests its client guards allow', () => {
+  const { protocol } = harness(() => undefined);
+  const page = new MainPage(protocol);
+  const commands = (ctx: Parameters<MainPage['requests']>[0]) => new Set(page.requests(ctx).map((entry) => entry.cmd));
+
+  const rookieCmds = commands({ counts: rookie, now: NOW });
+  assert.equal(rookieCmds.has('UpCmdDecadeUniteInfo'), false, '十年集结 opens at 关卡 16');
+  assert.equal(rookieCmds.has('UpCmdMultiTowerFundInfo'), false, '多维基金 is locked and outside its window');
+  assert.equal(rookieCmds.has('UpCmdGuildInfo'), false, '帮派 opens at 关卡 32');
+  assert.equal(rookieCmds.has('UpCmdSEquipShopInfo'), true, '星辉兑换 opens at 关卡 2');
+
+  const startCmds = commands({ counts: stageCounts(GAME_TABLES, parseStageState('0-0')), now: NOW });
+  assert.equal(startCmds.has('UpCmdSEquipShopInfo'), false);
+  assert.equal(startCmds.has('UpCmdProtosparInfo'), false, '源能核心 locked without an SMax equip');
+  assert.equal(
+    commands({ counts: stageCounts(GAME_TABLES, parseStageState('0-0')), now: NOW, hasSMaxEquip: true }).has('UpCmdProtosparInfo'),
+    true,
+    'an SMax equip opens the Protospar panel without the unlock',
+  );
+  assert.equal(startCmds.has('UpCmdPlayerReturnInfo'), false);
+  assert.equal(startCmds.has('UpCmdProcurementStationInfo'), false);
+  const returning = commands({
+    counts: stageCounts(GAME_TABLES, parseStageState('0-0')),
+    now: NOW, isReturnPlayer: true, guildId: 'g-1', advantageEquips: true, isDouyinApp: true,
+  });
+  for (const cmd of ['UpCmdPlayerReturnInfo', 'UpCmdProcurementStationInfo', 'UpCmdGuildDetail', 'UpCmdAdvantageEquipInfo', 'UpCmdDouyinUrlLink']) {
+    assert.equal(returning.has(cmd), true, cmd);
+  }
+  assert.deepEqual(
+    page.requests({ counts: veteran, now: NOW, guildId: 'g-1' }).find((entry) => entry.cmd === 'UpCmdGuildDetail')?.input,
+    { guildId: 'g-1' },
+  );
+  assert.equal(
+    commands({ counts: veteran, now: NOW, guildId: '0' }).has('UpCmdGuildDetail'),
+    false,
+    'a player without a guild sends no guild detail',
+  );
+
+  assert.equal(moonBonusIsStart(GAME_TABLES, Date.UTC(2026, 8, 16)), true, '2024/9/15–9/20: Sep 16 is in');
+  assert.equal(moonBonusIsStart(GAME_TABLES, Date.UTC(2026, 8, 20)), false, 'the end day is exclusive');
+  assert.equal(festivalSignInProgress(GAME_TABLES, Date.UTC(2026, 1, 15)), true, '2026-02-10–2026-03-05');
+  assert.equal(festivalSignInProgress(GAME_TABLES, Date.UTC(2026, 5, 1)), false);
+  assert.equal(fundMonthlyIsStart(GAME_TABLES, Date.UTC(2026, 5, 1)), true);
+  assert.equal(fundMonthlyIsStart(GAME_TABLES, Date.UTC(2027, 1, 1)), false, 'after the last phase ends 2027-01-31 24:00');
+  assert.equal(multiTowerFundIsOpen(GAME_TABLES, Date.UTC(2026, 5, 1)), false, 'before 2026-11-16');
+  assert.equal(multiTowerFundIsOpen(GAME_TABLES, Date.UTC(2026, 11, 27)), true);
 });
