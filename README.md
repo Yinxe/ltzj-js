@@ -30,7 +30,7 @@ docs/                          笔记：decrypt.md、api.md、hotupdate.md、cla
 ```bash
 pnpm install                 # 装所有包的依赖：库的运行时第三方依赖只有 wechat-qr 的 3 个纯 JS 库，web 另有 hono / @hono/node-server / zod / nodemailer
 pnpm build                   # 构建所有包（含 apps/web 的前后端）
-pnpm test                    # 221 个测试，不依赖网络和 wasm
+pnpm test                    # 228 个测试，不依赖网络和 wasm
 pnpm typecheck
 
 pnpm web                     # http://127.0.0.1:3000：Web 控制台（API + 页面）
@@ -40,7 +40,7 @@ pnpm web                     # http://127.0.0.1:3000：Web 控制台（API + 页
 
 `apps/web`（`@ltzj/web`）是一个单体 Web 控制台：后端 Hono 提供 `/api/*`，前端 React（Vite + Tailwind 4 + shadcn/ui）打包成静态文件，由同一个 Node 进程托管。页面有概览（服务状态、游戏公告、版本、兑换码、示例入口）、游戏账号列表与 `/game/accounts/:id` 账号详情、区服表、事件流、登录/注册、用户管理（admin）。事件流里只有 `/api/*` 的请求（`/api/events` 自己除外），页面与静态资源不进事件流，但每个请求都会在 stderr 记一行。
 
-**游戏接入。** 游戏相关的状态都在 SQLite 里（不再写 `.ltzj-device-id` / `.ltzj-session.json` 这类文件）：`game_accounts` 表存每个绑定的游戏账号（SDK 的 `loginResult` 身份——`xsdk_uid` 是账号的唯一标识，`open_id` 每次登录都会换、不能用来认账号——、`uid/sid`、`server_id`、`xsdk_token`、所属控制台用户、以及**该账号自己的 `device_id`**）；`player_snapshots` 表存最近一次玩家数据（`DownCmdIndex` 原文、自己在 `DownCmdFriendList` 里的条目、心跳下发的 `sysMsgs` 邮件，以及主界面批量 `UpCmdMultiRequest` 各面板的应答 `panels_json`，控制台目前只展示其中每日免费用到的面板）。`device_id` 是 UG SDK 的 `ug_device_id`：「扫码登录」每次生成一个新的并存到新账号上，不同账号互不共用；账号详情里的「重新扫码登录」沿用该账号原有的 `device_id`，不会改变设备身份（扫到另一个 SDK 用户时会新建一行并沿用同一个 `device_id`，SSE `kind: "relogin-added"` 通知详情页跳转过去）。服务端模块在 `apps/web/server/game/`：`manager.ts` 的 `GameManager` 用 `@ltzj/features`、`@ltzj/ns`、`@ltzj/wechat-qr` 驱动真实的登录链，`snapshot.ts` 按客户端的读法从索引/邮件里解析玩家数据和奖励并附上领取判定，`service.ts` 定义 `GameService` 接口（测试可注入假的）。
+**游戏接入。** 游戏相关的状态都在 SQLite 里（不再写 `.ltzj-device-id` / `.ltzj-session.json` 这类文件）：`game_accounts` 表存每个绑定的游戏账号（SDK 的 `loginResult` 身份——`xsdk_uid` 是账号的唯一标识，`open_id` 每次登录都会换、不能用来认账号——、`uid/sid`、`server_id`、`xsdk_token`、所属控制台用户、以及**该账号自己的 `device_id`**）；`player_snapshots` 表存最近一次玩家数据（`DownCmdIndex` 原文、自己在 `DownCmdFriendList` 里的条目、心跳下发的 `sysMsgs` 邮件，以及主界面批量 `UpCmdMultiRequest` 各面板的应答 `panels_json`，控制台目前只展示其中每日免费用到的面板）。`device_id` 是 UG SDK 的 `ug_device_id`：「扫码登录」每次生成一个新的并存到新账号上，不同账号互不共用；账号详情里的「重新扫码登录」沿用该账号原有的 `device_id`，不会改变设备身份（扫到另一个 SDK 用户时会新建一行并沿用同一个 `device_id`，SSE `kind: "relogin-added"` 通知详情页跳转过去）。服务端模块在 `apps/web/server/game/`：`manager.ts` 的 `GameManager` 用 `@ltzj/features`、`@ltzj/ns`、`@ltzj/wechat-qr` 驱动真实的登录链，`snapshot.ts` 按客户端的读法从索引/邮件里解析玩家数据和奖励并附上领取判定，`service.ts` 定义 `GameService` 接口（测试可注入假的）；兑换码目录在 `apps/web/server/cdkeys.ts`（`CdkeyService`：启动时立即拉取一次，之后每 10 分钟拉取一次，把见过的所有码和抓取元数据存进 SQLite；失败保留旧数据并记录原因），由 `main.ts` 启动。
 
 - **扫码登录**：`POST /api/game/qr`（需登录，`mode: "add"`）→ 服务端 `UpCmdXsdkConfig` 拿 UG 配置 → `WeChatQrLogin` 取微信二维码 → 返回 `{ qr: { id, status, mode, dataUrl, url } }`；进度经 SSE `kind: "qr"` 推送（`qrcode → scanned → success / error / cancelled`），`GET /api/game/qr/:id` 可补查，`DELETE /api/game/qr/:id` 取消。扫码确认后按真机完整序列登录并上线，新建一行入库（生成新的 `device_id`，同一个 SDK 用户也可绑定多次；`open_id` 每次登录都会换，不拿来认账号）。
 - **重新扫码登录**：`POST /api/game/accounts/:id/relogin`（需该账号的归属权限，`mode: "relogin"`）沿用该账号的 `device_id` 发起扫码；扫到同一个 SDK 用户时只刷新这行的 `openId`/`uid/sid`/`xsdk_token` 和快照，设备 id 保持不变；扫到另一个 SDK 用户时新建一行并沿用同样的 `device_id`，同时广播 SSE `kind: "relogin-added"`，账号详情页据此直接跳转到新账号。上线失败（`/user/autoLogin` 报 token 失效，返回 502 并提示「请重新扫码登录」）时页面提示对本账号点「重新扫码登录」，而不是去「扫码登录」添加新账号。
@@ -50,6 +50,8 @@ pnpm web                     # http://127.0.0.1:3000：Web 控制台（API + 页
 - **版本**：`GET /api/game/version`（公开）读包内接口目录常量：游戏版本 `clientVersion` / `buildVersion`、协议版本 `requestHeadVersion`（`head.headVersion`）、目录 hash、HTTP/WS 命令数；概览页「版本」卡片展示。
 
 **兑换码。** 概览页（`/`）有一张「兑换码」卡片：浏览器直接用 `@ltzj/cdkey` 的 `fetchCdkeys()` 请求 RunJS 公开列表（接口允许跨域，不经过本服务的 API）。本机 `localStorage['ltzj-cdkeys']` 按 `code` 去重保存所有见过的码（含已过期/下架的历史码，`version: 1`）；每次刷新把新列表合并进去，`firstSeenAt` 与 `usedAt` 保留不变。复制一次就记 `usedAt`（显示「已使用」，可再次复制）；卡片里用「可用」「历史」两个页签（shadcn Tabs）：「可用」是最新列表里的限时未过期码，源数据标新的（`n`）置顶，其余按到期时间从晚到早排（快到期的在下面），距到期 24 小时内的带「即将过期」徽章；「历史」是永久码、已过期和已下架的码（新的同样置顶）。「新」徽章来自源数据的 `n` 标记（`cdkey.isNew`）；某个码在本机第一次出现的时间记在 `firstSeenAt`（按 `code` 去重，同一个码只有一条）。来源是第三方手工维护的列表，不保证可用。
+
+**账号 CDKEY。** 账号详情里的 CDKEY 模块使用服务端维护的兑换码目录：`CdkeyService`（`apps/web/server/cdkeys.ts`）在服务启动后立即从 RunJS 拉取一次，之后每 10 分钟拉取一次；`cdkeys` 表按 `code` 保存所有见过的码（`listed` 标明是否仍在最新列表，`first_seen_at`/`last_seen_at` 记录出现时间，下架的码留作历史），`cdkey_catalog` 表存最近一次成功抓取时间、源更新日期和最近一次失败原因；抓取失败不清空旧数据。`GET /api/game/accounts/:id/cdkeys` 返回该账号的 `valid`（最新列表里、未过期、且该账号还没用过的码；新的置顶，其余按到期时间从晚到早，永久码在最后）和 `used`（该账号成功兑换过的码，含元数据，按使用时间倒序）。`POST /api/game/accounts/:id/cdkeys/redeem` 接受 `{ code }` 或 `{ all: true }`，需账号在线：先用服务端列表和账号已使用记录校验，已使用/已过期/已下架/不在列表的码直接 409 且不发请求；每个码单独发客户端自己的 `UpCmdCdKey { cdkeyCode }`，**不走**游戏只在主界面使用的 `UpCmdMultiRequest`；一键全部由 `apps/web/server/game/cdkey-batch.ts` 的并发抖动池发出（默认 3 路并发、每码 80–260 ms 随机延迟，底层仍按协议层的串行前台连接逐条发送）；同一账号同一时间只允许一个兑换操作。响应逐个 `{ code, ok, message, state, recorded?, usedAt? }`；服务端应答成功（`head.success` 且 `state: 0`）会写入 `game_account_cdkeys` 记为该账号已使用；如果服务端明确拒绝表示这个码已经被使用、无法重复使用、失效、无效、过期或不存在（终态 `DataExpired` 15 / `DataAlreadyHandled` 18 / `ParamError` 1000 / `ParamInvalid` 1001，或消息里含「已使用 / 重复使用 / 失效 / 无效 / 过期 / 不存在」等），也如实记为该账号已使用并保留服务端原文消息，之后不再发送；网络错误、会话失效、服务器繁忙这类临时失败不记录，仍留在可兑换列表里可重试。已使用记录随账号删除级联删除。账号详情的 CDKEY 模块分「可用」「已使用」两页签，显示奖励、期限、新/即将过期徽章、服务端拉取时间和错误；离线时禁用兑换；支持单个兑换与「一键使用全部有效码」，逐个结果和失败原因留在列表里。
 
 **账号与权限。** 有注册、登录、退出和两种角色（`admin` / `user`），账号存在 SQLite 里（Node 自带的 `node:sqlite`，默认 `apps/web/data/web.sqlite3`，不进 git）。规则：
 
@@ -155,7 +157,7 @@ python3 -I scripts/net/catalog.py                                         # 只�
 
 ## 已知边界
 
-- 登录之后的链路（`appLogin → login → lateLogin → index`）和扫码登录已在 2026-12-26 用真实账号扫码走通过一次，只有那一次。登录后完整请求序列（`ClientPipeline`：`UpCmdGetClientVars` ×4、`UpCmdFriendList`、`UpCmdSoloTowerInfo`、`UpCmdPVPMatchCheck`、`UpCmdGetClientData`）、主界面 `UpCmdMultiRequest` 批次（按真机 82 个调用点和条件）以及领取命令（`UpCmdGainReward` / `UpCmdGainActionAward` / `UpCmdSysmsgItem` 与每日免费的 10 条）按真机代码实现、只有桩测试，**没有**在线上逐一验证；Web 控制台的扫码登录与上线默认走这条完整序列。
+- 登录之后的链路（`appLogin → login → lateLogin → index`）和扫码登录已在 2026-12-26 用真实账号扫码走通过一次，只有那一次。登录后完整请求序列（`ClientPipeline`：`UpCmdGetClientVars` ×4、`UpCmdFriendList`、`UpCmdSoloTowerInfo`、`UpCmdPVPMatchCheck`、`UpCmdGetClientData`）、主界面 `UpCmdMultiRequest` 批次（按真机 82 个调用点和条件）以及领取命令（`UpCmdGainReward` / `UpCmdGainActionAward` / `UpCmdSysmsgItem` 与每日免费的 10 条）和账号 CDKEY 兑换（`UpCmdCdKey`）按真机代码实现、只有桩测试，**没有**在线上逐一验证；Web 控制台的扫码登录与上线默认走这条完整序列。
 - 默认的指纹传输只验证过一次：2026-12-26 发 `UpCmdXsdkConfig`，TLS 握手通过、服务器回 `success: true`。请求头的顺序是推断的，JA3 不一致（Node 改不了 ClientHello 的扩展顺序），详见 [docs/api.md](docs/api.md)「指纹与节奏」。
 - 线上心跳没有长时间验证过：Web 控制台账号上线后每 10 秒发一次心跳，超时（30 秒无应答）自动掉线。
 - 没做：重连/重发、WebSocket 通道，以及不在登录管线与主界面批次里的客户端请求（如聊天心跳的定时器、`UpCmdBestHistory`、每周优势装备刷新、抖音端专属请求）。主界面批次里除每日免费外的面板应答已存进快照但没有在详情页展示。

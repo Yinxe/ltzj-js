@@ -1,6 +1,7 @@
 // What the client and the server agree on: the request bodies with their rules, and the shapes of the
 // JSON answers. The client imports the types only (`import type`), so zod stays on the server.
 
+import type { Expiry, Reward } from '@ltzj/cdkey';
 import type {
   ActivityRewardData, BattlePassView, ClaimJudgement, ClaimVerdict, DailyGroup, PassCellView, PassLevelView,
 } from '@ltzj/features';
@@ -414,4 +415,73 @@ export interface AccountDetail {
   snapshotAt?: number;
   /** The game server's time (Unix ms) the verdicts were judged at: online the server's own clock, else this machine's. */
   serverNow: number;
+}
+
+// ── account cdkeys ───────────────────────────────────────────────────────────
+
+/** One code as this game account's CDKEY module shows it. */
+export interface AccountCdkey {
+  code: string;
+  rewards: Reward[];
+  expiry: Expiry;
+  note?: string;
+  /** The source marks the code as new (`n`). */
+  isNew: boolean;
+  /** Unix ms: when the server first saw the code. */
+  firstSeenAt: number;
+  /** Unix ms: when the server last saw the code in the source list. */
+  lastSeenAt: number;
+  /** Unix ms: set when this account redeemed the code, or the server declared it already used/invalid. */
+  usedAt?: number;
+  /** The server's message when this account redeemed it (success or a final refusal). */
+  usedMessage?: string;
+}
+
+/**
+ * `GET /api/game/accounts/:id/cdkeys`: the server-side list's valid codes not yet used by this
+ * account, and every code this account redeemed successfully.
+ */
+export interface AccountCdkeys {
+  accountId: number;
+  /** Listed in the latest fetch, not expired, and not used by this account. Sorted new first, then latest expiry. */
+  valid: AccountCdkey[];
+  /** Redeemed by this account (or declared already used/invalid by the server), newest first. */
+  used: AccountCdkey[];
+  /** Unix ms of the server's last successful fetch of the public list. */
+  fetchedAt?: number;
+  /** The source's `updateTime` (`YYYY/MM/DD`); "" when unknown. */
+  updatedAtText: string;
+  /** Unix ms of the last fetch attempt. */
+  lastAttemptAt?: number;
+  /** Why the last fetch attempt failed; absent after a success. */
+  error?: string;
+  /** Server time (Unix ms) at which this view was built. */
+  serverNow: number;
+}
+
+/** `POST /api/game/accounts/:id/cdkeys/redeem`: one code, or every valid unused code. */
+export const redeemCdkeysInput = z.union([
+  z.object({ code: z.string().trim().min(1).max(128) }),
+  z.object({ all: z.literal(true) }),
+]);
+export type RedeemCdkeysInput = z.infer<typeof redeemCdkeysInput>;
+
+/** What happened to one code of a redeem call. */
+export interface CdkeyRedeemResult {
+  code: string;
+  ok: boolean;
+  /** The server's message on success, or the failure description when ok is false. */
+  message?: string;
+  /** `head.state` of a server refusal, when it answered one. */
+  state?: number;
+  /** Whether this attempt was written to the account's used records (success or a final refusal). */
+  recorded?: boolean;
+  /** Unix ms when this attempt was recorded as used (success or a final refusal). */
+  usedAt?: number;
+}
+
+/** `POST /api/game/accounts/:id/cdkeys/redeem`; results are in the requested order. */
+export interface AccountCdkeyRedeemResult {
+  results: CdkeyRedeemResult[];
+  cdkeys: AccountCdkeys;
 }

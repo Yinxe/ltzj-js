@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { consoleSink, createLogger, fileSink, type SinkEntry } from '@ltzj/features';
+import { CdkeyService } from './cdkeys.ts';
 import { EventBus } from './events.ts';
 import { GameManager } from './game/manager.ts';
 import { createApp } from './index.ts';
@@ -81,7 +82,10 @@ if (logPath !== undefined) sinks.push({ sink: fileSink(logPath), level: 'info' }
 const gameLogger = createLogger({ sinks });
 const bus = new EventBus();
 const store = new Store({ path: dbPath });
-const game = new GameManager({ store, bus, logger: gameLogger });
+// the public cdkey list is fetched every 10 minutes; the codes and per-account uses live in SQLite
+const cdkeys = new CdkeyService({ store, logger: gameLogger });
+cdkeys.start();
+const game = new GameManager({ store, bus, logger: gameLogger, cdkeys });
 const smtp = smtpConfig();
 const mailer = createMailer({ smtp }, log);
 const adminEmail = process.env.LTZJ_WEB_ADMIN_EMAIL?.toLowerCase().trim() || undefined;

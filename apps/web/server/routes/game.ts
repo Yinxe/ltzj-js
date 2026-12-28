@@ -3,9 +3,9 @@
 
 import { Hono, type Context } from 'hono';
 import {
-  claimInput,
-  type AccountDetail, type ApiError, type GameAccount, type GameAccountsResult, type GameLogsResult, type GameNotices,
-  type GameVersion, type QrResult,
+  claimInput, redeemCdkeysInput,
+  type AccountCdkeyRedeemResult, type AccountCdkeys, type AccountDetail, type ApiError, type GameAccount,
+  type GameAccountsResult, type GameLogsResult, type GameNotices, type GameVersion, type QrResult,
 } from '../../shared/schemas.ts';
 import { GameError, type GameActor, type GameService } from '../game/service.ts';
 import type { AppEnv } from '../middleware.ts';
@@ -90,6 +90,38 @@ export function gameRoute(game: GameService): Hono<AppEnv> {
       if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
       try {
         return c.json<GameLogsResult>({ entries: game.logs(id, actor) });
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .get('/accounts/:id/cdkeys', (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      try {
+        return c.json<AccountCdkeys>(game.accountCdkeys(id, actor));
+      } catch (err) {
+        return handleError(c, err);
+      }
+    })
+    .post('/accounts/:id/cdkeys/redeem', async (c) => {
+      const actor = actorOf(c);
+      if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+      const id = accountIdOf(c);
+      if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+      let raw: unknown;
+      try {
+        raw = await c.req.json();
+      } catch {
+        return c.json<ApiError>({ error: 'invalid JSON body' }, 400);
+      }
+      const parsed = redeemCdkeysInput.safeParse(raw);
+      if (!parsed.success) {
+        return c.json<ApiError>({ error: 'invalid request body', issues: parsed.error.issues }, 400);
+      }
+      try {
+        return c.json<AccountCdkeyRedeemResult>(await game.redeemCdkeys(id, actor, parsed.data));
       } catch (err) {
         return handleError(c, err);
       }

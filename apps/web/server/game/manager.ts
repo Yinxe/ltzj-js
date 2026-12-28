@@ -4,6 +4,7 @@
 // with a fake ns, a fake fetch and a fake QR provider.
 
 import { randomBytes } from 'node:crypto';
+import { isExpired } from '@ltzj/cdkey';
 import {
   applyDailyClaim, applyPassClaim, claimDaily, claimPass, consoleSink, createLogger, Features, GAME_TABLES, LoginLimitError,
   NoPacing, Notices, Pacing, redact, type BattlePassView, type ClaimJudgement, type HeartbeatOptions, type Logger,
@@ -11,7 +12,7 @@ import {
 } from '@ltzj/features';
 import { loadNs, type Ns } from '@ltzj/ns';
 import {
-  describeFailure, HTTP_COMMAND_COUNT, loadCatalogSync, ProtocolClient, RELEASE_ZONE, Session, WS_COMMAND_COUNT,
+  describeFailure, HTTP_COMMAND_COUNT, isOk, loadCatalogSync, ProtocolClient, RELEASE_ZONE, Session, WS_COMMAND_COUNT,
   type Fetch, type GameResponse, type ResponseEvent,
 } from '@ltzj/protocol';
 import {
@@ -19,10 +20,13 @@ import {
   type WeChatQrLoginOptions,
 } from '@ltzj/wechat-qr';
 import type {
-  AccountDetail, AccountEventData, ClaimInput, GameAccount, GameLogEntry, GameNotices, GameVersion, QrState,
+  AccountCdkey, AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, AccountEventData, CdkeyRedeemResult,
+  ClaimInput, GameAccount, GameLogEntry, GameNotices, GameVersion, QrState, RedeemCdkeysInput,
 } from '../../shared/schemas.ts';
+import { CdkeyService, type CdkeyCatalogEntry } from '../cdkeys.ts';
 import type { EventBus } from '../events.ts';
-import type { GameAccountRow, Store } from '../store.ts';
+import type { GameAccountRow, Store, UsedCdkeyRow } from '../store.ts';
+import { redeemCdkeys, type JitterBatchOptions } from './cdkey-batch.ts';
 import { GameError, type GameActor, type GameService } from './service.ts';
 import {
   accountRewards, indexNickname, parseJson, parsePanels, parseSelf, playerSummary, recordOf, selfFromFriendList, stageCountsOf,
@@ -66,6 +70,8 @@ export interface GameManagerOptions {
   pacing?: Pacing | false;
   /** Options of the per-account heartbeat; tests inject manual timers. */
   heartbeatOptions?: HeartbeatOptions;
+  /** The server-side cdkey catalog; default an unstarted `CdkeyService` over the same store. */
+  cdkeys?: CdkeyService;
 }
 
 interface OnlineAccount {
@@ -165,6 +171,39 @@ function passClaimJudgement(passes: readonly BattlePassView[], key: string): Cla
   return undefined;
 }
 
+/**
+ * Server refusals that mean the code itself is already used / expired / invalid / unknown (as
+ * opposed to a transient refusal like a busy server, a lost session or a transport failure).
+ * Per the console's rule these are recorded as used for the account too, with the server's message.
+ */
+const CDKEY_FINAL_STATES: ReadonlySet<number> = new Set([
+  15, // DataExpired
+  18, // DataAlreadyHandled
+  1000, // ParamError
+  1001, // ParamInvalid
+]);
+const CDKEY_FINAL_MESSAGE = /已(?:经)?(?:被)?(?:使用|兑换|领取|领过|失效|过期)|重复使用|不能重复|不可重复|无法重复|不能再次|不可再次|无法再次|不能再|不可再|无法再|失效|无效|过期|不存在|兑换码(?:错误|不对|不正确)/;
+
+function isCdkeyFinalRefusal(response: GameResponse): boolean {
+  const state = response.head?.state;
+  if (typeof state === 'number' && CDKEY_FINAL_STATES.has(state)) return true;
+  const message = typeof response.head?.msg === 'string' ? response.head.msg : '';
+  return CDKEY_FINAL_MESSAGE.test(message);
+}
+
+/** New codes first, then latest expiry first; permanent codes go after dated ones. */
+function compareCdkeys(left: AccountCdkey, right: AccountCdkey): number {
+  if (left.isNew !== right.isNew) return Number(right.isNew) - Number(left.isNew);
+  const first = left.expiry.endsAt;
+  const second = right.expiry.endsAt;
+  if (first !== second) {
+    if (first === undefined) return 1;
+    if (second === undefined) return -1;
+    return second - first;
+  }
+  return left.code.localeCompare(right.code);
+}
+
 export class GameManager implements GameService {
   readonly #store: Store;
   readonly #bus: EventBus;
@@ -179,6 +218,9 @@ export class GameManager implements GameService {
   readonly #presenceGraceMs: number;
   readonly #pacing: Pacing | false | undefined;
   readonly #heartbeatOptions: HeartbeatOptions | undefined;
+  readonly #cdkeys: CdkeyService;
+  /** Accounts with a redemption call in progress; one batch at a time per account. */
+  readonly #redeemLocks = new Set<number>();
 
   #nsPromise: Promise<Ns> | undefined;
   #catalog: ReturnType<typeof loadCatalogSync> | undefined;
@@ -209,6 +251,10 @@ export class GameManager implements GameService {
     this.#presenceGraceMs = options.presenceGraceMs ?? PRESENCE_GRACE_MS;
     this.#pacing = options.pacing;
     this.#heartbeatOptions = options.heartbeatOptions;
+    this.#cdkeys = options.cdkeys ?? new CdkeyService({
+      store: options.store,
+      ...(options.now === undefined ? {} : { now: options.now }),
+    });
     this.#idleTimer = setInterval(() => this.#sweepIdle(), Math.min(IDLE_CHECK_MS, Math.max(100, this.#idleOfflineMs / 2)));
     this.#idleTimer.unref();
     // When a console user's last event stream closes (tab closed, network lost, client crashed),
@@ -332,6 +378,50 @@ export class GameManager implements GameService {
     const row = this.#rowFor(accountId, actor);
     this.#touch(row.id);
     return [...(this.#logs.get(accountId) ?? [])];
+  }
+
+  accountCdkeys(accountId: number, actor: GameActor): AccountCdkeys {
+    const row = this.#rowFor(accountId, actor);
+    this.#touch(row.id);
+    return this.#accountCdkeysView(row);
+  }
+
+  /**
+   * Redeems one code or every valid unused code. Each code is its own `UpCmdCdKey` request, started
+   * by our own concurrent jittered pool — not the client's `UpCmdMultiRequest` batch, which only
+   * belongs where the real client uses it. A code is recorded as used only after the server
+   * answered success.
+   */
+  async redeemCdkeys(accountId: number, actor: GameActor, input: RedeemCdkeysInput): Promise<AccountCdkeyRedeemResult> {
+    const row = this.#rowFor(accountId, actor);
+    const runtime = this.#online.get(row.id);
+    if (runtime === undefined) throw new GameError(409, '账号不在线，先上线再兑换');
+    this.#touch(row.id);
+    if (this.#redeemLocks.has(row.id)) throw new GameError(409, '这个账号正在兑换兑换码，请稍候');
+    this.#redeemLocks.add(row.id);
+    try {
+      const now = runtime.protocol.clock.currentTime;
+      const view = this.#accountCdkeysView(row);
+      let results: CdkeyRedeemResult[];
+      if ('all' in input) {
+        const codes = view.valid.map((entry) => entry.code);
+        if (codes.length === 0) return { results: [], cdkeys: view };
+        results = await redeemCdkeys(
+          codes,
+          (code) => this.#sendCdkey(row, runtime, code),
+          this.#cdkeyBatchOptions(),
+        );
+      } else {
+        const code = input.code;
+        if (!view.valid.some((entry) => entry.code === code)) {
+          throw new GameError(409, this.#cdkeyRefusal(row, code, now));
+        }
+        results = [await this.#sendCdkey(row, runtime, code)];
+      }
+      return { results, cdkeys: this.#accountCdkeysView(row) };
+    } finally {
+      this.#redeemLocks.delete(row.id);
+    }
   }
 
   /** `UpCmdIndex` again and the main-page batch again, as the client's `refreshDaily` does; both stored. */
@@ -796,6 +886,7 @@ export class GameManager implements GameService {
 
   close(): void {
     this.#unsubscribePresence();
+    this.#cdkeys.stop();
     clearInterval(this.#idleTimer);
     for (const timer of this.#awayTimers.values()) clearTimeout(timer);
     this.#awayTimers.clear();
@@ -1003,6 +1094,120 @@ export class GameManager implements GameService {
     if (typeof guild.guildId === 'string') runtime.guildId = guild.guildId;
     else if (typeof guild.guildId === 'number') runtime.guildId = String(guild.guildId);
     this.#store.saveSnapshotPanels(accountId, JSON.stringify(panels), this.#now());
+  }
+
+  /** The CDKEY view: valid codes from the server catalog plus what this account already used. */
+  #accountCdkeysView(row: GameAccountRow): AccountCdkeys {
+    const now = this.#online.get(row.id)?.protocol.clock.currentTime ?? this.#now();
+    const meta = this.#cdkeys.meta();
+    const entries = this.#cdkeys.entries();
+    const known = new Map(entries.map((entry) => [entry.code, entry]));
+    const usedRows = this.#store.usedCdkeys(row.id);
+    const usedByCode = new Map(usedRows.map((used) => [used.code, used]));
+    const item = (entry: CdkeyCatalogEntry, used?: UsedCdkeyRow): AccountCdkey => ({
+      code: entry.code,
+      rewards: entry.rewards,
+      expiry: entry.expiry,
+      ...(entry.note === undefined ? {} : { note: entry.note }),
+      isNew: entry.isNew,
+      firstSeenAt: entry.firstSeenAt,
+      lastSeenAt: entry.lastSeenAt,
+      ...(used === undefined
+        ? {}
+        : { usedAt: used.usedAt, ...(used.message === '' ? {} : { usedMessage: used.message }) }),
+    });
+    const valid: AccountCdkey[] = [];
+    const used: AccountCdkey[] = [];
+    for (const entry of entries) {
+      const usedRow = usedByCode.get(entry.code);
+      if (usedRow !== undefined) used.push(item(entry, usedRow));
+      else if (entry.listed && !isExpired(entry, now)) valid.push(item(entry));
+    }
+    for (const usedRow of usedRows) {
+      if (known.has(usedRow.code)) continue;
+      // a used code the catalog never kept (hand-edited database, older row): keep the record visible
+      used.push({
+        code: usedRow.code,
+        rewards: [],
+        expiry: { permanent: false, text: '' },
+        isNew: false,
+        firstSeenAt: usedRow.usedAt,
+        lastSeenAt: usedRow.usedAt,
+        usedAt: usedRow.usedAt,
+        ...(usedRow.message === '' ? {} : { usedMessage: usedRow.message }),
+      });
+    }
+    valid.sort(compareCdkeys);
+    used.sort((left, right) => (right.usedAt ?? 0) - (left.usedAt ?? 0) || left.code.localeCompare(right.code));
+    return {
+      accountId: row.id,
+      valid,
+      used,
+      ...(meta.fetchedAt === undefined ? {} : { fetchedAt: meta.fetchedAt }),
+      updatedAtText: meta.updatedAtText,
+      ...(meta.lastAttemptAt === undefined ? {} : { lastAttemptAt: meta.lastAttemptAt }),
+      ...(meta.error === undefined ? {} : { error: meta.error }),
+      serverNow: now,
+    };
+  }
+
+  /** Why a code cannot be redeemed now, for the 409 message; checks the same rules as the view. */
+  #cdkeyRefusal(row: GameAccountRow, code: string, now: number): string {
+    if (this.#store.usedCdkeys(row.id).some((entry) => entry.code === code)) return `兑换码 ${code} 已使用`;
+    const entry = this.#cdkeys.entries().find((item) => item.code === code);
+    if (entry === undefined) return `兑换码 ${code} 不在服务端兑换码列表里`;
+    if (!entry.listed) return `兑换码 ${code} 已从最新列表下架`;
+    if (isExpired(entry, now)) return `兑换码 ${code} 已过期`;
+    return `兑换码 ${code} 当前不可用`;
+  }
+
+  /**
+   * Starts `UpCmdCdKey` for one code; records it as used on success, and also when the server
+   * answers a final refusal (already used, expired, invalid, unknown), keeping the server's message.
+   * Transient refusals (network, session, busy) are returned without a record so they can be retried.
+   */
+  async #sendCdkey(row: GameAccountRow, runtime: OnlineAccount, code: string): Promise<CdkeyRedeemResult> {
+    if (this.#online.get(row.id) !== runtime) return { code, ok: false, message: '账号已离线' };
+    let response: GameResponse;
+    try {
+      // allowFailure so a refusal is returned per code, not thrown away as a batch error
+      response = await runtime.protocol.front.send('UpCmdCdKey', { cdkeyCode: code }, { allowFailure: true });
+    } catch (err) {
+      return { code, ok: false, message: describeFailure(err) };
+    }
+    const state = typeof response.head?.state === 'number' ? response.head.state : undefined;
+    const serverMessage = typeof response.head?.msg === 'string' ? response.head.msg : '';
+    if (!isOk(response)) {
+      const message = serverMessage || (state === undefined ? '兑换失败' : `state ${state}`);
+      if (!isCdkeyFinalRefusal(response)) {
+        return { code, ok: false, message, ...(state === undefined ? {} : { state }) };
+      }
+      const usedAt = this.#now();
+      this.#store.markCdkeyUsed({ accountId: row.id, code, usedAt, message });
+      return {
+        code,
+        ok: false,
+        message,
+        ...(state === undefined ? {} : { state }),
+        usedAt,
+        recorded: true,
+      };
+    }
+    const usedAt = this.#now();
+    const message = serverMessage || '兑换成功';
+    this.#store.markCdkeyUsed({ accountId: row.id, code, usedAt, message });
+    return { code, ok: true, message, ...(state === undefined ? {} : { state }), usedAt, recorded: true };
+  }
+
+  /** Our own batch pacing: jittered concurrent starts; tests with `pacing: false` get no delay. */
+  #cdkeyBatchOptions(): JitterBatchOptions {
+    if (this.#pacing === false) {
+      return { concurrency: 1, minDelayMs: 0, maxDelayMs: 0, sleep: () => Promise.resolve() };
+    }
+    if (this.#pacing instanceof Pacing) {
+      return { concurrency: 3, minDelayMs: this.#pacing.minMs, maxDelayMs: this.#pacing.maxMs };
+    }
+    return { concurrency: 3 };
   }
 
   /** The stored snapshot with the claim gate's verdicts, judged at the server's now while online. */

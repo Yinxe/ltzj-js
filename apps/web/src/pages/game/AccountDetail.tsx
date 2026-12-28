@@ -23,6 +23,7 @@ import type {
 } from '@shared/schemas';
 import { cn } from 'cn';
 import { AccountInfoModule } from './account/AccountInfoModule';
+import { accountCdkeysKey, CdkeyModule } from './account/CdkeyModule';
 import { isShopDaily } from './account/dailySplit';
 import { fmt, time } from './account/format';
 import { LogsModule } from './account/LogsModule';
@@ -47,12 +48,7 @@ const MODULES: readonly ModuleDef[] = [
   { id: 'player', label: '玩家数据', icon: ChartColumn },
   { id: 'rewards', label: '奖励信息', icon: Gift },
   { id: 'shop', label: '商店', icon: ShoppingCart },
-  {
-    id: 'cdkey',
-    label: 'CDKEY',
-    icon: KeyRound,
-    placeholder: '这里用于单个游戏账号的兑换码兑换与记录，和概览页的公开兑换码不同。',
-  },
+  { id: 'cdkey', label: 'CDKEY', icon: KeyRound },
   {
     id: 'sweep',
     label: '扫荡',
@@ -272,6 +268,13 @@ export function AccountDetail() {
     queryFn: () => api.game.account(id),
     enabled: validId,
     retry: false,
+  });
+  const cdkeys = useQuery({
+    queryKey: accountCdkeysKey(id),
+    queryFn: () => api.game.accountCdkeys(id),
+    enabled: validId && detail.isSuccess,
+    retry: false,
+    refetchInterval: 60_000,
   });
   const status = detail.error instanceof ApiError ? detail.error.status : undefined;
   // the ticking server clock for the daily items' countdowns, ticking only while something counts down;
@@ -493,6 +496,7 @@ export function AccountDetail() {
   const badges: Partial<Record<ModuleId, number>> = {
     rewards: claimableRewardCount(rewardOnly),
     shop: claimableShopCount(shopDaily),
+    cdkey: cdkeys.data?.valid.length ?? 0,
   };
   const claimable = (badges.rewards ?? 0) + (badges.shop ?? 0);
   const activeDef = MODULES.find((module) => module.id === activeModule) ?? MODULES[0]!;
@@ -531,6 +535,9 @@ export function AccountDetail() {
           onClaim={(input) => claim.mutate(input)}
         />
       );
+    }
+    if (activeModule === 'cdkey') {
+      return <CdkeyModule key={account.id} accountId={account.id} online={account.online} />;
     }
     if (activeModule === 'logs') {
       return (

@@ -11,14 +11,16 @@ import { noopLogger, type HeartbeatOptions, type XsdkLoginResult } from '@ltzj/f
 import type { Ns } from '@ltzj/ns';
 import { HTTP_COMMAND_COUNT, loadCatalogSync, WS_COMMAND_COUNT, type Fetch } from '@ltzj/protocol';
 import { QrLoginError, type QrCodeEvent, type WeChatQrLoginOptions } from '@ltzj/wechat-qr';
+import { CdkeyService } from '../server/cdkeys.ts';
 import { EventBus } from '../server/events.ts';
 import { GameManager, type QrProvider, type QrProviderEvents } from '../server/game/manager.ts';
 import { GameError, type GameService } from '../server/game/service.ts';
 import { createApp } from '../server/index.ts';
 import { Store } from '../server/store.ts';
 import type {
-  AccountDetail, AccountEventData, ApiError, AuthResult, GameAccount, GameAccountsResult, GameLogEntry, GameLogsResult,
-  GameNotices, GameVersion, QrResult, QrState, RequestCodeResult, ServerEvent, User,
+  AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, AccountEventData, ApiError, AuthResult, GameAccount,
+  GameAccountsResult, GameLogEntry, GameLogsResult, GameNotices, GameVersion, QrResult, QrState, RequestCodeResult,
+  ServerEvent, User,
 } from '../shared/schemas.ts';
 
 const catalog = loadCatalogSync();
@@ -69,6 +71,25 @@ const NOTICES = [
   },
 ];
 
+/** The community cdkey list the fake RunJS endpoint answers. */
+const CDKEY_ROWS = [
+  { c: 'NEWCODE', r: ['20', '', ''], e: '2026/06/10', n: 1 },
+  { c: 'SOONCODE', r: ['', '', '50'], e: '2026/06/01' },
+  { c: 'PERMCODE', r: ['', '500', ''], e: '永久' },
+  { c: 'EXPIRED', r: ['1', '', ''], e: '2026/05/31' },
+  { c: 'FAILCODE', r: ['30', '', ''], e: '2026/06/30' },
+];
+function cdkeyEnvelope(rows = CDKEY_ROWS): string {
+  const source = JSON.stringify({
+    url: 'https://runjs.work/projects/e73c35',
+    updateTime: '2026/06/01',
+    rewardKeyMap: ['钻石', '金币', '体力'],
+    IDList: [],
+    data: rows,
+  });
+  return JSON.stringify({ code: 0, data: { js: { source } } });
+}
+
 /** The mutable game state the fake server answers from: one index, one mail list, the panels' answers. */
 interface FakeState {
   index: Record<string, unknown>;
@@ -83,6 +104,10 @@ interface FakeState {
   heartbeats: number;
   /** Answer heartbeats with the state-16 session-expired answer the server sends when the session is gone. */
   heartbeatExpired: boolean;
+  /** Codes the fake server has accepted as redeemed. */
+  cdkeyUsed: Set<string>;
+  /** Codes the fake server refuses, with the state and message it answers. */
+  cdkeyRejects: Map<string, { state: number; msg: string }>;
 }
 
 /** Every daily item still to take, and no privilege card: the ad-gated ones are claimable here, marked 广告. */
@@ -188,6 +213,10 @@ interface FakeNet {
   failNotices: boolean;
   /** Make `/user/autoLogin` refuse the stored token, like an expired SDK token. */
   failAutoLogin: boolean;
+  /** How many times the RunJS cdkey list was requested. */
+  cdkeyFetches: number;
+  /** Make the RunJS cdkey list answer HTTP 500. */
+  failCdkeys: boolean;
 }
 
 function makeNet(): FakeNet {
@@ -195,7 +224,7 @@ function makeNet(): FakeNet {
   const requests: Array<{ name: string; body: Record<string, unknown> }> = [];
   const state: FakeState = {
     index: indexFixture(), sysMsgs: systemMessages(), panels: panelsFixture(), failPanels: new Set(), failCommands: new Set(),
-    uid: '', heartbeats: 0, heartbeatExpired: false,
+    uid: '', heartbeats: 0, heartbeatExpired: false, cdkeyUsed: new Set(), cdkeyRejects: new Map(),
   };
   const net: FakeNet = {
     calls,
@@ -208,6 +237,8 @@ function makeNet(): FakeNet {
     noticesRequests: 0,
     failNotices: false,
     failAutoLogin: false,
+    cdkeyFetches: 0,
+    failCdkeys: false,
     fetch: async (input, init) => {
       const url = String(input);
       if (url === 'https://ugsrv.test/user/autoLogin') {
@@ -228,6 +259,11 @@ function makeNet(): FakeNet {
         net.noticesRequests += 1;
         if (net.failNotices) return new Response('nope', { status: 500 });
         return new Response(JSON.stringify(NOTICES), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.startsWith('https://runjs.work/transformer/project')) {
+        net.cdkeyFetches += 1;
+        if (net.failCdkeys) return new Response('nope', { status: 500 });
+        return new Response(cdkeyEnvelope(), { status: 200, headers: { 'content-type': 'application/json' } });
       }
       const raw = init?.body;
       const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw as ArrayBuffer);
@@ -323,6 +359,13 @@ function makeNet(): FakeNet {
           for (const message of state.sysMsgs) {
             if (ids.includes(String(message.id))) message.state = 0;
           }
+        } else if (commandName === 'UpCmdCdKey') {
+          const code = String(requestBody.cdkeyCode ?? '');
+          const reject = state.cdkeyRejects.get(code);
+          if (reject !== undefined) return { failed: true, reply: {}, state: reject.state, msg: reject.msg };
+          if (state.cdkeyUsed.has(code)) return { failed: true, reply: {}, state: 198, msg: '兑换码已使用' };
+          state.cdkeyUsed.add(code);
+          Object.assign(reply, { items: [{ id: 1, num: 1 }] });
         } else if (panel !== undefined) {
           Object.assign(reply, panel);
         } else if (commandName === 'UpCmdBuyStorePeriod') {
@@ -564,11 +607,13 @@ function setup(options: {
   const net = makeNet();
   const qrs: FakeQr[] = [];
   const events: ServerEvent[] = [];
+  const cdkeys = new CdkeyService({ store, fetch: net.fetch, now: () => SERVER_NOW });
   const game = new GameManager({
     store,
     bus,
     ns: async () => fakeNs,
     fetch: net.fetch,
+    cdkeys,
     qrFactory: (options) => {
       const qr = new FakeQr(options);
       qrs.push(qr);
@@ -616,7 +661,7 @@ function setup(options: {
   };
 
   return {
-    app, store, bus, net, qrs, events, game, call, qrState, qrLogin,
+    app, store, bus, net, qrs, events, game, cdkeys, call, qrState, qrLogin,
     stopTestEvents,
     register: (email: string, name?: string) => registerOn(app, email, name),
   };
@@ -667,6 +712,8 @@ test('anonymous callers are refused on the account and QR routes', async () => {
     ['POST', '/api/game/accounts/1/offline'],
     ['DELETE', '/api/game/accounts/1'],
     ['GET', '/api/game/accounts/1/logs'],
+    ['GET', '/api/game/accounts/1/cdkeys'],
+    ['POST', '/api/game/accounts/1/cdkeys/redeem'],
   ];
   for (const [method, url] of endpoints) {
     const reply = await h.call<ApiError>(method, url);
@@ -1011,6 +1058,12 @@ test('route errors from any GameService become their status and message', async 
     claim: async () => {
       throw new GameError(409, '该奖励不在可领列表里');
     },
+    accountCdkeys: () => {
+      throw new GameError(404, 'missing');
+    },
+    redeemCdkeys: async () => {
+      throw new GameError(409, '账号不在线，先上线再兑换');
+    },
     notices: async () => {
       throw new GameError(502, '公告获取失败：x');
     },
@@ -1033,6 +1086,8 @@ test('route errors from any GameService become their status and message', async 
   assert.equal((await call<ApiError>('DELETE', '/api/game/accounts/1', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('GET', '/api/game/accounts/1', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('GET', '/api/game/accounts/1/logs', user.cookie)).status, 404);
+  assert.equal((await call<ApiError>('GET', '/api/game/accounts/1/cdkeys', user.cookie)).status, 404);
+  assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/cdkeys/redeem', user.cookie)).status, 400, 'no body is a 400');
   assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/refresh', user.cookie)).status, 409);
   assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/claim', user.cookie)).status, 400, 'no body is a 400');
   assert.equal((await call<ApiError>('GET', '/api/game/qr/x', user.cookie)).status, 404);
@@ -1309,6 +1364,172 @@ test('refresh and claim: the client requests, validation, and updated detail', a
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, bob.cookie, { kind: 'mail', id: 5 })).status, 403);
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/refresh`)).status, 401);
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, undefined, { kind: 'mail', id: 5 })).status, 401);
+});
+
+test('account CDKEY: single and batch redemption, per-account used records, no game batch request', async () => {
+  const h = setup();
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
+
+  const refreshed = await h.cdkeys.refresh();
+  assert.equal(refreshed.ok, true);
+  assert.equal(refreshed.count, 5);
+
+  const before = await h.call<AccountCdkeys>('GET', `/api/game/accounts/${accountId}/cdkeys`, owner.cookie);
+  assert.equal(before.status, 200);
+  assert.deepEqual(before.body.valid.map((entry) => entry.code), ['NEWCODE', 'FAILCODE', 'SOONCODE', 'PERMCODE'],
+    'new first, then latest expiry first, permanent last; expired codes are left out');
+  assert.deepEqual(before.body.used, []);
+  assert.equal(before.body.updatedAtText, '2026/06/01');
+  assert.equal(before.body.error, undefined);
+  assert.ok((before.body.fetchedAt ?? 0) > 0);
+  assert.equal(before.body.valid[0]?.isNew, true);
+  assert.deepEqual(before.body.valid[0]?.rewards, [{ name: '钻石', amount: 20 }]);
+
+  const cdkeyCalls = () => h.net.requests.filter((request) => request.name === 'UpCmdCdKey');
+  const multiCalls = () => h.net.requests.filter((request) => request.name === 'UpCmdMultiRequest');
+
+  // single redemption: one individual UpCmdCdKey with the exact code, never UpCmdMultiRequest
+  const multiBefore = multiCalls().length;
+  const single = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
+    code: 'NEWCODE',
+  });
+  assert.equal(single.status, 200);
+  assert.equal(single.body.results.length, 1);
+  assert.equal(single.body.results[0]?.ok, true);
+  assert.ok((single.body.results[0]?.usedAt ?? 0) > 0);
+  assert.equal(cdkeyCalls().length, 1);
+  assert.equal(cdkeyCalls()[0]?.body.cdkeyCode, 'NEWCODE');
+  assert.equal(multiCalls().length, multiBefore, 'redeeming never uses the game batch request');
+  assert.deepEqual(single.body.cdkeys.valid.map((entry) => entry.code), ['FAILCODE', 'SOONCODE', 'PERMCODE']);
+  assert.deepEqual(single.body.cdkeys.used.map((entry) => entry.code), ['NEWCODE']);
+  assert.equal(single.body.cdkeys.used[0]?.usedAt, single.body.results[0]?.usedAt);
+
+  // already used, expired and unknown codes are refused before anything is sent
+  const sentBeforeRefusals = cdkeyCalls().length;
+  const repeat = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: 'NEWCODE' });
+  assert.equal(repeat.status, 409);
+  assert.match(repeat.body.error, /已使用/);
+  const expired = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: 'EXPIRED' });
+  assert.equal(expired.status, 409);
+  assert.match(expired.body.error, /已过期/);
+  const unknown = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: 'NOPE' });
+  assert.equal(unknown.status, 409);
+  assert.match(unknown.body.error, /不在服务端兑换码列表/);
+  assert.equal(cdkeyCalls().length, sentBeforeRefusals, 'refused codes send nothing');
+
+  // a transient server refusal is reported per code and NOT recorded as used
+  h.net.state.cdkeyRejects.set('FAILCODE', { state: 172, msg: '服务器繁忙' });
+  const failed = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
+    code: 'FAILCODE',
+  });
+  assert.equal(failed.status, 200);
+  assert.equal(failed.body.results[0]?.ok, false);
+  assert.equal(failed.body.results[0]?.state, 172);
+  assert.equal(failed.body.results[0]?.message, '服务器繁忙');
+  assert.notEqual(failed.body.results[0]?.recorded, true, 'a transient refusal is not recorded');
+  assert.equal(failed.body.results[0]?.usedAt, undefined);
+  assert.ok(failed.body.cdkeys.valid.some((entry) => entry.code === 'FAILCODE'));
+  assert.equal(failed.body.cdkeys.used.some((entry) => entry.code === 'FAILCODE'), false);
+
+  // one-click all valid: one individual UpCmdCdKey per code, no game batch; only successes recorded
+  const multiBeforeBatch = multiCalls().length;
+  const sentBeforeBatch = cdkeyCalls().length;
+  const batch = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
+    all: true,
+  });
+  assert.equal(batch.status, 200);
+  assert.deepEqual(batch.body.results.map((result) => [result.code, result.ok]), [
+    ['FAILCODE', false],
+    ['SOONCODE', true],
+    ['PERMCODE', true],
+  ]);
+  assert.equal(multiCalls().length, multiBeforeBatch, 'the batch is our own pool of individual requests');
+  const batchSent = cdkeyCalls().slice(sentBeforeBatch).map((request) => request.body.cdkeyCode);
+  assert.deepEqual([...batchSent].sort(), ['FAILCODE', 'PERMCODE', 'SOONCODE']);
+  assert.deepEqual(batch.body.cdkeys.valid.map((entry) => entry.code), ['FAILCODE'], 'failures stay available');
+  assert.deepEqual(
+    batch.body.cdkeys.used.map((entry) => entry.code).sort(),
+    ['NEWCODE', 'PERMCODE', 'SOONCODE'],
+    'only the successes were recorded for this account',
+  );
+
+  // used codes are per game account: another account can still redeem the same code
+  const secondId = await h.qrLogin(owner.cookie, 'b');
+  await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
+  const other = await h.call<AccountCdkeys>('GET', `/api/game/accounts/${secondId}/cdkeys`, owner.cookie);
+  assert.equal(other.status, 200);
+  assert.deepEqual(other.body.used, []);
+  assert.ok(other.body.valid.some((entry) => entry.code === 'NEWCODE'), 'account 2 has its own used list');
+  assert.equal(other.body.valid.some((entry) => entry.code === 'EXPIRED'), false);
+
+  // offline accounts cannot redeem; ownership and validation apply
+  assert.equal((await h.call<{ account: GameAccount }>('POST', `/api/game/accounts/${secondId}/offline`, owner.cookie)).status, 200);
+  const offline = await h.call<ApiError>('POST', `/api/game/accounts/${secondId}/cdkeys/redeem`, owner.cookie, { code: 'NEWCODE' });
+  assert.equal(offline.status, 409);
+  assert.match(offline.body.error, /先上线/);
+  const bob = await h.register('bob@qq.com');
+  assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}/cdkeys`, bob.cookie)).status, 403);
+  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, bob.cookie, { code: 'SOONCODE' })).status, 403);
+  assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}/cdkeys`)).status, 401);
+  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, undefined, { code: 'SOONCODE' })).status, 401);
+  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {})).status, 400);
+  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: '' })).status, 400);
+});
+
+test('account CDKEY: server-declared already-used or invalid codes are recorded as used', async () => {
+  const h = setup();
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
+  await h.cdkeys.refresh();
+
+  // message says it cannot be reused: recorded as used with the server's exact message
+  h.net.state.cdkeyRejects.set('NEWCODE', { state: 1, msg: '无法重复使用同一个兑换码' });
+  const first = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
+    code: 'NEWCODE',
+  });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.results[0]?.ok, false);
+  assert.equal(first.body.results[0]?.recorded, true);
+  assert.ok((first.body.results[0]?.usedAt ?? 0) > 0);
+  assert.equal(first.body.results[0]?.message, '无法重复使用同一个兑换码');
+  assert.deepEqual(first.body.cdkeys.valid.map((entry) => entry.code), ['FAILCODE', 'SOONCODE', 'PERMCODE']);
+  const usedNew = first.body.cdkeys.used.find((entry) => entry.code === 'NEWCODE');
+  assert.ok(usedNew);
+  assert.equal(usedNew.usedMessage, '无法重复使用同一个兑换码');
+
+  // a terminal state without a telling message (DataExpired 15) is recorded too
+  h.net.state.cdkeyRejects.set('SOONCODE', { state: 15, msg: '' });
+  const second = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
+    code: 'SOONCODE',
+  });
+  assert.equal(second.status, 200);
+  assert.equal(second.body.results[0]?.ok, false);
+  assert.equal(second.body.results[0]?.state, 15);
+  assert.equal(second.body.results[0]?.recorded, true);
+  assert.ok(second.body.cdkeys.used.some((entry) => entry.code === 'SOONCODE'));
+  assert.equal(second.body.cdkeys.valid.some((entry) => entry.code === 'SOONCODE'), false);
+
+  // once recorded as used, it is not sent again for this account
+  const sentBefore = h.net.requests.filter((request) => request.name === 'UpCmdCdKey').length;
+  const repeat = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, { code: 'NEWCODE' });
+  assert.equal(repeat.status, 409);
+  assert.match(repeat.body.error, /已使用/);
+  assert.equal(h.net.requests.filter((request) => request.name === 'UpCmdCdKey').length, sentBefore);
+
+  // a transient refusal with no terminal wording stays available for a retry
+  h.net.state.cdkeyRejects.set('PERMCODE', { state: 1, msg: '服务器繁忙' });
+  const transient = await h.call<AccountCdkeyRedeemResult>('POST', `/api/game/accounts/${accountId}/cdkeys/redeem`, owner.cookie, {
+    code: 'PERMCODE',
+  });
+  assert.equal(transient.status, 200);
+  assert.equal(transient.body.results[0]?.ok, false);
+  assert.notEqual(transient.body.results[0]?.recorded, true);
+  assert.equal(transient.body.results[0]?.usedAt, undefined);
+  assert.ok(transient.body.cdkeys.valid.some((entry) => entry.code === 'PERMCODE'));
+  assert.equal(transient.body.cdkeys.used.some((entry) => entry.code === 'PERMCODE'), false);
 });
 
 test('protocol logs: account-scoped history, redaction and live game-log events', async () => {

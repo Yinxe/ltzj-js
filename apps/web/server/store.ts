@@ -4,6 +4,7 @@
 // `now` (Unix ms) so that expiry rules can be tested without fake timers.
 
 import { DatabaseSync } from 'node:sqlite';
+import type { Cdkey } from '@ltzj/cdkey';
 import type { User, UserRole } from '../shared/schemas.ts';
 
 export interface StoreOptions {
@@ -90,6 +91,42 @@ export interface GameAccountUpdate {
   now: number;
 }
 
+/** A code kept server-side; the full `Cdkey` object is stored as JSON so the shape follows the source. */
+export interface StoredCdkeyRow {
+  code: string;
+  dataJson: string;
+  firstSeenAt: number;
+  lastSeenAt: number;
+  /** Whether the latest successful fetch still lists the code. */
+  listed: boolean;
+}
+
+/** Metadata of the server-side cdkey catalog. */
+export interface CdkeyCatalogRow {
+  fetchedAt?: number;
+  updatedAtText: string;
+  pageUrl: string;
+  url: string;
+  lastAttemptAt?: number;
+  lastError?: string;
+}
+
+export interface SaveCdkeyFetchInput {
+  codes: readonly Cdkey[];
+  updatedAt: string;
+  pageUrl: string;
+  url: string;
+  fetchedAt: number;
+  attemptAt: number;
+}
+
+/** A code one game account redeemed successfully. */
+export interface UsedCdkeyRow {
+  code: string;
+  usedAt: number;
+  message: string;
+}
+
 export const CODE_TTL_SECONDS = 10 * 60;
 export const CODE_RESEND_AFTER_SECONDS = 60;
 export const CODE_MAX_ATTEMPTS = 5;
@@ -147,6 +184,29 @@ interface GameAccountDbRow {
   updated_at: number;
 }
 
+interface CdkeyDbRow {
+  code: string;
+  data_json: string;
+  first_seen_at: number;
+  last_seen_at: number;
+  listed: number;
+}
+
+interface CdkeyCatalogDbRow {
+  fetched_at: number | null;
+  updated_at_text: string;
+  page_url: string;
+  url: string;
+  last_attempt_at: number | null;
+  last_error: string | null;
+}
+
+interface UsedCdkeyDbRow {
+  code: string;
+  used_at: number;
+  message: string;
+}
+
 export type CodeRequest = { ok: true } | { ok: false; retryAfterSeconds: number };
 export type CodeConsumption = 'ok' | 'wrong' | 'expired';
 
@@ -178,6 +238,14 @@ export class Store {
   readonly #upsertSnapshot;
   readonly #updateSnapshotMessages;
   readonly #updateSnapshotPanels;
+  readonly #cdkeyRows;
+  readonly #cdkeyUnlist;
+  readonly #cdkeyUpsert;
+  readonly #cdkeyCatalog;
+  readonly #cdkeyCatalogSave;
+  readonly #cdkeyCatalogError;
+  readonly #usedCdkeysByAccount;
+  readonly #insertUsedCdkey;
 
   constructor(options: StoreOptions) {
     this.#db = new DatabaseSync(options.path);
@@ -233,6 +301,29 @@ export class Store {
         messages_json text not null default '[]',
         panels_json text not null default '{}',
         updated_at integer not null
+      );
+      create table if not exists cdkeys (
+        code text primary key,
+        data_json text not null,
+        first_seen_at integer not null,
+        last_seen_at integer not null,
+        listed integer not null default 1
+      );
+      create table if not exists cdkey_catalog (
+        id integer primary key check (id = 1),
+        fetched_at integer,
+        updated_at_text text not null default '',
+        page_url text not null default '',
+        url text not null default '',
+        last_attempt_at integer,
+        last_error text
+      );
+      create table if not exists game_account_cdkeys (
+        account_id integer not null references game_accounts(id) on delete cascade,
+        code text not null,
+        used_at integer not null,
+        message text not null default '',
+        primary key (account_id, code)
       );
     `);
     // tables created before these columns existed get them added in place
@@ -308,6 +399,45 @@ export class Store {
       'update player_snapshots set panels_json = ?, updated_at = ? where account_id = ?',
     );
     this.#snapshotSelves = this.#db.prepare('select account_id, friend_json from player_snapshots');
+    this.#cdkeyRows = this.#db.prepare(
+      'select code, data_json, first_seen_at, last_seen_at, listed from cdkeys order by first_seen_at, code',
+    );
+    this.#cdkeyUnlist = this.#db.prepare('update cdkeys set listed = 0');
+    this.#cdkeyUpsert = this.#db.prepare(`
+      insert into cdkeys (code, data_json, first_seen_at, last_seen_at, listed)
+      values (?, ?, ?, ?, 1)
+      on conflict(code) do update set
+        data_json = excluded.data_json,
+        last_seen_at = excluded.last_seen_at,
+        listed = 1
+    `);
+    this.#cdkeyCatalog = this.#db.prepare(
+      'select fetched_at, updated_at_text, page_url, url, last_attempt_at, last_error from cdkey_catalog where id = 1',
+    );
+    this.#cdkeyCatalogSave = this.#db.prepare(`
+      insert into cdkey_catalog (id, fetched_at, updated_at_text, page_url, url, last_attempt_at, last_error)
+      values (1, ?, ?, ?, ?, ?, null)
+      on conflict(id) do update set
+        fetched_at = excluded.fetched_at,
+        updated_at_text = excluded.updated_at_text,
+        page_url = excluded.page_url,
+        url = excluded.url,
+        last_attempt_at = excluded.last_attempt_at,
+        last_error = null
+    `);
+    this.#cdkeyCatalogError = this.#db.prepare(`
+      insert into cdkey_catalog (id, last_attempt_at, last_error)
+      values (1, ?, ?)
+      on conflict(id) do update set
+        last_attempt_at = excluded.last_attempt_at,
+        last_error = excluded.last_error
+    `);
+    this.#usedCdkeysByAccount = this.#db.prepare(
+      'select code, used_at, message from game_account_cdkeys where account_id = ? order by used_at desc, code',
+    );
+    this.#insertUsedCdkey = this.#db.prepare(
+      'insert into game_account_cdkeys (account_id, code, used_at, message) values (?, ?, ?, ?) on conflict(account_id, code) do nothing',
+    );
     // rows that were re-scanned before 2026-12-28 are one account under different open_ids: fold those
     // into one once (user_version 0 → 1), then drop the unique index so an SDK account can be added
     // again with its own device id
@@ -544,6 +674,69 @@ export class Store {
   /** The panels were asked (or brought up to date after a claim): update only those. */
   saveSnapshotPanels(accountId: number, panelsJson: string, updatedAt: number): void {
     this.#updateSnapshotPanels.run(panelsJson, updatedAt, accountId);
+  }
+
+  /**
+   * Stores one successful fetch of the public list: every code the source listed is upserted
+   * (`first_seen_at` kept for known ones), codes it no longer lists stay in the table as history
+   * with `listed = 0`, and the catalog metadata records the fetch time.
+   */
+  saveCdkeyFetch(input: SaveCdkeyFetchInput): void {
+    this.#db.exec('begin immediate');
+    try {
+      this.#cdkeyUnlist.run();
+      for (const code of input.codes) {
+        this.#cdkeyUpsert.run(code.code, JSON.stringify(code), input.fetchedAt, input.fetchedAt);
+      }
+      this.#cdkeyCatalogSave.run(input.fetchedAt, input.updatedAt, input.pageUrl, input.url, input.attemptAt);
+      this.#db.exec('commit');
+    } catch (err) {
+      this.#db.exec('rollback');
+      throw err;
+    }
+  }
+
+  /** The latest fetch failed: keep the stored codes and metadata, record why. */
+  saveCdkeyFetchError(input: { attemptAt: number; error: string }): void {
+    this.#cdkeyCatalogError.run(input.attemptAt, input.error);
+  }
+
+  cdkeyCatalog(): CdkeyCatalogRow {
+    const row = this.#cdkeyCatalog.get() as CdkeyCatalogDbRow | undefined;
+    if (row === undefined) return { updatedAtText: '', pageUrl: '', url: '' };
+    return {
+      ...(row.fetched_at === null ? {} : { fetchedAt: Number(row.fetched_at) }),
+      updatedAtText: row.updated_at_text,
+      pageUrl: row.page_url,
+      url: row.url,
+      ...(row.last_attempt_at === null ? {} : { lastAttemptAt: Number(row.last_attempt_at) }),
+      ...(row.last_error === null ? {} : { lastError: row.last_error }),
+    };
+  }
+
+  cdkeyRows(): StoredCdkeyRow[] {
+    return (this.#cdkeyRows.all() as unknown as CdkeyDbRow[]).map((row) => ({
+      code: row.code,
+      dataJson: row.data_json,
+      firstSeenAt: Number(row.first_seen_at),
+      lastSeenAt: Number(row.last_seen_at),
+      listed: Number(row.listed) === 1,
+    }));
+  }
+
+  /** The codes this game account redeemed successfully, newest first. */
+  usedCdkeys(accountId: number): UsedCdkeyRow[] {
+    return (this.#usedCdkeysByAccount.all(accountId) as unknown as UsedCdkeyDbRow[]).map((row) => ({
+      code: row.code,
+      usedAt: Number(row.used_at),
+      message: row.message,
+    }));
+  }
+
+  /** Records a successful redemption; a repeated call for the same account and code keeps the first. */
+  markCdkeyUsed(input: { accountId: number; code: string; usedAt: number; message?: string }): boolean {
+    const result = this.#insertUsedCdkey.run(input.accountId, input.code, input.usedAt, input.message ?? '');
+    return Number(result.changes) > 0;
   }
 
   /** The in-game nickname (`friendJson.nick`) of every account that has a snapshot, by account id. */

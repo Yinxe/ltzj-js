@@ -1,7 +1,8 @@
 // What the game routes need from the game layer, and the error that carries an HTTP status.
 
 import type {
-  AccountDetail, ClaimInput, GameAccount, GameLogEntry, GameNotices, GameVersion, QrState, UserRole,
+  AccountCdkeyRedeemResult, AccountCdkeys, AccountDetail, ClaimInput, GameAccount, GameLogEntry, GameNotices,
+  GameVersion, QrState, RedeemCdkeysInput, UserRole,
 } from '../../shared/schemas.ts';
 
 /** The console user making the call: who owns the accounts, and whether they are an admin. */
@@ -41,6 +42,10 @@ export interface GameService {
   refresh(accountId: number, actor: GameActor): Promise<AccountDetail>;
   /** Claims one reward / action award / system mail with the client's own request, then refreshes. */
   claim(accountId: number, actor: GameActor, input: ClaimInput): Promise<AccountDetail>;
+  /** The account's CDKEY view: valid codes not yet used by it, and the codes it redeemed. */
+  accountCdkeys(accountId: number, actor: GameActor): AccountCdkeys;
+  /** Redeems one code or all valid unused ones as individual UpCmdCdKey requests; records only successes. */
+  redeemCdkeys(accountId: number, actor: GameActor, input: RedeemCdkeysInput): Promise<AccountCdkeyRedeemResult>;
   /** The CDN announcements; no login involved. */
   notices(): Promise<GameNotices>;
   version(): GameVersion;

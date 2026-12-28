@@ -86,7 +86,7 @@
 | 心跳 | `UpCmdHeartbeat`，10 秒一次，30 秒内 3 次没有响应判定超时。字段 `maxSysNoticeId, maxGiftMsgId, maxSysMsgId, lastBulletinId`（已收到的最大消息 id）、`pt = 0`、`someData`（`M.ts` 环形缓冲区里最近 5 个 `ns.n()` 返回值，后跟 `debug`、`skipAD` 两个标志）、`data1`（原生采集队列，未开采集时是空数组）、三个星系战开关（默认 `false`）。响应增量下发 `giftMsgs / sysMsgs / sysBulletin` |
 | 公告 | **不走协议**。`NoticeData` 从 CDN 拉 `https://wxmini-cdn.jj5agame.com/clover/notice/cfg_news_news.json`，按 `channel`（-1 全部 / 0 微信 / 1 App / 2 抖音 / 3 支付宝）、`device`（-1 全部 / 0 非 iOS / 1 iOS）和起止时间过滤，时间是服务器时区（UTC+8）。不需要登录 |
 | 扫码登录 | 不在游戏协议里，在原生 UG SDK 里，输出同样是 `loginResult`。已实现为 `@ltzj/wechat-qr`，流程见下一节 |
-| 兑换码 | 兑换是协议命令 `UpCmdCdKey`(109)：`CdKeyMgr.sendCdkeyRequestData` 用 `sendFront` 发 `CdKeyRequestData { cdkeyCode }`，`PopupCdKey.onBtnCdKeyClick` 把输入框的文本原样交出去（不去空白、不改大小写）。**最新的码不在游戏里**，由第三方在 RunJS 上手工维护，取回它已实现为 `@ltzj/cdkey`，见下文；功能层没有封装兑换这条命令 |
+| 兑换码 | 兑换是协议命令 `UpCmdCdKey`(109)：`CdKeyMgr.sendCdkeyRequestData` 用 `sendFront` 发 `CdKeyRequestData { cdkeyCode }`，`PopupCdKey.onBtnCdKeyClick` 把输入框的文本原样交出去（不去空白、不改大小写）。**最新的码不在游戏里**，由第三方在 RunJS 上手工维护，取回它已实现为 `@ltzj/cdkey`，见下文；功能层没有封装兑换这条命令，Web 控制台的账号 CDKEY 模块直接用 `protocol.front.send('UpCmdCdKey', …)` 逐个发送（自己模拟的并发抖动池，不走 `UpCmdMultiRequest`），见 README |
 
 其他登录变体都在 `UILogin.ts`：`UpCmdOwnLogin { account }`、`UpCmdWxMiniLogin { code }`、`UpCmdZfbMiniLogin`、`UpCmdDyMiniLogin`、`UpCmdDyMgAppLogin { code }`，响应都含 `openId`。`UpCmdOwnLogin` 在正式服是否放行没有验证。
 
@@ -347,7 +347,7 @@ game.telemetry.calls;                             // { ga, fp, gs }，默认全�
 | `packages/features/` | `@ltzj/features`：功能层与日志；`rewards.ts` / `unlock.ts` 是领取判定（真机 `RewardMgr` / `SystemUnlockMgr` 的规则），`src/generated/game-tables.ts` 是它读的配置表 | 跟踪 |
 | `packages/wechat-qr/` | `@ltzj/wechat-qr`：扫码登录 | 跟踪 |
 | `packages/cdkey/` | `@ltzj/cdkey`：最新兑换码，取自 RunJS 上的公开列表；`test/fixtures/project.json` 是 2026-12-26 的一份真实响应 | 跟踪 |
-| `apps/web/` | `@ltzj/web`：Web 控制台（Hono API + React 单进程）：账号（注册/登录/长期会话）与 `admin`/`user` 角色，游戏接入（扫码登录、完整真机后登录序列、游戏账号上线/下线/移除、玩家快照与奖励查看/按判定领取、CDN 公告、版本），概览页兑换码卡片（浏览器直连 RunJS + `localStorage`）；55 个 `node --test` 测试；README 的「Web 服务」 | 跟踪 |
+| `apps/web/` | `@ltzj/web`：Web 控制台（Hono API + React 单进程）：账号（注册/登录/长期会话）与 `admin`/`user` 角色，游戏接入（扫码登录、完整真机后登录序列、游戏账号上线/下线/移除、玩家快照与奖励查看/按判定领取、账号级 CDKEY 模块与服务端每 10 分钟维护的兑换码目录、CDN 公告、版本），概览页兑换码卡片（浏览器直连 RunJS + `localStorage`）；66 个 `node --test` 测试；README 的「Web 服务」 | 跟踪 |
 | `scripts/net/catalog.py` | 从主包和 `config/auto` 生成目录（JSON、TS 类型、表格） | 跟踪 |
 | `scripts/config/` | 解码游戏的二进制配置表，提取领取判定要用的表，见 [claims.md](claims.md) | 跟踪 |
 | `scripts/hotupdate/` | 应用线上热更（下载、校验、解包、解密），见 [hotupdate.md](hotupdate.md) | 跟踪 |
