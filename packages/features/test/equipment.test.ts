@@ -131,7 +131,66 @@ test('equipmentView: 最高品质显示 MAX 标识，战神装备带 mars 标识
   assert.match(mars?.name ?? '', /强袭斗士/);
 });
 
-test('planUpgradeStep: 自动挑经验溢出最小的材料，并模拟强到满级', () => {
+test('planUpgradeStep: 溢出超过 60% 时拒绝强化，且不会把装备当材料', () => {
+  const huge = GAME_TABLES.equipment.extras.find((entry) => entry.id === 15 && entry.star === 4 && entry.exp >= 100000);
+  assert.ok(huge);
+  const index = {
+    playerPo: { m1: 50000, m2: 0, pack_used: 2, pack_capability: 10 },
+    equips: [makeEquip({ id: 1001, quality: 200, level: 23, exp: 0 })],
+    items: [
+      { id: 2001, type: 6, sd_id: huge.id, quality: huge.star, level: huge.min, count: 1 },
+      // 即使背包里混进装备行，也不能当成强化材料
+      { id: 2002, type: 0, sd_id: 0, quality: 200, level: 23, exp: 0, state: 0, count: 1 },
+    ],
+  };
+  const plan = planUpgradeStep(GAME_TABLES, index, 1001);
+  assert.equal(plan.ok, false);
+  assert.match(plan.reason ?? '', /溢出超过 60%/);
+  const view = equipmentView(GAME_TABLES, index, 1);
+  assert.equal(view.equips[0]?.upgrade.available, false);
+  assert.match(view.equips[0]?.upgrade.reason ?? '', /溢出超过 60%/);
+  // 去掉大经验包后，背包里那件“装备行”不应该被当成材料
+  const noMaterial = planUpgradeStep(GAME_TABLES, { ...index, items: [index.items[1]!] }, 1001);
+  assert.equal(noMaterial.ok, false);
+  assert.match(noMaterial.reason ?? '', /没有可用的强化材料/);
+});
+
+test('planUpgradeStep: 大经验包会溢出时退回不溢出的小材料组合，并支持堆叠数量', () => {
+  const small = extraRow();
+  const huge = GAME_TABLES.equipment.extras.find((entry) => entry.id === 15 && entry.star === 4 && entry.exp >= 100000);
+  assert.ok(huge);
+  const stacked = {
+    playerPo: { m1: 50000, m2: 0, pack_used: 2, pack_capability: 10 },
+    equips: [makeEquip({ id: 1001, quality: 200, level: 23, exp: 0 })],
+    items: [{ id: 2001, type: 6, sd_id: small.id, quality: small.star, level: small.min, count: 5 }],
+  };
+  const plan = planUpgradeStep(GAME_TABLES, stacked, 1001);
+  assert.equal(plan.ok, true);
+  if (!plan.ok) return;
+  // 需要的经验很少，堆叠的同一材料按实际份数选 3 份（1234 × 3 = 3702，溢出 126）
+  assert.equal(plan.plan.refs.length, 1);
+  assert.equal(plan.plan.refs[0]?.num, 3);
+  applyUpgradeStep(GAME_TABLES, stacked, 1001, plan.plan);
+  assert.equal(stacked.items[0]?.count, 2);
+
+  const mixed = {
+    ...stacked,
+    playerPo: { ...stacked.playerPo },
+    equips: [makeEquip({ id: 1001, quality: 200, level: 23, exp: 0 })],
+    items: [
+      { id: 2001, type: 6, sd_id: small.id, quality: small.star, level: small.min, count: 2 },
+      { id: 2002, type: 6, sd_id: huge.id, quality: huge.star, level: huge.min, count: 1 },
+    ],
+  };
+  const safe = planUpgradeStep(GAME_TABLES, mixed, 1001);
+  assert.equal(safe.ok, true);
+  if (!safe.ok) return;
+  // 大经验包会严重溢出，只选两个小材料（2468 < 3576，不溢出）
+  assert.equal(safe.plan.exp, small.exp * 2);
+  assert.equal(safe.plan.waste, 0);
+});
+
+test('planUpgradeStep: 按客户端降序自动选材，并模拟强到满级', () => {
   const extra = extraRow();
   const items = Array.from({ length: 40 }, (_, i) => makeExtra(2001 + i, extra));
   const originalCount = items.length;

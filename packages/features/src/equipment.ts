@@ -299,6 +299,8 @@ export interface ConvertExchangePlan {
 export type PlanResult<T> = { ok: true; plan: T } | { ok: false; reason: string };
 
 const MAX_UPGRADE_MATERIALS = 5;
+/** 单批强化的经验溢出超过本次所需经验的 60% 就不强化，避免近满级时被大经验包浪费掉。 */
+const MAX_UPGRADE_WASTE_RATIO = 0.6;
 /** `ItemConvertType.ConstructExchange`。 */
 export const ITEM_CONVERT_CONSTRUCT = 2;
 /** 装备类型：战机 / 装甲 / 副武器 / 僚机。 */
@@ -604,76 +606,134 @@ function advanceExp(
   return { level: currentLevel, exp: currentExp };
 }
 
-function materialCandidates(tables: GameTables, index: unknown): { id: number; exp: number }[] {
-  const out: { id: number; exp: number }[] = [];
+function materialCandidates(tables: GameTables, index: unknown): { id: number; exp: number; count: number }[] {
+  const out: { id: number; exp: number; count: number }[] = [];
   for (const raw of itemRecords(index)) {
-    if (num(raw.type, -1) !== EXTRA_TYPE) continue;
+    const type = num(raw.type, -1);
+    // 强化只消耗消耗品里的经验材料，绝不把玩家的装备（类型 0~3）当成升级材料。
+    if (type !== EXTRA_TYPE || (EQUIP_TYPES as readonly number[]).includes(type)) continue;
     const id = num(raw.id, -1);
     if (id < 0) continue;
     const count = num(raw.count, num(raw.num, 1));
     if (count <= 0) continue;
     const exp = worthExpOf(tables, raw);
     if (exp <= 1) continue;
-    out.push({ id, exp });
+    out.push({ id, exp, count });
   }
   return out;
 }
 
-/** 在最多 `maxCount` 个材料中挑选总经验最接近 `needed` 的组合；足够时选择 >= needed 的最小和。 */
-function selectMaterials(candidates: { id: number; exp: number }[], needed: number, maxCount: number): number[] {
-  if (needed <= 0 || candidates.length === 0 || maxCount <= 0) return [];
-  const groups = new Map<number, number[]>();
+interface MaterialSelection {
+  ids: number[];
+  /** 只有会严重溢出的组合可选时，拒绝本次强化。 */
+  blocked: boolean;
+}
+
+interface MaterialUnit {
+  id: number;
+  exp: number;
+}
+
+/**
+ * 与客户端 `NBag.getAutoSelectUpgradeConsumeBagItems` 一致的材料自动选择逻辑。
+ * 客户端 `autoSortSelect` 默认 0（`ExpAutoSortType.Descending`），即优先大经验材料；
+ * 每批最多 `maxCount`（默认 5）份。
+ */
+function autoSelectUpgradeConsumables(
+  candidates: readonly { id: number; exp: number; count: number }[],
+  needExp: number,
+  maxCount: number,
+  ascending = false,
+): number[] {
+  if (needExp <= 0 || candidates.length === 0 || maxCount <= 0) return [];
+  const units: MaterialUnit[] = [];
   for (const candidate of candidates) {
-    const list = groups.get(candidate.exp) ?? [];
-    list.push(candidate.id);
-    groups.set(candidate.exp, list);
+    const copies = Math.min(candidate.count, maxCount);
+    for (let i = 0; i < copies; i++) units.push({ id: candidate.id, exp: candidate.exp });
   }
-  const values = [...groups.keys()].sort((left, right) => left - right);
-  const maxValue = values.at(-1) ?? 0;
-  const upper = needed + maxValue;
-  type State = { count: number; pick: Map<number, number> };
-  let states = new Map<number, State>();
-  states.set(0, { count: 0, pick: new Map() });
-  for (const value of values) {
-    const ids = groups.get(value) ?? [];
-    const limit = Math.min(ids.length, maxCount);
-    const next = new Map(states);
-    for (const [sum, state] of states) {
-      for (let k = 1; k <= limit && state.count + k <= maxCount; k++) {
-        const nextSum = sum + value * k;
-        if (nextSum > upper) continue;
-        const existing = next.get(nextSum);
-        if (existing === undefined || state.count + k < existing.count) {
-          const pick = new Map(state.pick);
-          pick.set(value, k);
-          next.set(nextSum, { count: state.count + k, pick });
-        }
+  units.sort((left, right) => (ascending ? left.exp - right.exp : right.exp - left.exp));
+  const m = maxCount;
+  let sum = 0;
+  for (let i = 0; i < units.length && i < m; i++) sum += units[i]?.exp ?? 0;
+
+  if (ascending) {
+    if (sum <= needExp) return units.slice(0, m).map((unit) => unit.id);
+    const picked: MaterialUnit[] = [];
+    let total = 0;
+    for (const unit of units) {
+      total += unit.exp;
+      picked.push(unit);
+      if (picked.length >= m || unit.exp + total > needExp) break;
+    }
+    return picked.map((unit) => unit.id);
+  }
+
+  if (sum <= needExp) return units.slice(0, m).map((unit) => unit.id);
+
+  const selected: MaterialUnit[] = [];
+  const remaining = [...units];
+  let total = 0;
+  for (let i = 0; i < remaining.length; i++) {
+    const unit = remaining[i];
+    if (unit === undefined) continue;
+    if (total + unit.exp > needExp) continue;
+    total += unit.exp;
+    selected.push(unit);
+    remaining.splice(i, 1);
+    i--;
+    if (selected.length >= m) break;
+  }
+  let overflowFilled = false;
+  while (total < needExp && selected.length < m && remaining.length > 0) {
+    const unit = remaining.pop();
+    if (unit === undefined) break;
+    total += unit.exp;
+    selected.push(unit);
+    overflowFilled = true;
+  }
+  if (selected.length >= 2) selected.sort((left, right) => right.exp - left.exp);
+  if (overflowFilled && total > needExp) {
+    for (let i = 0; i < selected.length; i++) {
+      const unit = selected[i];
+      if (unit === undefined) continue;
+      if (total - unit.exp >= needExp) {
+        total -= unit.exp;
+        selected.splice(i, 1);
+        i--;
       }
     }
-    states = next;
   }
-  let bestSum: number | undefined;
-  for (const sum of states.keys()) {
-    if (sum <= 0) continue;
-    if (bestSum === undefined) {
-      bestSum = sum;
-      continue;
-    }
-    if (sum >= needed) {
-      if (bestSum < needed || sum < bestSum) bestSum = sum;
-    } else if (bestSum < needed && sum > bestSum) {
-      bestSum = sum;
-    }
-  }
-  if (bestSum === undefined) return [];
-  const pick = states.get(bestSum)?.pick;
-  if (pick === undefined) return [];
-  const selected: number[] = [];
-  for (const [value, count] of pick) {
-    const ids = groups.get(value) ?? [];
-    selected.push(...ids.slice(0, count));
-  }
-  return selected;
+  return selected.map((unit) => unit.id);
+}
+
+function selectionExp(ids: readonly number[], candidates: readonly { id: number; exp: number; count: number }[]) {
+  const expById = new Map(candidates.map((candidate) => [candidate.id, candidate.exp]));
+  return ids.reduce((sum, id) => sum + (expById.get(id) ?? 0), 0);
+}
+
+/**
+ * 以客户端自动选择为主；如果客户端会选到溢出超过 60% 的经验包，
+ * 则排除会单独超出所需经验的材料后按同一规则重选，仍溢出/无可选则拒绝本次强化。
+ */
+function selectMaterials(
+  candidates: readonly { id: number; exp: number; count: number }[],
+  needed: number,
+  maxCount: number,
+): MaterialSelection {
+  if (needed <= 0 || candidates.length === 0 || maxCount <= 0) return { ids: [], blocked: false };
+  const picked = autoSelectUpgradeConsumables(candidates, needed, maxCount);
+  if (picked.length === 0) return { ids: [], blocked: false };
+  const pickedExp = selectionExp(picked, candidates);
+  const waste = pickedExp >= needed ? pickedExp - needed : 0;
+  if (waste <= needed * MAX_UPGRADE_WASTE_RATIO) return { ids: picked, blocked: false };
+
+  const safeCandidates = candidates.filter((candidate) => candidate.exp <= needed);
+  const safePicked = autoSelectUpgradeConsumables(safeCandidates, needed, maxCount);
+  if (safePicked.length === 0) return { ids: [], blocked: true };
+  const safeExp = selectionExp(safePicked, safeCandidates);
+  const safeWaste = safeExp >= needed ? safeExp - needed : 0;
+  if (safeWaste > needed * MAX_UPGRADE_WASTE_RATIO) return { ids: [], blocked: true };
+  return { ids: safePicked, blocked: false };
 }
 
 function coinsAndDiamonds(index: unknown): { coins: number; diamonds: number; po: Record<string, unknown> } {
@@ -770,7 +830,8 @@ export function equipmentView(tables: GameTables, index: unknown, now: number): 
   const used = num(po.pack_used, 0);
   const capacity = num(po.pack_capability, 0);
   const materials = materialCandidates(tables, index);
-  const materialExpTotal = materials.reduce((sum, entry) => sum + entry.exp, 0);
+  const materialCount = materials.reduce((sum, entry) => sum + entry.count, 0);
+  const materialExpTotal = materials.reduce((sum, entry) => sum + entry.exp * entry.count, 0);
   const splitBatchRows = tables.equipment.splitBatch;
   const equips: EquipView[] = [];
 
@@ -783,9 +844,13 @@ export function equipmentView(tables: GameTables, index: unknown, now: number): 
     let upgradeReason: string | undefined;
     if (parsed.level >= maxLevel) upgradeReason = '等级已满';
     else if (formula === undefined) upgradeReason = '配置表里缺少强化公式';
-    else if (materials.length === 0) upgradeReason = '没有可用的强化材料';
-    else if (materials.length > 0 && coinPerMaterial > 0 && coins < coinPerMaterial)
+    else if (materialCount === 0) upgradeReason = '没有可用的强化材料';
+    else if (coinPerMaterial > 0 && coins < coinPerMaterial)
       upgradeReason = `金币不足（每个材料需要 ${coinPerMaterial}）`;
+    else {
+      const check = planUpgradeStep(tables, index, parsed.id);
+      if (!check.ok) upgradeReason = check.reason;
+    }
     const toMaxExp = expToMax(tables, parsed.tier, parsed.level, parsed.exp, maxLevel);
 
     let advanceView: EquipAdvanceView;
@@ -881,7 +946,7 @@ export function equipmentView(tables: GameTables, index: unknown, now: number): 
         expNeed: parsed.expNeed,
         toMaxExp,
         coinPerMaterial,
-        materialCount: materials.length,
+        materialCount,
         materialExpTotal,
       },
       advance: advanceView,
@@ -1139,19 +1204,24 @@ export function planUpgradeStep(tables: GameTables, index: unknown, targetId: nu
   const { coins } = coinsAndDiamonds(index);
   const coinPer = formula.needsM1;
   const affordable = coinPer > 0 ? Math.floor(coins / coinPer) : MAX_UPGRADE_MATERIALS;
-  const maxCount = Math.min(MAX_UPGRADE_MATERIALS, affordable, candidates.length);
+  const availableCount = candidates.reduce((sum, entry) => sum + entry.count, 0);
+  const maxCount = Math.min(MAX_UPGRADE_MATERIALS, affordable, availableCount);
   if (affordable <= 0) return { ok: false, reason: `金币不足（每个材料需要 ${coinPer}）` };
-  const materialIds = selectMaterials(candidates, needed, maxCount);
-  if (materialIds.length === 0) return { ok: false, reason: '没有可用的强化材料' };
+  const selection = selectMaterials(candidates, needed, maxCount);
+  if (selection.blocked) return { ok: false, reason: '本次强化会溢出超过 60% 经验，已停止' };
+  if (selection.ids.length === 0) return { ok: false, reason: '没有可用的强化材料' };
   const byId = new Map(candidates.map((entry) => [entry.id, entry]));
+  const rawById = new Map(itemRecords(index).map((entry) => [num(entry.id, -1), entry]));
+  const counts = new Map<number, number>();
+  for (const id of selection.ids) counts.set(id, (counts.get(id) ?? 0) + 1);
   const refs: EquipItemInput[] = [];
   let totalExp = 0;
-  for (const id of materialIds) {
-    const rawItem = itemRecords(index).find((entry) => num(entry.id, -1) === id);
+  for (const [id, take] of counts) {
+    const rawItem = rawById.get(id);
     if (rawItem === undefined) continue;
     const exp = byId.get(id)?.exp ?? 0;
-    totalExp += exp;
-    refs.push(itemRefOf(rawItem, 1));
+    totalExp += exp * take;
+    refs.push(itemRefOf(rawItem, take));
   }
   if (refs.length === 0) return { ok: false, reason: '没有可用的强化材料' };
   const after = advanceExp(tables, parsed.tier, parsed.level, parsed.exp, totalExp, parsed.maxLevel);
