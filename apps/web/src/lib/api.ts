@@ -6,6 +6,7 @@ import type {
   AccountCdkeys,
   AccountDetail,
   AccountGuild,
+  AccountEquipment,
   AccountSweep,
   AuthResult,
   ClaimInput,
@@ -28,6 +29,8 @@ import type {
   RegisterInput,
   RequestCodeResult,
   ServerEvent,
+  EquipmentActionInput,
+  EquipmentActionOutcome,
   SweepActionInput,
   SweepActionOutcome,
   User,
@@ -130,5 +133,9 @@ export const api = {
     accountSweep: (id: number): Promise<AccountSweep> => request<AccountSweep>(`/api/game/accounts/${id}/sweep`),
     sweepAction: (id: number, input: SweepActionInput): Promise<SweepActionOutcome> =>
       postJson<SweepActionOutcome>(`/api/game/accounts/${id}/sweep/action`, input),
+    accountEquipment: (id: number): Promise<AccountEquipment> =>
+      request<AccountEquipment>(`/api/game/accounts/${id}/equipment`),
+    equipmentAction: (id: number, input: EquipmentActionInput): Promise<EquipmentActionOutcome> =>
+      postJson<EquipmentActionOutcome>(`/api/game/accounts/${id}/equipment/action`, input),
   },
 };

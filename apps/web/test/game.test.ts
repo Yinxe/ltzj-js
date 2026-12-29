@@ -21,11 +21,13 @@ import type {
   AccountCdkeyRedeemResult,
   AccountCdkeys,
   AccountDetail,
+  AccountEquipment,
   AccountEventData,
   AccountGuild,
   AccountSweep,
   ApiError,
   AuthResult,
+  EquipmentActionOutcome,
   GameAccount,
   GameAccountsResult,
   GameLogEntry,
@@ -1323,6 +1325,8 @@ test('anonymous callers are refused on the account and QR routes', async () => {
     ['GET', '/api/game/accounts/1/guild'],
     ['POST', '/api/game/accounts/1/guild/refresh'],
     ['POST', '/api/game/accounts/1/guild/action'],
+    ['GET', '/api/game/accounts/1/equipment'],
+    ['POST', '/api/game/accounts/1/equipment/action'],
   ];
   for (const [method, url] of endpoints) {
     const reply = await h.call<ApiError>(method, url);
@@ -1749,6 +1753,12 @@ test('route errors from any GameService become their status and message', async 
     },
     sweepAction: async () => {
       throw new GameError(409, '账号不在线，先上线再扫荡');
+    },
+    accountEquipment: () => {
+      throw new GameError(404, 'missing');
+    },
+    equipmentAction: async () => {
+      throw new GameError(409, '账号不在线，先上线再操作装备');
     },
     notices: async () => {
       throw new GameError(502, '公告获取失败：x');
@@ -4095,4 +4105,248 @@ test('friend energy: one-click collect and return uses UpCmdGiveAndGainAllFriend
     1,
     'no request is sent when nothing can be received or sent',
   );
+});
+
+test('account equipment: view plus upgrade, advance, sell, split, mix and convert follow client rules', async () => {
+  const h = setup();
+  const owner = await h.register('equipment@qq.com');
+  const extra = GAME_TABLES.equipment.extras.find((row) => row.exp >= 2 && row.max === row.min);
+  assert.ok(extra);
+  const advance = GAME_TABLES.equipment.advance.find((row) => row.evolution === 1 && row.quality === 200);
+  assert.ok(advance);
+  const splitRow = GAME_TABLES.equipment.splits.find(
+    (row) => row.sortId === 0 && row.itemId === 0 && row.starId === 401,
+  );
+  assert.ok(splitRow);
+  const convertExp = GAME_TABLES.equipment.convertExp.find((row) => row.tabType === 0 && row.cost[0]?.[1] === 13);
+  assert.ok(convertExp);
+  const convertCost = convertExp.cost[0]!;
+  const exchange = GAME_TABLES.equipment.convert[0];
+  assert.ok(exchange);
+  const exchangeCondition = exchange.condition[0]!;
+  const index = h.net.state.index;
+  index.playerPo = {
+    ...(index.playerPo as Record<string, unknown>),
+    m1: 100_000,
+    m2: 1_000,
+    pack_used: 10,
+    pack_capability: 500,
+  };
+  index.itemConvertLimit = 40;
+  index.itemConvertDelLimit = 150;
+  index.equips = [
+    { id: 1001, type: 0, sd_id: 0, quality: 200, level: 0, exp: 0, state: 1 },
+    { id: 1010, type: 0, sd_id: 0, quality: 200, level: advance.needsLevel, exp: 0, state: 0 },
+    { id: 1003, type: 0, sd_id: 0, quality: 401, level: splitRow.minLevel, exp: 0, state: 0 },
+    { id: 1004, type: 0, sd_id: 0, quality: 401, level: splitRow.minLevel, exp: 0, state: 0 },
+    { id: 1101, type: 1, sd_id: 0, quality: 200, level: 0, exp: 0, state: 0 },
+    { id: 1102, type: 2, sd_id: 0, quality: 200, level: 0, exp: 0, state: 0 },
+    { id: 1103, type: 3, sd_id: 0, quality: 200, level: 0, exp: 0, state: 0 },
+    { id: 1104, type: 0, sd_id: 1, quality: 200, level: 0, exp: 0, state: 0 },
+  ];
+  const items: Array<Record<string, unknown>> = [
+    ...Array.from({ length: 40 }, (_, i) => ({
+      id: 2001 + i,
+      type: 6,
+      sd_id: extra.id,
+      quality: extra.star,
+      level: extra.min,
+      count: 1,
+    })),
+    ...advance.specialConsume.map(([type, id, num, level, star], i) => ({
+      id: 3001 + i,
+      type,
+      sd_id: id,
+      quality: star,
+      level,
+      count: num + 2,
+    })),
+    ...Array.from({ length: convertCost[2] * 2 }, (_, i) => ({
+      id: 4001 + i,
+      type: convertCost[0],
+      sd_id: convertCost[1],
+      quality: convertCost[4],
+      level: convertCost[3],
+      count: 1,
+    })),
+    {
+      id: 4101,
+      type: exchangeCondition[0],
+      sd_id: exchangeCondition[1],
+      quality: exchangeCondition[4],
+      level: exchangeCondition[3],
+      count: 3,
+    },
+  ];
+  index.items = items;
+
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
+
+  const view = await h.call<AccountEquipment>('GET', `/api/game/accounts/${accountId}/equipment`, owner.cookie);
+  assert.equal(view.status, 200);
+  const equipped = view.body.equips.find((equip) => equip.id === 1001);
+  assert.equal(equipped?.name, '突击零式');
+  assert.equal(equipped?.equipped, true);
+  assert.equal(equipped?.maxLevel, 24);
+  assert.equal(equipped?.upgrade.available, true);
+  assert.equal(view.body.slots.length, 4);
+  assert.equal(view.body.slots[0]?.equip?.id, 1001);
+  assert.ok((equipped?.icon ?? '') !== '');
+  const advanceTarget = view.body.equips.find((equip) => equip.id === 1010);
+  assert.equal(advanceTarget?.advance.available, true);
+  const stacked = view.body.materials.find((item) => item.itemId === extra.id);
+  assert.ok(stacked !== undefined, '同属性同价值的材料堆叠展示');
+  assert.ok(stacked.count >= 40);
+  assert.ok((view.body.mix.find((recipe) => recipe.mixType === 1)?.eligible ?? 0) >= 5);
+  assert.equal(view.body.convertExp.exp.find((recipe) => recipe.id === convertExp.id)?.conversions, 2);
+  assert.equal(view.body.convertExchange.find((row) => row.id === exchange.id)?.maxCount, 3);
+
+  // 不能出售已装备的装备，且不会发送请求
+  const beforeRefused = h.net.requests.length;
+  const refused = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/equipment/action`, owner.cookie, {
+    kind: 'sell',
+    itemIds: [1001],
+  });
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /已装备/);
+  assert.equal(h.net.requests.length, beforeRefused);
+
+  // 强化：自动选材，每批最多 5 个材料，并重读 UpCmdIndex
+  const beforeUpgrade = h.net.requests.length;
+  const upgraded = await h.call<EquipmentActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/equipment/action`,
+    owner.cookie,
+    { kind: 'upgrade', targetId: 1001 },
+  );
+  assert.equal(upgraded.status, 200);
+  assert.equal(upgraded.body.ok, true);
+  assert.ok((upgraded.body.steps ?? 0) >= 1);
+  const upgradeRequests = h.net.requests.slice(beforeUpgrade).filter((request) => request.name === 'UpCmdUpgrade');
+  assert.ok(upgradeRequests.length >= 1);
+  for (const request of upgradeRequests) {
+    assert.equal(request.body.id, 1001);
+    const ids = request.body.ids as Array<Record<string, number>>;
+    assert.ok(ids.length >= 1 && ids.length <= 5);
+    for (const ref of ids) assert.equal(ref.num, 1);
+  }
+  assert.ok(
+    h.net.requests.slice(beforeUpgrade).some((request) => request.name === 'UpCmdIndex'),
+    '强化后重读索引',
+  );
+
+  // 一键强化：先强化，满级后可进阶时继续进阶（这里 1010 已满级，直接进阶）
+  const beforeAuto = h.net.requests.length;
+  const auto = await h.call<EquipmentActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/equipment/action`,
+    owner.cookie,
+    { kind: 'autoUpgrade', targetId: 1010 },
+  );
+  assert.equal(auto.status, 200);
+  assert.equal(auto.body.ok, true);
+  assert.ok((auto.body.steps ?? 0) >= 1);
+  const autoCalls = h.net.requests.slice(beforeAuto).map((request) => request.name);
+  assert.ok(autoCalls.includes('UpCmdAdvance'));
+  const advanceRequest = h.net.requests.slice(beforeAuto).find((request) => request.name === 'UpCmdAdvance');
+  assert.ok(advanceRequest);
+  assert.equal(advanceRequest.body.id, 1010);
+  assert.equal(advanceRequest.body.index, 1);
+  assert.ok(Array.isArray(advanceRequest.body.ids) && advanceRequest.body.ids.length > 0);
+
+  // 单个进阶
+  const beforeAdvance = h.net.requests.length;
+  const advanceOnly = await h.call<EquipmentActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/equipment/action`,
+    owner.cookie,
+    { kind: 'advance', targetId: 1010 },
+  );
+  assert.equal(advanceOnly.status, 200);
+  assert.equal(advanceOnly.body.ok, true);
+  assert.ok(h.net.requests.slice(beforeAdvance).some((request) => request.name === 'UpCmdAdvance'));
+
+  // 出售消耗品
+  const beforeSell = h.net.requests.length;
+  const sold = await h.call<EquipmentActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/equipment/action`,
+    owner.cookie,
+    { kind: 'sell', itemIds: [2001] },
+  );
+  assert.equal(sold.status, 200);
+  assert.equal(sold.body.ok, true);
+  const sellRequest = h.net.requests.slice(beforeSell).find((request) => request.name === 'UpCmdSell');
+  assert.ok(sellRequest);
+  const sellIds = sellRequest.body.ids as Array<Record<string, number>>;
+  assert.deepEqual(sellIds, [{ id: 2001, type: 6, sd_id: extra.id, quality: extra.star, level: extra.min, num: 1 }]);
+
+  // 单件分解与批量分解
+  const beforeSplit = h.net.requests.length;
+  const split = await h.call<EquipmentActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/equipment/action`,
+    owner.cookie,
+    { kind: 'split', targetId: 1003 },
+  );
+  assert.equal(split.body.ok, true);
+  const splitRequest = h.net.requests.slice(beforeSplit).find((request) => request.name === 'UpCmdSplit');
+  assert.deepEqual(splitRequest?.body, { ...splitRequest?.body, id: 1003 });
+  const beforeBatch = h.net.requests.length;
+  const batch = await h.call<EquipmentActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/equipment/action`,
+    owner.cookie,
+    { kind: 'batchSplit', itemIds: [1003, 1004] },
+  );
+  assert.equal(batch.body.ok, true);
+  const batchRequest = h.net.requests.slice(beforeBatch).find((request) => request.name === 'UpCmdBatchSplit');
+  assert.deepEqual(batchRequest?.body.ids, [1003, 1004]);
+
+  // 合成
+  const beforeMix = h.net.requests.length;
+  const mix = await h.call<EquipmentActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/equipment/action`,
+    owner.cookie,
+    { kind: 'mix', mixType: 1 },
+  );
+  assert.equal(mix.body.ok, true);
+  const mixRequest = h.net.requests.slice(beforeMix).find((request) => request.name === 'UpCmdMix');
+  assert.equal(mixRequest?.body.id, 1);
+  const mixIds = mixRequest?.body.ids as Array<Record<string, number>>;
+  assert.equal(mixIds.length, 5);
+
+  // 道具转换 / 经验合并（按配方 tabType 发送 type，并带 items[{ id, ids }]）
+  const beforeConvert = h.net.requests.length;
+  const converted = await h.call<EquipmentActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/equipment/action`,
+    owner.cookie,
+    { kind: 'convertExp', recipeId: convertExp.id },
+  );
+  assert.equal(converted.body.ok, true);
+  const convertRequest = h.net.requests.slice(beforeConvert).find((request) => request.name === 'UpCmdItemConvert');
+  assert.ok(convertRequest);
+  assert.equal(convertRequest.body.type, convertExp.tabType);
+  const groups = convertRequest.body.items as Array<{ id: number; ids: Array<Record<string, number>> }>;
+  assert.equal(groups[0]?.id, convertExp.id);
+  assert.equal(groups[0]?.ids.length, convertCost[2] * 2);
+
+  // 构造交换（type = 2）
+  const beforeExchange = h.net.requests.length;
+  const exchanged = await h.call<EquipmentActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/equipment/action`,
+    owner.cookie,
+    { kind: 'convertExchange', convertId: exchange.id },
+  );
+  assert.equal(exchanged.body.ok, true);
+  const exchangeRequest = h.net.requests.slice(beforeExchange).find((request) => request.name === 'UpCmdItemConvert');
+  assert.ok(exchangeRequest);
+  assert.equal(exchangeRequest.body.type, 2);
+  const exchangeGroups = exchangeRequest.body.items as Array<{ id: number; ids: Array<Record<string, number>> }>;
+  assert.equal(exchangeGroups[0]?.id, exchange.id);
+  assert.equal(exchangeGroups[0]?.ids[0]?.num, 3);
 });

@@ -36,6 +36,7 @@
  *   signs         签到奖励：`cfg_newbie-bonus_data`（新手 7 日签到）、`cfg_daily-bonus_data`
  *                 （每日累计签到）与 `cfg_daily-bonus_total`（累计天数宝箱）
  *   itemNames     道具名称：`cfg_item-cfg_attr` 的类型名，以及各 `item<Type>Data` 表的名称行
+ *   equipment     装备强化 / 进阶 / 分解 / 合成 / 道具转换规则表
  *
  * 这里不访问任何服务器。热更新后再次运行（见 `scripts/hotupdate/apply.mjs`）。
  */
@@ -158,6 +159,25 @@ const itemRef = (item) => {
   return [item.type, item.id, item.num, item.level ?? 0, item.star ?? 0];
 };
 const itemRefs = (items) => (Array.isArray(items) ? items.map(itemRef).filter((ref) => ref !== undefined) : []);
+/** `specialConsume` / `splitBagItems` / `resultStr` 的 `"sort,id,star,level,num;..."` 格式 → `ItemRef` 列表。 */
+const itemRefsFromString = (text, aggregate = true) => {
+  const out = [];
+  for (const part of String(text ?? '').split(';')) {
+    const fields = part.split(',').map((piece) => Number.parseInt(piece.trim(), 10));
+    if (fields.length < 5 || !fields.every(Number.isFinite)) continue;
+    const [sortId, itemId, star, level, num] = fields;
+    if (aggregate) out.push([sortId, itemId, num, level, star]);
+    else for (let count = 0; count < num; count++) out.push([sortId, itemId, 1, level, star]);
+  }
+  return out;
+};
+const numberList = (text) =>
+  String(text ?? '')
+    .split(',')
+    .map((piece) => piece.trim())
+    .filter((piece) => piece !== '')
+    .map((piece) => Number.parseInt(piece, 10))
+    .filter((value) => Number.isFinite(value));
 
 /** 关卡 `prizeParams`（`{ typeID, itemID, star, level }`）→ 展示用的 `ItemRef`（数量 1）。 */
 const prizeRefs = (items) =>
@@ -493,6 +513,15 @@ const main = () => {
     'itemWheelData',
     'itemWingmanData',
     'itemWingmanSkinData',
+    'itemCfgUpgradeData',
+    'itemCfgAdvanceData',
+    'itemSplitData',
+    'itemSplitBatchSelect',
+    'itemMixConsumeData',
+    'itemMixRequireData',
+    'itemConvertExpData',
+    'itemConvertData',
+    'marsData',
   ];
   const wanted = new Set(tableNames);
   const tables = Object.fromEntries(tableNames.map((name) => [name, undefined]));
@@ -563,18 +592,156 @@ const main = () => {
   const itemTypes = Object.fromEntries(
     rows(tables.itemCfgAttrData).map((row) => [String(row.id), String(row.cName ?? row.name ?? '')]),
   );
+  const itemCaps = Object.fromEntries(
+    rows(tables.itemCfgAttrData).map((row) => [
+      String(row.id),
+      {
+        sell: row.canSell === true,
+        use: row.canUse === true,
+        upgrade: row.canUpgrade === true,
+        advance: row.canAdvance === true,
+        stack: row.canStack === true,
+      },
+    ]),
+  );
   const capitalize = (text) => String(text ?? '').replace(/^./, (ch) => ch.toUpperCase());
+  // 战神装备：客户端 NItemData.setMarsID 用 item.marsId 对照 marsData.id，命中即为战神装备。
+  const marsIds = new Set(rows(tables.marsData).map((row) => Number(row.id ?? -1)));
   const itemNames = Object.fromEntries(
     rows(tables.itemCfgAttrData)
       .map((row) => {
         const table = tables[`item${capitalize(row.name)}Data`];
         const entries = rows(table)
-          .map((item) => [item.id, item.quality ?? 0, item.startLevel ?? 0, item.level ?? 0, stripTags(item.name)])
+          .map((item) => [
+            item.id,
+            item.quality ?? 0,
+            item.startLevel ?? 0,
+            item.level ?? 0,
+            stripTags(item.name),
+            item.evolution ?? 0,
+            String(item.icon ?? ''),
+            Number(item.rarity ?? 0),
+            marsIds.has(Number(item.marsId ?? -1)),
+          ])
           .filter((entry) => entry[4] !== '');
         return [String(row.id), entries];
       })
       .filter(([, entries]) => entries.length > 0),
   );
+  const equipStats = Object.fromEntries(
+    [
+      [0, tables.itemEngineData],
+      [1, tables.itemArmorData],
+      [2, tables.itemWeaponData],
+      [3, tables.itemWingmanData],
+    ].map(([type, table]) => [
+      String(type),
+      rows(table).map((row) => [
+        row.id ?? 0,
+        row.quality ?? 0,
+        row.startLevel ?? 0,
+        row.level ?? 0,
+        row.attack ?? 0,
+        row.attackUp ?? 0,
+        row.hp ?? 0,
+        row.hpUp ?? 0,
+        row.scoreAdd ?? 0,
+        row.scoreAddRate ?? 0,
+        String(row.skillName ?? ''),
+      ]),
+    ]),
+  );
+  const equipment = {
+    upgrade: Object.fromEntries(
+      [0, 1, 2, 3, 4]
+        .map((quality) => [
+          String(quality),
+          rows(tables.itemCfgUpgradeData)
+            .filter((row) => Number(row.quality) === quality)
+            .sort((left, right) => Number(left.level) - Number(right.level))
+            .map((row) => ({
+              level: row.level ?? 0,
+              needsExp: row.needsExp ?? 0,
+              needsM1: row.needsM1 ?? 0,
+              offerExp: row.offerExp ?? 0,
+              offerM1: row.offerM1 ?? 0,
+            })),
+        ])
+        .filter(([, list]) => list.length > 0),
+    ),
+    advance: rows(tables.itemCfgAdvanceData).map((row) => ({
+      evolution: row.evolution ?? 0,
+      quality: row.quality ?? 0,
+      star: row.star ?? 0,
+      breakThrough: row.breakThrough ?? 0,
+      needsLevel: row.needsLevel ?? 0,
+      newQuality: row.newQuality ?? -1,
+      newLevel: row.newLevel ?? -1,
+      materialCnt: row.materialCnt ?? 0,
+      materialQuality: row.materialQuality ?? 0,
+      materialLevel: row.materialLevel ?? 0,
+      specialConsume: itemRefsFromString(row.specailMaterial),
+      needsM1: row.needsM1 ?? 0,
+      needsM2: row.needsM2 ?? 0,
+    })),
+    splits: rows(tables.itemSplitData).map((row) => {
+      const [sortId, itemId, starId] = numberList(row.splitEquip);
+      return {
+        sortId: sortId ?? 0,
+        itemId: itemId ?? 0,
+        starId: starId ?? 0,
+        minLevel: row.minLevel ?? 0,
+        maxLevel: row.maxLevel ?? 0,
+        costMoney: row.costMoney ?? 0,
+        costRmb: row.costRmb ?? 0,
+        items: itemRefsFromString(row.splitBagItems),
+      };
+    }),
+    splitBatch: rows(tables.itemSplitBatchSelect).map((row) => ({
+      quality: row.quality ?? 0,
+      maxSelectCount: row.maxSelectCount ?? 0,
+    })),
+    mix: {
+      requires: rows(tables.itemMixRequireData).map((row) => ({
+        requireId: row.requireID ?? 0,
+        starId: row.starID ?? 0,
+        sortIds: numberList(row.sortIDs),
+        itemIds: numberList(row.itemIDs),
+      })),
+      consumes: rows(tables.itemMixConsumeData).map((row) => ({
+        mixType: row.mixType ?? 0,
+        costItemCount: row.costItemCount ?? 0,
+        costMoney: row.costMoney ?? 0,
+        costRmb: row.costRmb ?? 0,
+        requireIds: numberList(row.requireStr),
+        upId: row.upId ?? 0,
+        result: itemRefsFromString(row.resultStr)[0] ?? null,
+      })),
+    },
+    convertExp: rows(tables.itemConvertExpData).map((row) => ({
+      id: row.id ?? 0,
+      sortId: row.sortId ?? 0,
+      tabType: row.tabType ?? 0,
+      cost: itemRefs(row.costItem),
+      result: itemRefs(row.newItem),
+    })),
+    convert: rows(tables.itemConvertData).map((row) => ({
+      id: row.id ?? 0,
+      type: row.type ?? 0,
+      condition: itemRefs(row.condition),
+      reward: itemRefs(row.reward),
+    })),
+    extras: rows(tables.itemExtraData).map((row) => ({
+      id: row.id ?? 0,
+      star: row.quality ?? 0,
+      min: row.startLevel ?? 0,
+      max: row.level ?? 0,
+      exp: row.exp ?? 0,
+      sale: row.sale ?? 0,
+      quickSale: Number(row.quickSale) === 1,
+    })),
+  };
+
   const storeRow = (id) => rows(tables.storeData).find((entry) => Number(entry.id) === Number(id));
   const storeName = (id) => String(storeRow(id)?.compensationName ?? '').trim();
   /** 7 日战令的名称取自对应商店名，去掉价格与「高级/豪华补给」后缀（如「桂月共此时高级补给（68元）」→「桂月共此时」）。 */
@@ -752,7 +919,10 @@ const main = () => {
         ]),
     ),
     itemTypes,
+    itemCaps,
     itemNames,
+    equipStats,
+    equipment,
     idle: Object.fromEntries(rows(tables.idleBonusValue).map((row) => [row.id, parseInt(row.value, 10) || 0])),
     privilege: {
       cards: Object.fromEntries(rows(tables.privilegeCardData).map((row) => [row.cardId, row.privileges ?? []])),

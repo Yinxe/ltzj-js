@@ -4,12 +4,15 @@ import type {
   AccountCdkeyRedeemResult,
   AccountCdkeys,
   AccountDetail,
+  AccountEquipment,
   AccountGuild,
   AccountSweep,
   ClaimInput,
   GameAccount,
   GameLogEntry,
   GameNotices,
+  EquipmentActionInput,
+  EquipmentActionOutcome,
   GameVersion,
   GuildActionInput,
   GuildActionOutcome,
@@ -69,6 +72,10 @@ export interface GameService {
   accountSweep(accountId: number, actor: GameActor): AccountSweep;
   /** 普通/英雄关卡扫荡（`UpCmdSweep`）或 BOSS 模式扫荡（`UpCmdBossSweep`）。 */
   sweepAction(accountId: number, actor: GameActor, input: SweepActionInput): Promise<SweepActionOutcome>;
+  /** 账号的背包 / 装备视图：装备强化、进阶、出售、分解、合成与转换。 */
+  accountEquipment(accountId: number, actor: GameActor): AccountEquipment;
+  /** 强化 / 进阶 / 出售 / 分解 / 合成 / 道具转换。 */
+  equipmentAction(accountId: number, actor: GameActor, input: EquipmentActionInput): Promise<EquipmentActionOutcome>;
   /** CDN 公告；无需登录。 */
   notices(): Promise<GameNotices>;
   version(): GameVersion;

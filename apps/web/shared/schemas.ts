@@ -3,6 +3,7 @@
 
 import type { Expiry, Reward } from '@ltzj/cdkey';
 import type {
+  AccountEquipment,
   AccountGuild,
   AccountSweep,
   AccountFriendEnergy,
@@ -374,6 +375,31 @@ export type {
   GuildActionCheck,
 } from '@ltzj/features';
 export type {
+  AccountEquipment,
+  AdvanceStepPlan,
+  BatchSplitPlan,
+  ConvertExchangePlan,
+  ConvertExchangeView,
+  ConvertExpPlan,
+  ConvertExpRecipeView,
+  EquipActionCheck,
+  EquipAdvanceView,
+  EquipItemInput,
+  EquipMaterialView,
+  EquipSlotView,
+  EquipSplitItemView,
+  EquipSplitView,
+  EquipUpgradeView,
+  EquipView,
+  MixPlan,
+  MixRecipeView,
+  PlanResult,
+  SellPlan,
+  SellableItemView,
+  SplitPlan,
+  UpgradeStepPlan,
+} from '@ltzj/features';
+export type {
   AccountSweep,
   BossSweepStageView,
   BossSweepView,
@@ -622,4 +648,58 @@ export interface SweepActionOutcome {
   state?: number;
   /** 操作后的扫荡视图（被拒绝时不变）。 */
   sweep: AccountSweep;
+}
+
+// ── 账号装备（equipment） ──────────────────────────────────────────────────────
+
+/** `POST /api/game/accounts/:id/equipment/action`. */
+export const equipmentActionInput = z.discriminatedUnion('kind', [
+  /** 强化到当前品质满级（普通 `UpCmdUpgrade`，自动挑经验材料）。 */
+  z.object({ kind: z.literal('upgrade'), targetId: z.number().int().positive() }),
+  /** 一键强化：按规则先强化，满级且材料足够时自动进阶，再继续强化。 */
+  z.object({ kind: z.literal('autoUpgrade'), targetId: z.number().int().positive() }),
+  /** 进阶一次（`UpCmdAdvance`）。 */
+  z.object({ kind: z.literal('advance'), targetId: z.number().int().positive() }),
+  /** 出售选中的装备 / 消耗品（`UpCmdSell`）。 */
+  z.object({
+    kind: z.literal('sell'),
+    itemIds: z.array(z.number().int().positive()).min(1).max(200),
+  }),
+  /** 分解一件装备（`UpCmdSplit`）。 */
+  z.object({ kind: z.literal('split'), targetId: z.number().int().positive() }),
+  /** 批量分解同品质装备（`UpCmdBatchSplit`）。 */
+  z.object({
+    kind: z.literal('batchSplit'),
+    itemIds: z.array(z.number().int().positive()).min(1).max(200),
+  }),
+  /** 合成一次（`UpCmdMix`，自动挑选最低等级的 5 件材料）。 */
+  z.object({
+    kind: z.literal('mix'),
+    mixType: z.number().int().min(1).max(10),
+  }),
+  /** 道具转换 / 经验合并（`UpCmdItemConvert`，`type` 由配方决定）。 */
+  z.object({
+    kind: z.literal('convertExp'),
+    recipeId: z.number().int().positive(),
+    count: z.number().int().min(1).max(10_000).optional(),
+  }),
+  /** 构造交换（`UpCmdItemConvert`，`type = 2`）。 */
+  z.object({
+    kind: z.literal('convertExchange'),
+    convertId: z.number().int().positive(),
+    count: z.number().int().min(1).max(10_000).optional(),
+  }),
+]);
+export type EquipmentActionInput = z.infer<typeof equipmentActionInput>;
+
+/** `POST /api/game/accounts/:id/equipment/action` 的结果。 */
+export interface EquipmentActionOutcome {
+  ok: boolean;
+  message?: string;
+  /** 服务端拒绝时的 state 字段（若其返回了）。 */
+  state?: number;
+  /** 本次操作实际发送的请求数。 */
+  steps?: number;
+  /** 操作后的装备视图（被拒绝时不变或为已完成的部分）。 */
+  equipment: AccountEquipment;
 }

@@ -7,6 +7,7 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Backpack,
   Boxes,
   ChartColumn,
   ChevronDown,
@@ -55,6 +56,7 @@ import { AccountInfoModule } from './account/AccountInfoModule';
 import { accountCdkeysKey, CdkeyModule } from './account/CdkeyModule';
 import { isShopDaily } from './account/dailySplit';
 import { accountGuildKey, claimableGuildCount, GuildModule } from './account/GuildModule';
+import { EquipmentModule } from './account/EquipmentModule';
 import { fmt, time } from './account/format';
 import { LogsModule } from './account/LogsModule';
 import { PlaceholderModule } from './account/PlaceholderModule';
@@ -63,11 +65,12 @@ import { claimableRewardCount, RewardsModule } from './account/RewardsModule';
 import { claimableShopCount, ShopModule } from './account/ShopModule';
 import { accountSweepKey, SweepModule, sweepableSweepCount } from './account/SweepModule';
 
-type ModuleId = 'account' | 'player' | 'rewards' | 'shop' | 'guild' | 'cdkey' | 'sweep' | 'logs' | 'more';
+type ModuleId = 'account' | 'player' | 'equipment' | 'rewards' | 'shop' | 'guild' | 'cdkey' | 'sweep' | 'logs' | 'more';
 
 const MODULE_IDS: readonly ModuleId[] = [
   'account',
   'player',
+  'equipment',
   'rewards',
   'shop',
   'guild',
@@ -96,6 +99,7 @@ interface ModuleDef {
 const MODULES: readonly ModuleDef[] = [
   { id: 'account', label: '账号信息', icon: UserRound, tone: 'sky' },
   { id: 'player', label: '玩家数据', icon: ChartColumn, tone: 'emerald' },
+  { id: 'equipment', label: '装备', icon: Backpack, tone: 'emerald' },
   { id: 'rewards', label: '奖励信息', icon: Gift, tone: 'rose' },
   { id: 'shop', label: '商店', icon: ShoppingCart, tone: 'amber' },
   { id: 'guild', label: '战队', icon: Shield, tone: 'rose' },
@@ -617,6 +621,9 @@ export function AccountDetail() {
   const renderModule = (): ReactNode => {
     if (activeModule === 'account') return <AccountInfoModule account={account} nickname={title} />;
     if (activeModule === 'player') return <PlayerDataModule player={player} snapshotAt={snapshotAt} />;
+    if (activeModule === 'equipment') {
+      return <EquipmentModule key={account.id} accountId={account.id} online={account.online} />;
+    }
     if (activeModule === 'rewards') {
       return (
         <RewardsModule

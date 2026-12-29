@@ -6,7 +6,9 @@
 import { randomBytes } from 'node:crypto';
 import { isExpired } from '@ltzj/cdkey';
 import {
+  applyAdvanceStep,
   applyBossSweep,
+  applyConvertExpConsume,
   applyDailyClaim,
   applyFriendEnergy,
   applyGuildBossReward,
@@ -14,11 +16,23 @@ import {
   applyGuildContribute,
   applyPassClaim,
   applyPeriodSweep,
+  applySell,
   applySignClaim,
   applyStageSweep,
+  applyUpgradeStep,
   bodyOf,
   bossSweepCost,
+  equipmentView,
   periodSweepCost,
+  planAdvanceStep,
+  planAutoUpgradeNext,
+  planBatchSplit,
+  planConvertExchange,
+  planConvertExp,
+  planMix,
+  planSell,
+  planSplit,
+  planUpgradeStep,
   claimDaily,
   claimPass,
   claimSign,
@@ -78,10 +92,13 @@ import type {
   AccountCdkeys,
   AccountDetail,
   AccountEventData,
+  AccountEquipment,
   AccountGuild,
   AccountSweep,
   CdkeyRedeemResult,
   ClaimInput,
+  EquipmentActionInput,
+  EquipmentActionOutcome,
   GameAccount,
   GameLogEntry,
   GameNotices,
@@ -347,6 +364,7 @@ export class GameManager implements GameService {
   readonly #guildLocks = new Set<number>();
   /** 正在进行扫荡的账号；每个账号同一时间只允许一个请求。 */
   readonly #sweepLocks = new Set<number>();
+  readonly #equipmentLocks = new Set<number>();
 
   #nsPromise: Promise<Ns> | undefined;
   #catalog: ReturnType<typeof loadCatalogSync> | undefined;
@@ -849,6 +867,245 @@ export class GameManager implements GameService {
       return { ok: true, sweep: this.#accountSweepView(row) };
     } finally {
       this.#sweepLocks.delete(row.id);
+    }
+  }
+
+  // ── 背包装备 (equipment) ─────────────────────────────────────────────────────
+
+  accountEquipment(accountId: number, actor: GameActor): AccountEquipment {
+    const row = this.#rowFor(accountId, actor);
+    this.#touch(row.id);
+    return this.#accountEquipmentView(row);
+  }
+
+  async equipmentAction(
+    accountId: number,
+    actor: GameActor,
+    input: EquipmentActionInput,
+  ): Promise<EquipmentActionOutcome> {
+    const row = this.#rowFor(accountId, actor);
+    const runtime = this.#online.get(row.id);
+    if (runtime === undefined) throw new GameError(409, '账号不在线，先上线再操作装备');
+    this.#touch(row.id);
+    if (this.#equipmentLocks.has(row.id)) throw new GameError(409, '这个账号正在操作装备，请稍候');
+    this.#equipmentLocks.add(row.id);
+    try {
+      const snapshot = this.#store.snapshot(row.id);
+      if (snapshot === undefined || snapshot.indexJson === '') throw new GameError(409, '还没有玩家数据，先刷新');
+      const index = parseJson(snapshot.indexJson);
+      const panels = parsePanels(parseJson(snapshot.panelsJson));
+      let steps = 0;
+
+      const sendAction = async (cmd: string, body: Record<string, unknown>) => {
+        let response: GameResponse;
+        try {
+          response = await runtime.protocol.front.send(cmd, body, { allowFailure: true });
+        } catch (err) {
+          throw new GameError(502, `操作失败：${describeFailure(err)}`);
+        }
+        if (!isOk(response)) {
+          return {
+            ok: false as const,
+            message: response.head?.msg || '操作失败',
+            ...(typeof response.head?.state === 'number' ? { state: response.head.state } : {}),
+          };
+        }
+        return { ok: true as const, response };
+      };
+      const reloadAfter = async (saveLocal: boolean): Promise<void> => {
+        if (saveLocal) this.#saveGameSnapshot(row, index, panels);
+        try {
+          await this.#reload(row, runtime, false);
+        } catch (err) {
+          this.#logger.warn(`equipment action succeeded but the refresh failed: ${describeFailure(err)}`);
+        }
+      };
+      const failOutcome = (message: string, state: number | undefined) => ({
+        ok: false,
+        message,
+        ...(state === undefined ? {} : { state }),
+        steps,
+        equipment: this.#accountEquipmentView(row),
+      });
+      const runUpgradeLoop = async (targetId: number, allowAdvance: boolean) => {
+        let stopReason: string | undefined;
+        let advanceIndex = 1;
+        for (let guard = 0; guard < 200; guard++) {
+          if (allowAdvance) {
+            const next = planAutoUpgradeNext(GAME_TABLES, index, targetId);
+            if ('reason' in next) {
+              stopReason = next.reason;
+              break;
+            }
+            if (next.kind === 'upgrade') {
+              const res = await sendAction('UpCmdUpgrade', { id: targetId, ids: next.plan.refs });
+              if (!res.ok) return { failed: res } as const;
+              applyUpgradeStep(GAME_TABLES, index, targetId, next.plan);
+            } else {
+              const res = await sendAction('UpCmdAdvance', {
+                id: targetId,
+                index: advanceIndex,
+                ids: next.plan.refs,
+              });
+              if (!res.ok) return { failed: res } as const;
+              advanceIndex += 1;
+              applyAdvanceStep(GAME_TABLES, index, targetId, next.plan);
+            }
+            steps += 1;
+            continue;
+          }
+          const plan = planUpgradeStep(GAME_TABLES, index, targetId);
+          if (!plan.ok) {
+            stopReason = plan.reason;
+            break;
+          }
+          const res = await sendAction('UpCmdUpgrade', { id: targetId, ids: plan.plan.refs });
+          if (!res.ok) return { failed: res } as const;
+          applyUpgradeStep(GAME_TABLES, index, targetId, plan.plan);
+          steps += 1;
+        }
+        return { stopReason } as const;
+      };
+
+      if (input.kind === 'upgrade' || input.kind === 'autoUpgrade') {
+        const result = await runUpgradeLoop(input.targetId, input.kind === 'autoUpgrade');
+        const failure = 'failed' in result ? result.failed : undefined;
+        if (failure !== undefined) {
+          if (steps > 0) await reloadAfter(true);
+          return failOutcome(failure.message, failure.state);
+        }
+        if (steps === 0) {
+          throw new GameError(409, `不能强化：${result.stopReason ?? '当前条件不满足'}（客户端不会发这个请求）`);
+        }
+        await reloadAfter(true);
+        return {
+          ok: true,
+          message:
+            result.stopReason === undefined
+              ? `已执行 ${steps} 步强化`
+              : `已执行 ${steps} 步强化/进阶，停止原因：${result.stopReason}`,
+          steps,
+          equipment: this.#accountEquipmentView(row),
+        };
+      }
+      if (input.kind === 'advance') {
+        const plan = planAdvanceStep(GAME_TABLES, index, input.targetId);
+        if (!plan.ok) throw new GameError(409, `不能进阶：${plan.reason}（客户端不会发这个请求）`);
+        const res = await sendAction('UpCmdAdvance', { id: input.targetId, index: 1, ids: plan.plan.refs });
+        if (!res.ok) return failOutcome(res.message, res.state);
+        applyAdvanceStep(GAME_TABLES, index, input.targetId, plan.plan);
+        steps = 1;
+        await reloadAfter(true);
+        return { ok: true, steps, equipment: this.#accountEquipmentView(row) };
+      }
+      if (input.kind === 'sell') {
+        const plan = planSell(GAME_TABLES, index, input.itemIds);
+        if (!plan.ok) throw new GameError(409, `不能出售：${plan.reason}（客户端不会发这个请求）`);
+        const res = await sendAction('UpCmdSell', { ids: plan.plan.refs });
+        if (!res.ok) return failOutcome(res.message, res.state);
+        applySell(index, plan.plan);
+        steps = 1;
+        await reloadAfter(true);
+        return {
+          ok: true,
+          message: `出售 ${plan.plan.names.join('、')}，获得 ${plan.plan.coin} 金币`,
+          steps,
+          equipment: this.#accountEquipmentView(row),
+        };
+      }
+      if (input.kind === 'split') {
+        const plan = planSplit(GAME_TABLES, index, input.targetId);
+        if (!plan.ok) throw new GameError(409, `不能分解：${plan.reason}（客户端不会发这个请求）`);
+        const res = await sendAction('UpCmdSplit', { id: input.targetId });
+        if (!res.ok) return failOutcome(res.message, res.state);
+        steps = 1;
+        await reloadAfter(false);
+        return {
+          ok: true,
+          message: `分解获得：${plan.plan.itemsText}`,
+          steps,
+          equipment: this.#accountEquipmentView(row),
+        };
+      }
+      if (input.kind === 'batchSplit') {
+        const plan = planBatchSplit(GAME_TABLES, index, input.itemIds);
+        if (!plan.ok) throw new GameError(409, `不能批量分解：${plan.reason}（客户端不会发这个请求）`);
+        const res = await sendAction('UpCmdBatchSplit', { ids: plan.plan.ids });
+        if (!res.ok) return failOutcome(res.message, res.state);
+        steps = 1;
+        await reloadAfter(false);
+        return {
+          ok: true,
+          message: `已批量分解 ${plan.plan.count} 件装备`,
+          steps,
+          equipment: this.#accountEquipmentView(row),
+        };
+      }
+      if (input.kind === 'mix') {
+        const plan = planMix(GAME_TABLES, index, input.mixType);
+        if (!plan.ok) throw new GameError(409, `不能合成：${plan.reason}（客户端不会发这个请求）`);
+        const res = await sendAction('UpCmdMix', { id: input.mixType, ids: plan.plan.refs });
+        if (!res.ok) return failOutcome(res.message, res.state);
+        steps = 1;
+        await reloadAfter(false);
+        return { ok: true, steps, equipment: this.#accountEquipmentView(row) };
+      }
+      if (input.kind === 'convertExp') {
+        let converted = 0;
+        let failure: { message: string; state?: number } | undefined;
+        for (let guard = 0; guard < 100; guard++) {
+          const remaining = input.count === undefined ? undefined : Math.max(0, input.count - converted);
+          if (remaining !== undefined && remaining <= 0) break;
+          const plan = planConvertExp(GAME_TABLES, index, input.recipeId, remaining);
+          if (!plan.ok) {
+            if (converted === 0) throw new GameError(409, `不能转换：${plan.reason}（客户端不会发这个请求）`);
+            break;
+          }
+          const res = await sendAction('UpCmdItemConvert', { type: plan.plan.type, items: plan.plan.items });
+          if (!res.ok) {
+            failure = { message: res.message, ...(res.state === undefined ? {} : { state: res.state }) };
+            break;
+          }
+          converted += plan.plan.count;
+          steps += 1;
+          applyConvertExpConsume(index, plan.plan);
+        }
+        if (failure !== undefined) {
+          await reloadAfter(false);
+          if (steps === 0) {
+            return {
+              ok: false,
+              message: failure.message,
+              ...(failure.state === undefined ? {} : { state: failure.state }),
+              steps,
+              equipment: this.#accountEquipmentView(row),
+            };
+          }
+          return {
+            ok: false,
+            message: `已转换 ${converted} 次后失败：${failure.message}`,
+            ...(failure.state === undefined ? {} : { state: failure.state }),
+            steps,
+            equipment: this.#accountEquipmentView(row),
+          };
+        }
+        await reloadAfter(false);
+        return {
+          ok: true,
+          message: `已转换 ${converted} 次`,
+          steps,
+          equipment: this.#accountEquipmentView(row),
+        };
+      }
+      const plan = planConvertExchange(GAME_TABLES, index, input.convertId, input.count);
+      if (!plan.ok) throw new GameError(409, `不能转换：${plan.reason}（客户端不会发这个请求）`);
+      const res = await sendAction('UpCmdItemConvert', { type: plan.plan.type, items: plan.plan.items });
+      if (!res.ok) return failOutcome(res.message, res.state);
+      steps = 1;
+      await reloadAfter(false);
+      return { ok: true, steps, equipment: this.#accountEquipmentView(row) };
+    } finally {
+      this.#equipmentLocks.delete(row.id);
     }
   }
 
@@ -1774,6 +2031,14 @@ export class GameManager implements GameService {
       parsePanels(parseJson(snapshot?.panelsJson ?? '')),
       now,
     );
+    return { ...view, ...(snapshot === undefined ? {} : { snapshotAt: snapshot.updatedAt }) };
+  }
+
+  /** 从已存储快照得到的背包装备视图。 */
+  #accountEquipmentView(row: GameAccountRow): AccountEquipment {
+    const now = this.#online.get(row.id)?.protocol.clock.currentTime ?? this.#now();
+    const snapshot = this.#store.snapshot(row.id);
+    const view = equipmentView(GAME_TABLES, parseJson(snapshot?.indexJson ?? ''), now);
     return { ...view, ...(snapshot === undefined ? {} : { snapshotAt: snapshot.updatedAt }) };
   }
 

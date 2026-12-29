@@ -464,8 +464,128 @@ export interface SoloTowerTables {
   sweepRewards: ItemRef[][];
 }
 
-/** 一个道具名称条目：`[id, quality, startLevel, levelMax, name]`。 */
-export type ItemNameEntry = [number, number, number, number, string];
+/** 一个道具名称条目：`[id, quality, startLevel, levelMax, name, evolution, icon, rarity]`。 */
+export type ItemNameEntry = [number, number, number, number, string, number, string, number, boolean];
+
+/** `itemCfgUpgradeData`：某个星级档位在某一级的强化公式。 */
+export interface UpgradeFormulaRow {
+  level: number;
+  /** 升到下一级所需经验（满级为 0）。 */
+  needsExp: number;
+  /** 消耗一个强化材料所需金币。 */
+  needsM1: number;
+  /** 作为强化材料时提供的经验。 */
+  offerExp: number;
+  /** 作为出售物品时提供的金币。 */
+  offerM1: number;
+}
+
+/** `itemCfgAdvanceData`：某个装备品质的一次进阶。 */
+export interface AdvanceFormulaRow {
+  evolution: number;
+  /** 当前品质（`ItemRef` / server 的 `quality` / starID）。 */
+  quality: number;
+  /** 当前品质对应的强化公式档位（`upgrade[star]`）。 */
+  star: number;
+  breakThrough: number;
+  /** 进阶所需等级。 */
+  needsLevel: number;
+  /** 进阶后品质；小于 0 表示已是最高品质。 */
+  newQuality: number;
+  newLevel: number;
+  /** 需要消耗的同名装备数量；对应 `materialQuality` / `materialLevel`。 */
+  materialCnt: number;
+  materialQuality: number;
+  materialLevel: number;
+  /** 特殊材料（已解析为 `[type, id, num, level, star]`）。 */
+  specialConsume: ItemRef[];
+  needsM1: number;
+  needsM2: number;
+}
+
+/** `itemSplitData`：某件装备可以分解成什么、需要什么代价。 */
+export interface SplitFormulaRow {
+  sortId: number;
+  itemId: number;
+  starId: number;
+  minLevel: number;
+  maxLevel: number;
+  costMoney: number;
+  costRmb: number;
+  items: ItemRef[];
+}
+
+/** `itemSplitBatchSelect`：批量分解某品质时一次最多选多少件。 */
+export interface SplitBatchSelectRow {
+  quality: number;
+  maxSelectCount: number;
+}
+
+/** `itemMixRequireData`：合成材料组。 */
+export interface MixRequireRow {
+  requireId: number;
+  starId: number;
+  sortIds: number[];
+  itemIds: number[];
+}
+
+/** `itemMixConsumeData`：合成配方。 */
+export interface MixConsumeRow {
+  mixType: number;
+  costItemCount: number;
+  costMoney: number;
+  costRmb: number;
+  requireIds: number[];
+  upId: number;
+  result: ItemRef | null;
+}
+
+/** `itemConvertExpData`：经验合并 / 残骸转换配方。 */
+export interface ConvertExpRow {
+  id: number;
+  sortId: number;
+  /** `ItemConvertType`：0 EXP，1 WRECKAGE。 */
+  tabType: number;
+  cost: ItemRef[];
+  result: ItemRef[];
+}
+
+/** `itemConvertData`：构造交换（`ItemConvertType.ConstructExchange`）配方。 */
+export interface ConvertExchangeRow {
+  id: number;
+  type: number;
+  condition: ItemRef[];
+  reward: ItemRef[];
+}
+
+/** 消耗品（`ItemType.Extra`）的经验 / 售价 / 快捷出售标记。 */
+export interface ExtraValueRow {
+  id: number;
+  star: number;
+  min: number;
+  max: number;
+  exp: number;
+  sale: number;
+  quickSale: boolean;
+}
+
+/** 背包 / 装备强化相关配置表。 */
+export interface EquipmentTables {
+  upgrade: Record<string, UpgradeFormulaRow[]>;
+  advance: AdvanceFormulaRow[];
+  splits: SplitFormulaRow[];
+  splitBatch: SplitBatchSelectRow[];
+  mix: { requires: MixRequireRow[]; consumes: MixConsumeRow[] };
+  convertExp: ConvertExpRow[];
+  convert: ConvertExchangeRow[];
+  extras: ExtraValueRow[];
+}
+
+/**
+ * 装备配置行的基础属性：`[id, quality, startLevel, levelMax, attack, attackUp, hp, hpUp, scoreAdd, scoreAddRate, skillName]`。
+ * 攻击 / 生命随等级线性成长：`base + (level - startLevel) * up`；分数加成同理。
+ */
+export type EquipStatEntry = [number, number, number, number, number, number, number, number, number, number, string];
 
 export interface GameTables {
   source: {
@@ -508,8 +628,18 @@ export interface GameTables {
   treasureAd: Record<string, TreasureAdRow>;
   /** 道具类型（`ItemType`）到配置表 `itemCfgAttrData.cName` 的中文名。 */
   itemTypes: Record<string, string>;
-  /** 道具名称：按 `ItemType` 分组，每行 `[id, quality, startLevel, levelMax, name]`，顺序与配置表一致。 */
+  /** 道具类型的基础能力（`itemCfgAttrData` 的 canSell / canUse / canUpgrade / canAdvance / canStack）。 */
+  itemCaps: Record<string, { sell: boolean; use: boolean; upgrade: boolean; advance: boolean; stack: boolean }>;
+  /**
+   * 道具名称：按 `ItemType` 分组，每行
+   * `[id, quality, startLevel, levelMax, name, evolution, icon, rarity]`，顺序与配置表一致。
+   * `rarity === 1` 即游戏内的 S 装备（`NItem.isRarity`）。
+   */
   itemNames: Record<string, ItemNameEntry[]>;
+  /** 装备基础属性表：按 `ItemType`（0 战机 / 1 装甲 / 2 副武器 / 3 僚机）分组。 */
+  equipStats: Record<string, EquipStatEntry[]>;
+  /** 背包 / 装备强化、进阶、分解、合成与转换规则。 */
+  equipment: EquipmentTables;
   /** `cfg_s-equip-shop_product`：免费的物品，按 id。 */
   starShop: Record<string, StarShopProductRow>;
   /** `cfg_idle-bonus_value`，按 `IdleBonusValueType`。 */
