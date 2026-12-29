@@ -10,6 +10,7 @@ export function CdkeyItem({
   entry,
   used,
   copied,
+  index,
   now,
   onCopy,
 }: {
@@ -17,6 +18,8 @@ export function CdkeyItem({
   used: boolean;
   /** 该兑换码刚在此处被复制后的 1.5 秒内为 true。 */
   copied: boolean;
+  /** 列表中的序号，用于错峰入场动画。 */
+  index: number;
   now: number;
   onCopy: (code: string) => void;
 }) {
@@ -31,9 +34,10 @@ export function CdkeyItem({
 
   return (
     <li
-      className={`relative overflow-hidden rounded-2xl border p-4 transition-colors ${
-        used ? 'border-emerald-500/25 bg-emerald-500/[0.035]' : 'border-border bg-card hover:border-primary/25'
+      className={`card-in relative overflow-hidden rounded-2xl border p-4 transition-[border-color,background-color,box-shadow,transform] duration-200 ${
+        used ? 'border-emerald-500/25 bg-emerald-500/[0.035]' : 'border-border bg-card hover:border-primary/30'
       }`}
+      style={{ animationDelay: `${Math.min(index, 10) * 30}ms` }}
     >
       {entry.isNew && (
         <span
@@ -44,7 +48,7 @@ export function CdkeyItem({
 
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <code className="font-mono text-[17px] leading-6 font-bold tracking-wider break-all">{entry.code}</code>
+          <code className="font-mono text-[16px] leading-5 font-bold tracking-wider break-all">{entry.code}</code>
 
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {entry.isNew && (
@@ -67,13 +71,13 @@ export function CdkeyItem({
             {entry.expiry.permanent && <Badge tone="violet">永久</Badge>}
           </div>
 
-          <p className="mt-2.5 text-[13px] leading-relaxed text-foreground/80">
+          <p className="mt-2 text-[12.5px] leading-relaxed text-foreground/80">
             {rewards === '' ? '奖励以游戏内为准' : rewards}
           </p>
 
           {!entry.expiry.permanent && (
             <p
-              className={`mt-1.5 flex items-center gap-1.5 text-xs ${
+              className={`mt-1 flex items-center gap-1.5 text-[11.5px] ${
                 expiringSoon ? 'font-medium text-amber-600 dark:text-amber-300' : 'text-muted-foreground'
               }`}
             >
@@ -87,7 +91,9 @@ export function CdkeyItem({
           type="button"
           onClick={() => onCopy(entry.code)}
           aria-label={`复制兑换码 ${entry.code}`}
-          className={`flex h-11 w-[5.5rem] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border text-sm font-semibold transition focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none active:scale-95 ${buttonClass}`}
+          className={`flex h-11 w-[5.25rem] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-xl border text-[13px] font-semibold transition focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none active:scale-95 ${buttonClass} ${
+            copied ? 'copy-pop' : ''
+          }`}
         >
           {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
           {copied ? '已复制' : '复制'}

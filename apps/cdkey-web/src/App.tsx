@@ -6,8 +6,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchCdkeys } from '@ltzj/cdkey';
 import type { CdkeyList } from '@ltzj/cdkey';
-import { AlertTriangle, CalendarDays, Clock, Infinity as InfinityIcon, RefreshCw, Ticket } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Check, Clock, Infinity as InfinityIcon, RefreshCw, Ticket } from 'lucide-react';
 import { CdkeyItem } from '@/components/CdkeyItem';
+import { GitHubMark, LogoMark } from '@/components/Icons';
 import { copyText } from '@/lib/clipboard';
 import {
   loadCachedList,
@@ -23,7 +24,11 @@ type TabKey = 'limited' | 'permanent';
 
 /** 成功复制后按钮保持显示 已复制 的时长。 */
 const COPIED_MS = 1500;
+/** 刷新结果提示保持显示的时长。 */
+const NOTICE_MS = 2000;
 const TICK_MS = 30_000;
+
+type RefreshNotice = 'ok' | 'error';
 
 function readUsed(): UsedMap {
   try {
@@ -94,7 +99,7 @@ function TabButton({
       aria-selected={selected}
       aria-controls="panel-codes"
       onClick={onSelect}
-      className={`flex h-10 touch-manipulation items-center justify-center gap-1.5 rounded-xl text-sm font-semibold transition focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none ${
+      className={`flex h-10 touch-manipulation items-center justify-center gap-1.5 rounded-xl text-[13px] font-semibold transition active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none ${
         selected
           ? 'bg-card text-foreground shadow-sm ring-1 ring-border/60'
           : 'text-muted-foreground hover:text-foreground'
@@ -118,7 +123,9 @@ export function App() {
   const [copiedCode, setCopiedCode] = useState<string | undefined>(undefined);
   const [copyError, setCopyError] = useState<string | undefined>(undefined);
   const [now, setNow] = useState(() => Date.now());
+  const [refreshNotice, setRefreshNotice] = useState<RefreshNotice | undefined>(undefined);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const tabTouched = useRef(false);
 
   const query = useQuery({
@@ -144,7 +151,13 @@ export function App() {
     return () => clearInterval(timer);
   }, []);
 
-  useEffect(() => () => clearTimeout(copyTimer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(copyTimer.current);
+      clearTimeout(refreshTimer.current);
+    },
+    [],
+  );
 
   const { limited, permanent } = useMemo(() => partitionValid(list?.codes ?? [], now), [list, now]);
 
@@ -182,9 +195,17 @@ export function App() {
     );
   }
 
-  function refresh(): void {
+  async function refresh(): Promise<void> {
     setNow(Date.now());
-    void query.refetch();
+    clearTimeout(refreshTimer.current);
+    setRefreshNotice(undefined);
+    try {
+      const result = await query.refetch();
+      setRefreshNotice(result.isError ? 'error' : 'ok');
+    } catch {
+      setRefreshNotice('error');
+    }
+    refreshTimer.current = setTimeout(() => setRefreshNotice(undefined), NOTICE_MS);
   }
 
   const entries = tab === 'limited' ? limited : permanent;
@@ -195,37 +216,47 @@ export function App() {
   return (
     <div className="min-h-dvh">
       <div className="mx-auto w-full max-w-md px-4 pb-[max(1.75rem,env(safe-area-inset-bottom))]">
-        <header className="flex items-center gap-3 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-amber-500/25">
-            <Ticket className="size-5" />
+        <header className="page-in flex items-center gap-3 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3">
+          <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-300 via-amber-400 to-orange-500 text-white ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.5),0_8px_20px_-6px_rgba(245,158,11,0.6)]">
+            <LogoMark className="size-6 drop-shadow-[0_1px_2px_rgba(154,52,18,0.45)]" />
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="text-base leading-tight font-semibold tracking-tight sm:text-lg">雷霆战机：集结 兑换码</h1>
-            <p className="mt-0.5 text-[11px] text-muted-foreground sm:text-xs">仅显示有效兑换码 · 一键复制</p>
+            <h1 className="text-[15px] leading-tight font-bold tracking-wide sm:text-base">雷霆战机：集结 兑换码</h1>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">仅显示有效兑换码 · 一键复制</p>
           </div>
           <button
             type="button"
             onClick={refresh}
             disabled={query.isFetching}
             aria-label="刷新兑换码列表"
-            className="flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-full border border-border bg-card/80 text-foreground shadow-sm backdrop-blur transition focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none active:scale-95 disabled:opacity-60"
+            aria-busy={query.isFetching}
+            className="flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-full border border-border bg-card/80 text-foreground shadow-sm backdrop-blur transition hover:border-primary/40 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none active:scale-95 disabled:opacity-60"
           >
             <RefreshCw className={`size-[18px] ${query.isFetching ? 'animate-spin' : ''}`} />
           </button>
         </header>
 
-        <div className="mb-3 flex items-center justify-between gap-2 px-0.5 text-xs text-muted-foreground">
+        <div
+          className="page-in mb-3 flex items-center justify-between gap-2 px-0.5 text-xs text-muted-foreground"
+          style={{ animationDelay: '60ms' }}
+        >
           <span className="inline-flex items-center gap-1.5">
             <CalendarDays className="size-3.5" />
-            列表更新 {list?.updatedAt !== undefined && list.updatedAt !== '' ? list.updatedAt : '—'}
+            列表更新{' '}
+            <span className="tabular-nums">
+              {list?.updatedAt !== undefined && list.updatedAt !== '' ? list.updatedAt : '—'}
+            </span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="size-1.5 rounded-full bg-emerald-500" />
-            有效 {totalValid} 个
+            <span className="dot-pulse size-1.5 rounded-full bg-emerald-500" />
+            有效 <span className="tabular-nums">{totalValid}</span> 个
           </span>
         </div>
 
-        <div className="sticky top-0 z-20 -mx-4 mb-3 border-b border-border/60 bg-background/80 px-4 py-2 backdrop-blur-md">
+        <div
+          className="page-in-soft sticky top-0 z-20 -mx-4 mb-3 border-b border-border/60 bg-background/80 px-4 py-2 backdrop-blur-md"
+          style={{ animationDelay: '100ms' }}
+        >
           <div
             role="tablist"
             aria-label="兑换码类型"
@@ -266,7 +297,7 @@ export function App() {
               {list === undefined && (
                 <button
                   type="button"
-                  onClick={refresh}
+                  onClick={() => void refresh()}
                   className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg border border-destructive/30 px-2.5 font-medium"
                 >
                   <RefreshCw className="size-3.5" /> 重试
@@ -311,13 +342,14 @@ export function App() {
               <p className="mt-1 text-xs text-muted-foreground">新兑换码发布后会出现在这里，点右上角刷新即可。</p>
             </div>
           ) : (
-            <ul className="space-y-2.5">
-              {entries.map((entry) => (
+            <ul className="space-y-2.5" key={tab}>
+              {entries.map((entry, index) => (
                 <CdkeyItem
                   key={entry.code}
                   entry={entry}
                   used={used[entry.code] !== undefined}
                   copied={copiedCode === entry.code}
+                  index={index}
                   now={now}
                   onCopy={(code) => void copy(code)}
                 />
@@ -326,11 +358,38 @@ export function App() {
           )}
         </section>
 
-        <footer className="mt-6 space-y-1 border-t border-border/60 pt-4 text-center text-[11px] leading-relaxed text-muted-foreground">
+        <footer className="mt-6 space-y-1.5 border-t border-border/60 pt-4 text-center text-[11px] leading-relaxed text-muted-foreground">
           <p>兑换码来自社区维护列表，实际以游戏内兑换结果为准。</p>
           <p>已复制的标记只保存在本机浏览器，换设备不会同步。</p>
+          <a
+            href="https://github.com/Yinxe/ltzj-js"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="GitHub 项目地址"
+            className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/50 px-3 py-1.5 text-xs text-muted-foreground transition hover:border-primary/40 hover:text-foreground active:scale-[0.98]"
+          >
+            <GitHubMark className="size-4" />
+            GitHub 项目
+          </a>
         </footer>
       </div>
+
+      {refreshNotice !== undefined && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`toast-in pointer-events-none fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex items-center gap-1.5 rounded-full border bg-card/95 px-3.5 py-1.5 text-xs font-medium shadow-lg backdrop-blur-md ${
+            refreshNotice === 'ok' ? 'border-emerald-500/40 text-emerald-300' : 'border-destructive/40 text-destructive'
+          }`}
+        >
+          {refreshNotice === 'ok' ? (
+            <Check className="size-3.5" aria-hidden="true" />
+          ) : (
+            <AlertTriangle className="size-3.5" aria-hidden="true" />
+          )}
+          {refreshNotice === 'ok' ? '兑换码列表已刷新' : '刷新失败，请稍后重试'}
+        </div>
+      )}
     </div>
   );
 }

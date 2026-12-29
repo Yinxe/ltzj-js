@@ -1,8 +1,13 @@
 @import "tailwindcss";
 
+/* 固定使用深色主题：dark: 变体挂在 html 的 .dark 类上 */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme inline {
   --font-sans:
-    "Geist Variable", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+    "YouYuan", "幼圆", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -26,44 +31,23 @@
 }
 
 :root {
-  color-scheme: light;
-  --background: oklch(0.985 0.004 265);
-  --foreground: oklch(0.18 0.025 265);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.025 265);
-  --primary: oklch(0.55 0.2 263);
-  --primary-foreground: oklch(0.985 0.002 255);
-  --secondary: oklch(0.955 0.012 258);
-  --secondary-foreground: oklch(0.26 0.03 263);
-  --muted: oklch(0.955 0.01 258);
-  --muted-foreground: oklch(0.5 0.022 262);
-  --accent: oklch(0.945 0.022 258);
-  --accent-foreground: oklch(0.26 0.05 263);
-  --destructive: oklch(0.58 0.23 27);
-  --border: oklch(0.905 0.012 260);
-  --ring: oklch(0.62 0.17 263);
+  color-scheme: dark;
+  --background: oklch(0.155 0.015 265);
+  --foreground: oklch(0.97 0.004 255);
+  --card: oklch(0.205 0.018 265);
+  --card-foreground: oklch(0.97 0.004 255);
+  --primary: oklch(0.68 0.17 263);
+  --primary-foreground: oklch(0.16 0.02 265);
+  --secondary: oklch(0.27 0.02 262);
+  --secondary-foreground: oklch(0.96 0.005 255);
+  --muted: oklch(0.26 0.018 262);
+  --muted-foreground: oklch(0.72 0.015 260);
+  --accent: oklch(0.29 0.03 263);
+  --accent-foreground: oklch(0.97 0.004 255);
+  --destructive: oklch(0.7 0.19 22);
+  --border: oklch(1 0 0 / 10%);
+  --ring: oklch(0.65 0.15 263);
   --radius: 0.625rem;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --background: oklch(0.155 0.015 265);
-    --foreground: oklch(0.97 0.004 255);
-    --card: oklch(0.205 0.018 265);
-    --card-foreground: oklch(0.97 0.004 255);
-    --primary: oklch(0.68 0.17 263);
-    --primary-foreground: oklch(0.16 0.02 265);
-    --secondary: oklch(0.27 0.02 262);
-    --secondary-foreground: oklch(0.96 0.005 255);
-    --muted: oklch(0.26 0.018 262);
-    --muted-foreground: oklch(0.72 0.015 260);
-    --accent: oklch(0.29 0.03 263);
-    --accent-foreground: oklch(0.97 0.004 255);
-    --destructive: oklch(0.7 0.19 22);
-    --border: oklch(1 0 0 / 10%);
-    --ring: oklch(0.65 0.15 263);
-  }
 }
 
 @layer base {
@@ -84,5 +68,113 @@
   }
   button {
     cursor: pointer;
+  }
+}
+
+@layer components {
+  /* 页面与列表入场 */
+  .page-in {
+    animation: page-in 0.36s cubic-bezier(0.22, 0.8, 0.36, 1) both;
+  }
+  .page-in-soft {
+    animation: page-in-soft 0.3s ease both;
+  }
+  .card-in {
+    animation: card-in 0.34s cubic-bezier(0.22, 0.8, 0.36, 1) both;
+  }
+  /* 复制成功时的轻微回弹 */
+  .copy-pop {
+    animation: copy-pop 0.28s ease;
+  }
+  /* 刷新结果提示：出现 → 停留 → 淡出，与 NOTICE_MS 对齐 */
+  .toast-in {
+    animation: toast-in 2s ease both;
+  }
+  /* 有效数量前的小圆点呼吸光晕 */
+  .dot-pulse {
+    animation: dot-pulse 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes page-in-soft {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes copy-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes toast-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.98);
+  }
+  10% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  86% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 4px) scale(0.98);
+  }
+}
+
+@keyframes dot-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 oklch(0.7 0.16 155 / 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 4px oklch(0.7 0.16 155 / 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-in,
+  .page-in-soft,
+  .card-in,
+  .copy-pop,
+  .toast-in,
+  .dot-pulse {
+    animation: none;
   }
 }
