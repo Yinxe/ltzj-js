@@ -23,6 +23,7 @@ import type {
   AccountDetail,
   AccountEventData,
   AccountGuild,
+  AccountSweep,
   ApiError,
   AuthResult,
   GameAccount,
@@ -36,6 +37,7 @@ import type {
   QrState,
   RequestCodeResult,
   ServerEvent,
+  SweepActionOutcome,
   User,
 } from '../shared/schemas.ts';
 
@@ -240,6 +242,8 @@ interface FakeState {
   cdkeyRejects: Map<string, { state: number; msg: string }>;
   /** 账号所属的战队及其 BOSS 状态。 */
   guild: FakeGuildState;
+  /** 让下一次扫荡请求被服务端拒绝（记录 state 和消息）。 */
+  sweepRefuse: { state: number; msg: string } | undefined;
 }
 
 /** 所有每日项都仍可领取，且没有特权卡：需要看广告的项在此可领取，并标记为 广告。 */
@@ -294,6 +298,40 @@ function panelsFixture(): Record<string, Record<string, unknown>> {
           { id: 2, freeStatus: 0, status: 0 },
         ],
       },
+    },
+    // 关卡扫荡读取的关卡进度：普通模式进度 12-3，12-0/12-2/12-3 三星
+    UpCmdBattleArray: {
+      battleArrayPo: {
+        battle_array: 12,
+        b_location: 3,
+        unlockId: 12,
+        stars: '#12,0-3#12,2-3#12,3-3',
+        nums: '#12,0-1',
+      },
+    },
+    UpCmdHeroPkData: { unlock: 0, stage: 0, subStage: 0, stars: [], nums: [] },
+    // BOSS 模式：战机关卡 0，普通难度（subId 1）已击败；2 张免费券 + 4 次可购买
+    UpCmdBossPkData: {
+      dailyNum: 2,
+      dailyBuyNum: 4,
+      finished: [{ id: 0, subId: 1 }],
+      nums: [
+        { id: 0, subId: 0, remains: 8 },
+        { id: 0, subId: 1, remains: 5 },
+        { id: 0, subId: 2, remains: 3 },
+        { id: 0, subId: 3, remains: 3 },
+        { id: 0, subId: 4, remains: 1 },
+      ],
+    },
+    UpCmdBattleOptionPrizeInfo: { infos: [] },
+    // 活动关卡：陨石陷阱（id 0）今日开放、剩余 2 次、简单已通关；激光迷宫开放但未通关；导弹猎场次数 0
+    UpCmdPeriodPkData: {
+      nums: [
+        { id: 0, remains: 2, isOpen: true },
+        { id: 1, remains: 2, isOpen: true },
+        { id: 2, remains: 0, isOpen: true },
+      ],
+      finished: [{ id: 0, subId: 0 }],
     },
   };
 }
@@ -420,6 +458,7 @@ function makeNet(): FakeNet {
     cdkeyUsed: new Set(),
     cdkeyRejects: new Map(),
     guild: guildFixture(),
+    sweepRefuse: undefined,
   };
   const net: FakeNet = {
     calls,
@@ -535,7 +574,12 @@ function makeNet(): FakeNet {
           });
         } else if (commandName === 'UpCmdLateLogin') Object.assign(reply, { secret: 's' });
         else if (commandName === 'UpCmdGetClientVars') Object.assign(reply, { value: '' });
-        else if (commandName === 'UpCmdFriendList') {
+        else if (commandName === 'UpCmdRelationshipInfo') {
+          const type = Number(requestBody.type);
+          const panel =
+            type === 1 ? state.panels.UpCmdRelationshipInfoFriends : state.panels.UpCmdRelationshipInfoApply;
+          if (panel !== undefined) Object.assign(reply, panel);
+        } else if (commandName === 'UpCmdFriendList') {
           const token = state.uid.replace(/^u-sdk-/, '');
           Object.assign(reply, {
             friendsBaseInfo: [
@@ -591,6 +635,30 @@ function makeNet(): FakeNet {
           }
           ticket.count = count - num;
           Object.assign(reply, { items: [] });
+        } else if (commandName === 'UpCmdGiveAndGainAllFriendsEnergy') {
+          const panel = state.panels.UpCmdRelationshipInfoFriends as Record<string, unknown> | undefined;
+          const players = Array.isArray(panel?.playersInfo)
+            ? (panel.playersInfo as Array<Record<string, unknown>>)
+            : [];
+          const friendsState = players.map((friend) => {
+            const base = friend.baseInfo as Record<string, unknown> | undefined;
+            return {
+              fuid: String(base?.uid ?? friend.uid ?? ''),
+              isFocus: friend.isFocus === true,
+              canRecvEnergy: false,
+              canSendEnergy: false,
+            };
+          });
+          const received = players.filter((friend) => friend.canRecvEnergy === true).length;
+          const po = state.index.playerPo as Record<string, unknown>;
+          const values = String(po.nums_limit ?? '')
+            .split(',')
+            .map((part) => Number(part) || 0);
+          while (values.length <= 52) values.push(0);
+          values[52] = (values[52] ?? 0) + received;
+          po.nums_limit = values.join(',');
+          po.energy = Number(po.energy ?? 0) + received * 2;
+          Object.assign(reply, { friendsState, recvEnergyNum: values[52] });
         } else if (commandName === 'UpCmdGainActionAward') {
           for (const award of state.index.actionAwards as Array<{ actionId: number; status: number }>) {
             if (award.actionId === Number(requestBody.actionId)) award.status = 1;
@@ -752,6 +820,96 @@ function makeNet(): FakeNet {
           const gained = Array.isArray(panel.gainTotalDays) ? (panel.gainTotalDays as unknown[]).map(Number) : [];
           panel.gainTotalDays = [...new Set([...gained, Number(requestBody.day)])].sort((left, right) => left - right);
           Object.assign(reply, panel);
+        } else if (commandName === 'UpCmdSweep') {
+          if (state.sweepRefuse) {
+            return { failed: true, reply: {}, state: state.sweepRefuse.state, msg: state.sweepRefuse.msg };
+          }
+          const mode = Number(requestBody.type) === 3 ? GAME_TABLES.stages.hero : GAME_TABLES.stages.normal;
+          const stageId = Number(requestBody.id);
+          const subStageId = Number(requestBody.subId);
+          const row = mode.info[String(stageId)]?.find((entry) => entry.subId === subStageId);
+          const po = state.index.playerPo as Record<string, unknown>;
+          const items = state.index.items as Array<Record<string, unknown>>;
+          const card = items.find((item) => item.id === Number(requestBody.sweepCardId));
+          if (row === undefined || card === undefined || Number(card.count ?? 0) <= 0) {
+            return { failed: true, reply: {}, state: 16, msg: '扫荡卡不足' };
+          }
+          if (Number(po.energy ?? 0) < row.energy) {
+            return { failed: true, reply: {}, state: 16, msg: '体力不足' };
+          }
+          po.energy = Number(po.energy) - row.energy;
+          card.count = Number(card.count) - 1;
+          Object.assign(reply, { m1: po.m1 });
+        } else if (commandName === 'UpCmdBossSweep') {
+          if (state.sweepRefuse) {
+            return { failed: true, reply: {}, state: state.sweepRefuse.state, msg: state.sweepRefuse.msg };
+          }
+          const stageId = Number(requestBody.id);
+          const subId = Number(requestBody.subId);
+          const count = Number(requestBody.count);
+          const stage = GAME_TABLES.boss.stages.find((entry) => entry.id === stageId);
+          const sub = stage?.subs.find((entry) => entry.subId === subId);
+          const panel = stored<{
+            dailyNum: number;
+            dailyBuyNum: number;
+            nums: Array<{ id: number; subId: number; remains: number }>;
+          }>('UpCmdBossPkData');
+          const row = panel.nums.find((entry) => entry.id === stageId && entry.subId === subId);
+          if (
+            sub === undefined ||
+            row === undefined ||
+            count < 1 ||
+            row.remains < count ||
+            panel.dailyNum + panel.dailyBuyNum < count
+          ) {
+            return { failed: true, reply: {}, state: 16, msg: '次数不足' };
+          }
+          const po = state.index.playerPo as Record<string, unknown>;
+          const free = Math.min(count, panel.dailyNum);
+          const buy = count - free;
+          const prices = String(state.index.bossPkCost1 ?? '')
+            .split(',')
+            .map((part) => Number.parseInt(part.trim(), 10))
+            .filter((value) => Number.isFinite(value));
+          let diamond = 0;
+          if (buy > 0 && panel.dailyBuyNum > 0 && panel.dailyBuyNum <= prices.length) {
+            const start = prices.length - panel.dailyBuyNum;
+            for (let offset = 0; offset < Math.min(buy, prices.length); offset++)
+              diamond += prices[start + offset] ?? 0;
+          }
+          po.m1 = Math.max(0, Number(po.m1 ?? 0) - sub.prize * count);
+          po.m2 = Math.max(0, Number(po.m2 ?? 0) - diamond);
+          panel.dailyNum -= free;
+          panel.dailyBuyNum -= buy;
+          row.remains -= count;
+          Object.assign(reply, { m1: po.m1 });
+        } else if (commandName === 'UpCmdPeriodSweep') {
+          if (state.sweepRefuse) {
+            return { failed: true, reply: {}, state: state.sweepRefuse.state, msg: state.sweepRefuse.msg };
+          }
+          const stageId = Number(requestBody.id);
+          const subId = Number(requestBody.subId);
+          const count = Number(requestBody.count);
+          const stage = GAME_TABLES.period.stages.find((entry) => entry.id === stageId);
+          const sub = stage?.subs.find((entry) => entry.subId === subId);
+          const panel = stored<{
+            nums: Array<{ id: number; remains: number; isOpen: boolean }>;
+          }>('UpCmdPeriodPkData');
+          const row = panel.nums.find((entry) => entry.id === stageId);
+          const po = state.index.playerPo as Record<string, unknown>;
+          const energyCost = (sub?.energy ?? 0) * count;
+          if (
+            sub === undefined ||
+            row === undefined ||
+            !row.isOpen ||
+            row.remains < count ||
+            Number(po.energy ?? 0) < energyCost
+          ) {
+            return { failed: true, reply: {}, state: 16, msg: '次数或体力不足' };
+          }
+          po.energy = Number(po.energy) - energyCost;
+          row.remains -= count;
+          Object.assign(reply, { m1: po.m1 });
         } else if (panel !== undefined) {
           Object.assign(reply, panel);
         } else if (commandName === 'UpCmdBuyStorePeriod') {
@@ -1585,6 +1743,12 @@ test('route errors from any GameService become their status and message', async 
     },
     guildAction: async () => {
       throw new GameError(409, '账号不在线，先上线再操作战队');
+    },
+    accountSweep: () => {
+      throw new GameError(404, 'missing');
+    },
+    sweepAction: async () => {
+      throw new GameError(409, '账号不在线，先上线再扫荡');
     },
     notices: async () => {
       throw new GameError(502, '公告获取失败：x');
@@ -2538,6 +2702,211 @@ test('account guild: refresh, boss sweep, boss rewards and contributions follow 
     (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/guild/action`, owner.cookie, { kind: 'nope' }))
       .status,
     400,
+  );
+});
+
+test('account sweep: normal stage sweep consumes sweep card and energy, boss sweep consumes coin and tickets', async () => {
+  const h = setup();
+  const owner = await h.register('sweeper@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
+
+  const initial = await h.call<AccountSweep>('GET', `/api/game/accounts/${accountId}/sweep`, owner.cookie);
+  assert.equal(initial.status, 200);
+  assert.equal(initial.body.card.count, 10);
+  assert.equal(initial.body.card.need, 1);
+  assert.equal(initial.body.card.itemId, 999001);
+  assert.equal(initial.body.normal.unlocked, true);
+  assert.equal(initial.body.hero.unlocked, false);
+  assert.equal(initial.body.normal.sweepable, 3, '12-0 / 12-2 / 12-3 三星可扫荡');
+  const stage120 = initial.body.normal.stages.find((stage) => stage.stageId === 12 && stage.subStageId === 0);
+  assert.equal(stage120?.sweep.available, true);
+  assert.equal(stage120?.energyCost, 5);
+  assert.equal(stage120?.remainTimes, 9998, '不限次数的关卡 9999 - 今日 1 次');
+  assert.equal(initial.body.boss.privilege, false);
+  assert.equal(
+    initial.body.boss.stages.every((stage) => !stage.sweep.available),
+    true,
+  );
+
+  // BOSS 模式：未激活特权卡时正常拒绝且不发请求；force 探查模式会跳过客户端校验直接发送
+  const callsBeforeBossGate = h.net.requests.length;
+  const bossRefused = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/sweep/action`, owner.cookie, {
+    kind: 'boss',
+    stageId: 0,
+    subId: 1,
+    count: 1,
+  });
+  assert.equal(bossRefused.status, 409);
+  assert.match(bossRefused.body.error, /特权卡/);
+  assert.equal(h.net.requests.length, callsBeforeBossGate);
+
+  h.net.state.sweepRefuse = { state: 1001, msg: '未激活特权卡' };
+  const forced = await h.call<SweepActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/sweep/action`,
+    owner.cookie,
+    {
+      kind: 'boss',
+      stageId: 0,
+      subId: 1,
+      count: 1,
+      force: true,
+    },
+  );
+  assert.equal(forced.status, 200);
+  assert.equal(forced.body.ok, false);
+  assert.equal(forced.body.state, 1001);
+  assert.equal(forced.body.message, '未激活特权卡');
+  const forcedRequest = h.net.requests.slice(callsBeforeBossGate).find((request) => request.name === 'UpCmdBossSweep');
+  assert.ok(forcedRequest, 'force 模式确实发出了 UpCmdBossSweep');
+  assert.deepEqual([forcedRequest.body.id, forcedRequest.body.subId, forcedRequest.body.count], [0, 1, 1]);
+  h.net.state.sweepRefuse = undefined;
+
+  // 活动模式同样需要特权卡：未激活时拒绝且不发请求
+  const periodRefused = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/sweep/action`, owner.cookie, {
+    kind: 'period',
+    stageId: 0,
+    subId: 0,
+    count: 1,
+  });
+  assert.equal(periodRefused.status, 409);
+  assert.match(periodRefused.body.error, /特权卡/);
+
+  // 未三星的关卡会被拒绝，且不发送请求
+  const callsBefore = h.net.requests.length;
+  const refused = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/sweep/action`, owner.cookie, {
+    kind: 'stage',
+    mode: 'normal',
+    stageId: 12,
+    subStageId: 1,
+  });
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /三星/);
+  assert.equal(h.net.requests.length, callsBefore);
+
+  const beforeStage = h.net.requests.length;
+  const stageSweep = await h.call<SweepActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/sweep/action`,
+    owner.cookie,
+    {
+      kind: 'stage',
+      mode: 'normal',
+      stageId: 12,
+      subStageId: 0,
+    },
+  );
+  assert.equal(stageSweep.status, 200);
+  assert.equal(stageSweep.body.ok, true);
+  const sweepRequest = h.net.requests.slice(beforeStage).find((request) => request.name === 'UpCmdSweep');
+  assert.ok(sweepRequest);
+  assert.deepEqual(
+    [sweepRequest.body.type, sweepRequest.body.id, sweepRequest.body.subId, sweepRequest.body.sweepCardId],
+    [0, 12, 0, 999001],
+  );
+  const reloaded = h.net.requests.slice(beforeStage).some((request) => request.name === 'UpCmdIndex');
+  assert.equal(reloaded, true, '扫荡后像领取一样重读索引');
+  assert.equal(stageSweep.body.sweep.energy, 115, '120 - 12-0 的 5 体力');
+  assert.equal(stageSweep.body.sweep.card.count, 9);
+  const after = stageSweep.body.sweep.normal.stages.find((stage) => stage.stageId === 12 && stage.subStageId === 0);
+  assert.equal(after?.todayTimes, 2);
+
+  // 服务端拒绝：返回 ok=false、保留 state，快照不变
+  h.net.state.sweepRefuse = { state: 172, msg: '功能尚未解锁' };
+  const rejected = await h.call<SweepActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/sweep/action`,
+    owner.cookie,
+    { kind: 'stage', mode: 'normal', stageId: 12, subStageId: 2 },
+  );
+  assert.equal(rejected.status, 200);
+  assert.equal(rejected.body.ok, false);
+  assert.equal(rejected.body.state, 172);
+  assert.equal(rejected.body.message, '功能尚未解锁');
+  h.net.state.sweepRefuse = undefined;
+
+  // 激活特权卡后读取 BOSS 模式视图（走主页批次刷新面板）
+  h.net.state.panels.UpCmdPrivilegeCardInfo = { privilegeCards: [{ id: 1, activating: true }] };
+  const refreshed = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/refresh`, owner.cookie);
+  assert.equal(refreshed.status, 200);
+  const bossView = await h.call<AccountSweep>('GET', `/api/game/accounts/${accountId}/sweep`, owner.cookie);
+  assert.equal(bossView.body.boss.privilege, true);
+  assert.equal(bossView.body.boss.ticketCount, 2);
+  const bossNormal = bossView.body.boss.stages.find((stage) => stage.stageId === 0 && stage.subId === 1);
+  assert.equal(bossNormal?.sweep.available, true);
+  assert.equal(bossNormal?.maxCount, 5);
+
+  const beforeBoss = h.net.requests.length;
+  const bossSweep = await h.call<SweepActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/sweep/action`,
+    owner.cookie,
+    {
+      kind: 'boss',
+      stageId: 0,
+      subId: 1,
+      count: 2,
+    },
+  );
+  assert.equal(bossSweep.status, 200);
+  assert.equal(bossSweep.body.ok, true);
+  const bossRequest = h.net.requests.slice(beforeBoss).find((request) => request.name === 'UpCmdBossSweep');
+  assert.ok(bossRequest);
+  assert.deepEqual([bossRequest.body.id, bossRequest.body.subId, bossRequest.body.count], [0, 1, 2]);
+  assert.equal(bossSweep.body.sweep.coin, 123456 - 2000, '2 次 × 普通难度 1000 金币');
+  assert.equal(bossSweep.body.sweep.boss.ticketCount, 0);
+  const afterBoss = bossSweep.body.sweep.boss.stages.find((stage) => stage.stageId === 0 && stage.subId === 1);
+  assert.equal(afterBoss?.leftTimes, 3);
+  assert.equal(bossSweep.body.sweep.boss.ticketBuyCount, 4, '2 次都用了免费券，可购买次数未动');
+  assert.equal(afterBoss?.sweep.available, true, '免费券用完后仍可用钻石购买次数扫荡');
+
+  // 活动模式扫荡：消耗体力（energyCost × count）并减少今日剩余次数
+  const periodView = await h.call<AccountSweep>('GET', `/api/game/accounts/${accountId}/sweep`, owner.cookie);
+  assert.equal(periodView.body.period.privilege, true);
+  const periodSimple = periodView.body.period.stages.find((stage) => stage.stageId === 0 && stage.subId === 0);
+  assert.equal(periodSimple?.sweep.available, true);
+  assert.equal(periodSimple?.maxCount, 2);
+  const beforePeriod = h.net.requests.length;
+  const periodSweep = await h.call<SweepActionOutcome>(
+    'POST',
+    `/api/game/accounts/${accountId}/sweep/action`,
+    owner.cookie,
+    { kind: 'period', stageId: 0, subId: 0, count: 2 },
+  );
+  assert.equal(periodSweep.status, 200);
+  assert.equal(periodSweep.body.ok, true);
+  const periodRequest = h.net.requests.slice(beforePeriod).find((request) => request.name === 'UpCmdPeriodSweep');
+  assert.ok(periodRequest);
+  assert.deepEqual([periodRequest.body.id, periodRequest.body.subId, periodRequest.body.count], [0, 0, 2]);
+  assert.equal(periodSweep.body.sweep.energy, 95, '115 - 10×2');
+  const afterPeriod = periodSweep.body.sweep.period.stages.find((stage) => stage.stageId === 0 && stage.subId === 0);
+  assert.equal(afterPeriod?.leftTimes, 0);
+
+  // 次数超过客户端范围（maxCount）会被拒绝且不发送请求
+  const callsBeforeCount = h.net.requests.length;
+  const tooMany = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/sweep/action`, owner.cookie, {
+    kind: 'boss',
+    stageId: 0,
+    subId: 1,
+    count: 99,
+  });
+  assert.equal(tooMany.status, 409);
+  assert.equal(h.net.requests.length, callsBeforeCount);
+
+  // 其他用户不可访问
+  const bob = await h.register('bob-sweep@qq.com');
+  assert.equal((await h.call<ApiError>('GET', `/api/game/accounts/${accountId}/sweep`, bob.cookie)).status, 403);
+  assert.equal(
+    (
+      await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/sweep/action`, bob.cookie, {
+        kind: 'stage',
+        mode: 'normal',
+        stageId: 12,
+        subStageId: 0,
+      })
+    ).status,
+    403,
   );
 });
 
@@ -3664,4 +4033,66 @@ test('solo tower supply: a full 100/100 beacon still auto-exchanges 5 supplies b
   assert.equal(sent[sweepIndex]?.body.num, 5);
   assert.equal(claimed.body.rewards?.soloTower.ticketCount, 95);
   assert.equal(claimed.body.rewards?.soloTower.dailyBeacon.status, 1);
+});
+
+test('friend energy: one-click collect and return uses UpCmdGiveAndGainAllFriendsEnergy with no fields', async () => {
+  const h = setup();
+  const state = h.net.state;
+  const po = state.index.playerPo as Record<string, unknown>;
+  const nums = String(po.nums_limit ?? '')
+    .split(',')
+    .map((part) => Number(part) || 0);
+  while (nums.length <= 52) nums.push(0);
+  nums[52] = 21;
+  po.nums_limit = nums.join(',');
+  state.panels.UpCmdRelationshipInfoFriends = {
+    type: 1,
+    playersInfo: [
+      { baseInfo: { uid: 'f1' }, canRecvEnergy: true, canSendEnergy: false, isFocus: false },
+      { baseInfo: { uid: 'f2' }, canRecvEnergy: true, canSendEnergy: true, isFocus: false },
+      { baseInfo: { uid: 'f3' }, canRecvEnergy: false, canSendEnergy: true, isFocus: false },
+    ],
+  };
+  state.panels.UpCmdRelationshipInfoApply = { type: 2, playersInfo: [] };
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (state.heartbeats > 0 ? true : undefined));
+
+  const detail = await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie);
+  const energy = detail.body.rewards?.friendEnergy;
+  assert.equal(energy?.loaded, true, 'type 1 friends panel is kept separately from the type 2 apply panel');
+  assert.equal(energy?.friendCount, 3);
+  assert.equal(energy?.receiveCount, 21);
+  assert.equal(energy?.receiveLimit, 30);
+  assert.equal(energy?.canReceiveCount, 2);
+  assert.equal(energy?.canSendCount, 2);
+  assert.equal(energy?.receiveAvailable, true);
+  assert.equal(energy?.sendAvailable, true);
+  assert.equal(energy?.oneClick.available, true);
+
+  const start = h.net.requests.length;
+  const claimed = await h.call<AccountDetail>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
+    kind: 'friendEnergy',
+  });
+  assert.equal(claimed.status, 200);
+  const sent = h.net.requests.slice(start).filter((request) => request.name === 'UpCmdGiveAndGainAllFriendsEnergy');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]?.body.uids, undefined, 'the client one-click request has no uids field');
+  assert.equal(sent[0]?.body.type, undefined, 'the client one-click request has no type field');
+  assert.equal(claimed.body.rewards?.friendEnergy.receiveCount, 23);
+  assert.equal(claimed.body.rewards?.friendEnergy.canReceiveCount, 0);
+  assert.equal(claimed.body.rewards?.friendEnergy.canSendCount, 0);
+  assert.equal(claimed.body.rewards?.friendEnergy.oneClick.available, false);
+  assert.equal(claimed.body.player?.energy, 124, 'two received friend energies add 2 each');
+
+  const again = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
+    kind: 'friendEnergy',
+  });
+  assert.equal(again.status, 409);
+  assert.match(again.body.error, /不能收赠/);
+  assert.equal(
+    h.net.requests.filter((request) => request.name === 'UpCmdGiveAndGainAllFriendsEnergy').length,
+    1,
+    'no request is sent when nothing can be received or sent',
+  );
 });

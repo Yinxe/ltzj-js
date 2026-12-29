@@ -6,10 +6,12 @@ import {
   claimInput,
   guildActionInput,
   redeemCdkeysInput,
+  sweepActionInput,
   type AccountCdkeyRedeemResult,
   type AccountCdkeys,
   type AccountDetail,
   type AccountGuild,
+  type AccountSweep,
   type ApiError,
   type GameAccount,
   type GameAccountsResult,
@@ -18,6 +20,7 @@ import {
   type GameVersion,
   type GuildActionOutcome,
   type QrResult,
+  type SweepActionOutcome,
 } from '../../shared/schemas.ts';
 import { GameError, type GameActor, type GameService } from '../game/service.ts';
 import type { AppEnv } from '../middleware.ts';
@@ -178,6 +181,38 @@ export function gameRoute(game: GameService): Hono<AppEnv> {
         }
         try {
           return c.json<GuildActionOutcome>(await game.guildAction(id, actor, parsed.data));
+        } catch (err) {
+          return handleError(c, err);
+        }
+      })
+      .get('/accounts/:id/sweep', (c) => {
+        const actor = actorOf(c);
+        if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+        const id = accountIdOf(c);
+        if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+        try {
+          return c.json<AccountSweep>(game.accountSweep(id, actor));
+        } catch (err) {
+          return handleError(c, err);
+        }
+      })
+      .post('/accounts/:id/sweep/action', async (c) => {
+        const actor = actorOf(c);
+        if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+        const id = accountIdOf(c);
+        if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+        let raw: unknown;
+        try {
+          raw = await c.req.json();
+        } catch {
+          return c.json<ApiError>({ error: 'invalid JSON body' }, 400);
+        }
+        const parsed = sweepActionInput.safeParse(raw);
+        if (!parsed.success) {
+          return c.json<ApiError>({ error: 'invalid request body', issues: parsed.error.issues }, 400);
+        }
+        try {
+          return c.json<SweepActionOutcome>(await game.sweepAction(id, actor, parsed.data));
         } catch (err) {
           return handleError(c, err);
         }

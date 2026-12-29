@@ -76,7 +76,16 @@ const FUND_STATUS = { Unpurchased: 0, NotClaimed: 1, Claimed: 2 } as const;
 /** `FundType`. */
 export const FUND_TYPE = { Stage: 0, Endless: 1, Hero: 2 } as const;
 /** 特权卡使用的 `PrivilegeType`。 */
-export const PRIVILEGE_TYPE = { IdleFreeCoinAdd: 0, IdleFreeTimes: 1, NoAd: 2 } as const;
+export const PRIVILEGE_TYPE = {
+  IdleFreeCoinAdd: 0,
+  IdleFreeTimes: 1,
+  NoAd: 2,
+  EndlessMultiAdd: 3,
+  /** 可以扫荡 BOSS 模式（`PrivilegeCardMgr.canSweepBoss`）。 */
+  BossSweep: 4,
+  /** 可以扫荡活动模式（`PrivilegeCardMgr.canSweepPeriod`）。 */
+  ActivitySweep: 5,
+} as const;
 /** `IdleBonusValueType`：`cfg_idle-bonus_value` 的键。 */
 export const IDLE_VALUE = {
   FirstBonus: 0,
@@ -185,15 +194,35 @@ export interface PrivilegeState {
   skipAd: boolean;
   /** `PrivilegeCardMgr.idleBonusFreeTimesAddNum`：每天额外增加的免费快速探索次数。 */
   idleFreeTimes: number;
+  /** `PrivilegeCardMgr.canSweepBoss`：激活中的卡可以扫荡 BOSS 模式。 */
+  bossSweep: boolean;
+  /** `PrivilegeCardMgr.canSweepPeriod`：激活中的卡可以扫荡活动模式。 */
+  activitySweep: boolean;
+  /** `PrivilegeCardMgr.endlessMultiAddNum`：无尽模式闪击次数加成。 */
+  endlessMulti: number;
 }
 
-const PRIVILEGE_UNKNOWN: PrivilegeState = { known: false, skipAd: false, idleFreeTimes: 0 };
+const PRIVILEGE_UNKNOWN: PrivilegeState = {
+  known: false,
+  skipAd: false,
+  idleFreeTimes: 0,
+  bossSweep: false,
+  activitySweep: false,
+  endlessMulti: 0,
+};
 
 /** 在激活中的卡上执行 `PrivilegeCardMgr.setCardInfo` + `hasPrivilege` + `getPrivilegeParamSum`。 */
 export function privilegeOf(tables: GameTables, panels: PanelData): PrivilegeState {
   const info = panels.DownCmdPrivilegeCardInfo;
   if (info === undefined || !Array.isArray(info.privilegeCards)) return PRIVILEGE_UNKNOWN;
-  const state: PrivilegeState = { known: true, skipAd: false, idleFreeTimes: 0 };
+  const state: PrivilegeState = {
+    known: true,
+    skipAd: false,
+    idleFreeTimes: 0,
+    bossSweep: false,
+    activitySweep: false,
+    endlessMulti: 0,
+  };
   for (const card of listOf(info.privilegeCards)) {
     if (!flag(card.activating)) continue;
     const granted: Record<string, { type: number; param: string }> = {};
@@ -207,6 +236,9 @@ export function privilegeOf(tables: GameTables, panels: PanelData): PrivilegeSta
     for (const privilege of Object.values(granted)) {
       if (privilege.type === PRIVILEGE_TYPE.NoAd) state.skipAd = true;
       if (privilege.type === PRIVILEGE_TYPE.IdleFreeTimes) state.idleFreeTimes += parseInt(privilege.param, 10) || 0;
+      if (privilege.type === PRIVILEGE_TYPE.BossSweep) state.bossSweep = true;
+      if (privilege.type === PRIVILEGE_TYPE.ActivitySweep) state.activitySweep = true;
+      if (privilege.type === PRIVILEGE_TYPE.EndlessMultiAdd) state.endlessMulti += parseInt(privilege.param, 10) || 0;
     }
   }
   return state;

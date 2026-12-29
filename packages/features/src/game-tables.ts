@@ -4,12 +4,96 @@
 
 import { GENERATED_GAME_TABLES } from './generated/game-tables.ts';
 
+/** 一个子关卡的配置：`stage_<mode>_<id>_stage-info_data` 的一行。 */
+export interface StageSubRow {
+  subId: number;
+  /** `stageName`，例如 `第1关·雷霆战机`。 */
+  name: string;
+  /** `StageType`：0 普通，1 精英，2 BOSS。 */
+  type: number;
+  /** `limitNum`：每日挑战次数上限；小于 0 表示不限。 */
+  limit: number;
+  /** `energyCost`：扫荡一次的体力消耗。 */
+  energy: number;
+  /** `prizeParams`：关卡掉落展示。 */
+  drops: ItemRef[];
+}
+
 /** `stage_<mode>_info_data` + `stage_<mode>_<id>_stage-info_data` 中的一个关卡模式。 */
 export interface StageMode {
   /** 关卡 id，按顺序排列。 */
   ids: number[];
   /** 每个关卡 id 有多少个小关。 */
   subStages: Record<string, number>;
+  /** 每个大关的小关配置，键为关卡 id。 */
+  info: Record<string, StageSubRow[]>;
+}
+
+/** BOSS 模式一个难度：`stage_boss_<id>_stage-info_data` 与 `boss-info_data` 的一行。 */
+export interface BossStageSubRow extends StageSubRow {
+  /** 该难度对应的 BOSS id（作为 `UpCmdBossSweep.subId` 发送）。 */
+  bossId: number;
+  /** `prize`：扫荡一次消耗的金币。 */
+  prize: number;
+}
+
+/** BOSS 模式一个大关（战机/装甲/副武器/僚机）。 */
+export interface BossStageRow {
+  id: number;
+  name: string;
+  /** 每个难度解锁所需的“关卡 N”（来自 `cfg_client_init_data` 的 `bossModeUnlocks`）。 */
+  unlocks: number[];
+  subs: BossStageSubRow[];
+}
+
+/** BOSS 模式配置。 */
+export interface BossTables {
+  stages: BossStageRow[];
+  /** `bossModeWeeklySubStages`：次数按周刷新的难度 subId。 */
+  weeklySubStages: number[];
+}
+
+/** 活动关卡（Period）的一个大关。 */
+export interface PeriodStageRow {
+  id: number;
+  name: string;
+  /** 每个难度解锁所需的“关卡 N”（来自 `cfg_client_init_data` 的 `periodUnlocks`）。 */
+  unlocks: number[];
+  subs: StageSubRow[];
+}
+
+/** 活动关卡配置。 */
+export interface PeriodTables {
+  stages: PeriodStageRow[];
+}
+
+/** 每个 VIP 等级的挑战次数加成与英雄关卡体力减免（`cfg_vip_data` 的 `vipRightData`）。 */
+export interface VipTables {
+  timesAdd: Record<
+    string,
+    {
+      /** `StoryType1TimesAdd`（type 7）：普通模式精英关卡。 */
+      storyHard: number;
+      /** `StoryType2TimesAdd`（type 10）：普通模式 BOSS 关卡。 */
+      storyBoss: number;
+      /** `HeroModeCostTimesAdd`（type 24）：英雄模式。 */
+      heroBoss: number;
+      /** `HeroModeCostEnergyReduce`（type 23）：英雄关卡体力消耗减免。 */
+      heroEnergyReduce: number;
+    }
+  >;
+}
+
+/** `battleOptionPrizeData` 的一行：BOSS 自选奖励的槽位。 */
+export interface OptionPrizeRow {
+  /** `BattleMode`（2 为 BOSS 模式）。 */
+  mode: number;
+  stageId: number;
+  subStageId: number;
+  /** 需要选择奖励的槽位下标（`rewards` 中 `typeID === -1` 的项）。 */
+  slots: number[];
+  /** `optionRewards` 的可选项数量。 */
+  optionCount: number;
 }
 
 /** `cfg_system-unlock_data`：功能解锁所需的关卡进度（`SystemUnlockData`）。 */
@@ -138,6 +222,18 @@ export interface EnergyTables {
   vipBuyTimes: Record<string, number>;
   /** `UtilType.PlayerEnergyLimit`：体力达到该值时客户端不发送购买 / 广告请求。 */
   playerEnergyLimit: number;
+}
+
+/** 好友体力（`UtilType` 中的好友体力配置）。 */
+export interface FriendEnergyTables {
+  /** `GameFriendReceiveCount`（55）：每日可领取好友体力的次数上限。 */
+  receiveLimit: number;
+  /** `GameFriendReceiveEnergy`（54）。 */
+  receiveEnergy: number;
+  /** `DailySendEnergyCount`（10）：每日回赠好友体力的次数基础值。 */
+  sendLimit: number;
+  /** `DailySendEnergyNum`（11）：每次赠送的体力数值。 */
+  sendEnergy: number;
 }
 
 /** `SEquipShopProduct`：星辉兑换页签中的一个商品（`cfg_s-equip-shop_product`）。 */
@@ -372,6 +468,14 @@ export interface GameTables {
     stageInfos: string | null;
   };
   stages: { normal: StageMode; hero: StageMode };
+  /** BOSS 模式的大关、难度、解锁关卡与周刷新难度。 */
+  boss: BossTables;
+  /** 活动关卡（Period）的大关、难度与解锁关卡。 */
+  period: PeriodTables;
+  /** VIP 权益：挑战次数加成与英雄关卡体力减免。 */
+  vip: VipTables;
+  /** BOSS 自选奖励槽位（`cfg_battle-option-prize_data`）。 */
+  optionPrize: OptionPrizeRow[];
   systemUnlock: Record<string, SystemUnlockRow>;
   actionAwards: Record<string, ActionAwardRow>;
   rewards: { task: RewardTable; achievement: RewardTable; activity: RewardTable };
@@ -381,6 +485,8 @@ export interface GameTables {
   signs: SignTables;
   /** 每日体力购买与广告领取。 */
   energy: EnergyTables;
+  /** 好友体力：每日领取/回赠次数与每次体力数值。 */
+  friendEnergy: FriendEnergyTables;
   /** 商城：每日免费商品、礼包页签的礼包，以及两者共同指向的商品。 */
   store: {
     free: Record<string, StoreFreeRow>;

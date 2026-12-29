@@ -61,6 +61,7 @@ import { PlaceholderModule } from './account/PlaceholderModule';
 import { PlayerDataModule } from './account/PlayerDataModule';
 import { claimableRewardCount, RewardsModule } from './account/RewardsModule';
 import { claimableShopCount, ShopModule } from './account/ShopModule';
+import { accountSweepKey, SweepModule, sweepableSweepCount } from './account/SweepModule';
 
 type ModuleId = 'account' | 'player' | 'rewards' | 'shop' | 'guild' | 'cdkey' | 'sweep' | 'logs' | 'more';
 
@@ -99,13 +100,7 @@ const MODULES: readonly ModuleDef[] = [
   { id: 'shop', label: '商店', icon: ShoppingCart, tone: 'amber' },
   { id: 'guild', label: '战队', icon: Shield, tone: 'rose' },
   { id: 'cdkey', label: 'CDKEY', icon: KeyRound, tone: 'violet' },
-  {
-    id: 'sweep',
-    label: '扫荡',
-    icon: Swords,
-    tone: 'slate',
-    placeholder: '后续可按关卡配置扫荡、批量执行并查看结果。',
-  },
+  { id: 'sweep', label: '扫荡', icon: Swords, tone: 'sky' },
   { id: 'logs', label: '请求日志', icon: ScrollText, tone: 'primary' },
   {
     id: 'more',
@@ -130,6 +125,7 @@ function claimKey(input: ClaimInput): string {
   if (input.kind === 'dailySign') return 'dailySign';
   if (input.kind === 'totalDailySign') return `totalDailySign:${input.day}`;
   if (input.kind === 'soloSupply') return `soloSupply:${input.num}`;
+  if (input.kind === 'friendEnergy') return 'friendEnergy';
   return `mail:${input.id}`;
 }
 
@@ -168,11 +164,13 @@ function claimLabel(input: ClaimInput, rewards: AccountRewards | null): string {
   if (input.kind === 'dailySign') return '每日签到';
   if (input.kind === 'totalDailySign') return `累计签到宝箱 · 第 ${input.day} 天`;
   if (input.kind === 'soloSupply') return `逐星补给 ×${input.num}`;
+  if (input.kind === 'friendEnergy') return '一键领取并回赠好友体力';
   return rewards.daily.find((item) => item.key === input.key)?.name ?? input.key;
 }
 
 /** 每日条目的操作动词：需要花费货币的商店条目叫「购买」，其余叫「领取」。 */
-function claimVerb(input: ClaimInput, rewards: AccountRewards | null): '领取' | '购买' | '兑换' {
+function claimVerb(input: ClaimInput, rewards: AccountRewards | null): '领取' | '购买' | '兑换' | '收赠' {
+  if (input.kind === 'friendEnergy') return '收赠';
   if (input.kind === 'soloSupply') return '兑换';
   if (input.kind === 'daily' && rewards !== null) {
     const item = rewards.daily.find((entry) => entry.key === input.key);
@@ -355,6 +353,13 @@ export function AccountDetail() {
   const guild = useQuery({
     queryKey: accountGuildKey(id),
     queryFn: () => api.game.accountGuild(id),
+    enabled: validId && detail.isSuccess,
+    retry: false,
+    refetchInterval: 60_000,
+  });
+  const sweep = useQuery({
+    queryKey: accountSweepKey(id),
+    queryFn: () => api.game.accountSweep(id),
     enabled: validId && detail.isSuccess,
     retry: false,
     refetchInterval: 60_000,
@@ -590,6 +595,7 @@ export function AccountDetail() {
     shop: claimableShopCount(shopDaily),
     cdkey: cdkeys.data?.valid.length ?? 0,
     guild: claimableGuildCount(guild.data),
+    sweep: sweepableSweepCount(sweep.data),
   };
   const claimable = (badges.rewards ?? 0) + (badges.shop ?? 0);
   const activeDef = MODULES.find((module) => module.id === activeModule) ?? MODULES[0]!;
@@ -642,6 +648,9 @@ export function AccountDetail() {
     }
     if (activeModule === 'cdkey') {
       return <CdkeyModule key={account.id} accountId={account.id} online={account.online} />;
+    }
+    if (activeModule === 'sweep') {
+      return <SweepModule key={account.id} accountId={account.id} online={account.online} />;
     }
     if (activeModule === 'logs') {
       return (

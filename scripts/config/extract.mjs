@@ -32,6 +32,7 @@
  *                 `stage_solo_tower_0_stage-info_solo-tower`：各阶逐星补给的奖励
  *   energy        每日体力购买与广告领取：`cfg_shop_effect` 的体力行、`cfg_item_drug`
  *                 的体力数值、`cfg_vip_data` 的每日购买次数加成以及 `cfg_util_data` 的体力上限
+ *   friendEnergy  好友体力：`cfg_util_data` / `cfg_util_remote` 中的每日领取/赠送次数与体力数值
  *   signs         签到奖励：`cfg_newbie-bonus_data`（新手 7 日签到）、`cfg_daily-bonus_data`
  *                 （每日累计签到）与 `cfg_daily-bonus_total`（累计天数宝箱）
  *
@@ -157,6 +158,28 @@ const itemRef = (item) => {
 };
 const itemRefs = (items) => (Array.isArray(items) ? items.map(itemRef).filter((ref) => ref !== undefined) : []);
 
+/** 关卡 `prizeParams`（`{ typeID, itemID, star, level }`）→ 展示用的 `ItemRef`（数量 1）。 */
+const prizeRefs = (items) =>
+  (Array.isArray(items) ? items : []).map((item) => [
+    Number(item.typeID ?? 0),
+    Number(item.itemID ?? 0),
+    1,
+    Number(item.level ?? 0),
+    Number(item.star ?? 0),
+  ]);
+
+/** 一个关卡的子关卡行：名字、类型、每日次数、体力消耗与掉落。 */
+function stageSubRow(row, index) {
+  return {
+    subId: row?.subID ?? index,
+    name: stripTags(row?.stageName),
+    type: row?.stageType ?? 0,
+    limit: row?.limitNum ?? 0,
+    energy: row?.energyCost ?? 0,
+    drops: prizeRefs(row?.prizeParams),
+  };
+}
+
 /**
  * 一个配置资源的 `[name, blob, asset]` 三元组。组合文件（`config/auto`、`config/stage_infos`）
  * 打包多张表；其他资源都是单张表。
@@ -174,7 +197,7 @@ function* tablesOf(bundles, assetPath, combined = false) {
 }
 
 function stageStructure(bundles, reader, mode) {
-  const stages = { ids: [], subStages: {} };
+  const stages = { ids: [], subStages: {}, info: {} };
   let infoAsset;
   for (const [name, blob, asset] of tablesOf(bundles, 'config/stage_infos', true)) {
     const prefix = `stage_${mode}_`;
@@ -185,11 +208,84 @@ function stageStructure(bundles, reader, mode) {
     } else if (name.endsWith('_stage-info_data')) {
       const id = Number(name.slice(prefix.length).split('_')[0]);
       const table = reader.read(blob);
-      stages.subStages[id] = Array.isArray(table) ? table.length : Object.keys(table).length;
+      const list = rows(table);
+      stages.subStages[id] = list.length;
+      stages.info[id] = list.map(stageSubRow);
     }
   }
   if (stages.ids.length === 0) throw new Error(`stage_${mode}_info_data is not in config/stage_infos`);
   return { stages, asset: infoAsset };
+}
+
+/** 活动关卡（Period）：3 个活动关（陨石陷阱/激光迷宫/导弹猎场）× 4 个难度。 */
+function periodTables(bundles, reader) {
+  const names = new Map();
+  let infoAsset;
+  for (const [name, blob, asset] of tablesOf(bundles, 'config/stage_infos', true)) {
+    if (name === 'stage_period_info_data') {
+      infoAsset = asset;
+      for (const row of rows(reader.read(blob))) names.set(Number(row.stageID), stripTags(row.stageName));
+    }
+  }
+  const subs = new Map();
+  for (const [name, blob] of tablesOf(bundles, 'config/stage_infos', true)) {
+    const match = /^stage_period_(\d+)_stage-info_data$/.exec(name);
+    if (match) subs.set(Number(match[1]), rows(reader.read(blob)).map(stageSubRow));
+  }
+  const ids = [...new Set([...names.keys(), ...subs.keys()])].sort((left, right) => left - right);
+  return {
+    stages: ids.map((id) => ({
+      id,
+      name: names.get(id) ?? `活动关卡 ${id + 1}`,
+      subs: subs.get(id) ?? [],
+    })),
+    asset: infoAsset,
+  };
+}
+
+/** BOSS 模式：4 个大关（战机/装甲/副武器/僚机）× 5 个难度，含每次消耗的金币与掉落。 */
+function bossTables(bundles, reader) {
+  const names = new Map();
+  let infoAsset;
+  for (const [name, blob, asset] of tablesOf(bundles, 'config/stage_infos', true)) {
+    if (name === 'stage_boss_info_data') {
+      infoAsset = asset;
+      for (const row of rows(reader.read(blob))) names.set(Number(row.stageID), stripTags(row.stageName));
+    }
+  }
+  const subs = new Map();
+  const bosses = new Map();
+  for (const [name, blob] of tablesOf(bundles, 'config/stage_infos', true)) {
+    let match = /^stage_boss_(\d+)_stage-info_data$/.exec(name);
+    if (match) {
+      subs.set(Number(match[1]), rows(reader.read(blob)).map(stageSubRow));
+      continue;
+    }
+    match = /^stage_boss_(\d+)_boss-info_data$/.exec(name);
+    if (match) {
+      const map = new Map();
+      for (const [index, row] of rows(reader.read(blob)).entries()) {
+        const subId = Number(row?.subID ?? index);
+        map.set(subId, { bossId: Number(row?.bossID ?? subId), prize: Number(row?.prize ?? 0) });
+      }
+      bosses.set(Number(match[1]), map);
+    }
+  }
+  const ids = [...new Set([...names.keys(), ...subs.keys()])].sort((left, right) => left - right);
+  return {
+    stages: ids.map((id) => {
+      const bossMap = bosses.get(id) ?? new Map();
+      return {
+        id,
+        name: names.get(id) ?? `BOSS ${id + 1}`,
+        subs: (subs.get(id) ?? []).map((sub) => {
+          const boss = bossMap.get(sub.subId);
+          return { ...sub, bossId: boss?.bossId ?? sub.subId, prize: boss?.prize ?? 0 };
+        }),
+      };
+    }),
+    asset: infoAsset,
+  };
 }
 
 /** `cfg_store_data` 按 id 索引的行，仅包含免费商品和礼包指向的商店。 */
@@ -370,6 +466,7 @@ const main = () => {
     'newbieBonusData',
     'dailyBonusData',
     'dailyBonusTotal',
+    'battleOptionPrizeData',
   ];
   const wanted = new Set(tableNames);
   const tables = Object.fromEntries(tableNames.map((name) => [name, undefined]));
@@ -382,8 +479,50 @@ const main = () => {
   }
   const activity = [...tablesOf(bundles, 'config/cfg_reward_activity')].map(([, blob]) => reader.read(blob))[0];
   const remoteUtil = [...tablesOf(bundles, 'config/cfg_util_remote')].map(([, blob]) => reader.read(blob))[0];
+  /** `UtilMgr.getUtilValue`：`cfg_util_remote` 覆盖 `cfg_util_data`。 */
+  const utilValue = (id) => {
+    const remote = rows(remoteUtil).find((row) => row.id === id)?.value;
+    if (remote !== undefined) return Number(remote) || 0;
+    return Number(rows(tables.utilData).find((row) => row.id === id)?.value) || 0;
+  };
   const normal = stageStructure(bundles, reader, 'normal');
   const hero = stageStructure(bundles, reader, 'hero');
+  const boss = bossTables(bundles, reader);
+  const period = periodTables(bundles, reader);
+  const initOf = (type) => String(rows(tables.rawClientInitData).find((row) => Number(row.type) === type)?.value ?? '');
+  const normalSubCounts = normal.stages.ids.map((id) => normal.stages.subStages[id] ?? 0);
+  /** `bossModeUnlocks`（`"<stage>-<sub>,..."`）→ 解锁所需的“关卡 N”。 */
+  const unlockLevelOf = (pair) => {
+    const [stageText, subText] = String(pair).split('-');
+    const stageId = Number.parseInt(stageText ?? '', 10);
+    const subId = Number.parseInt(subText ?? '', 10);
+    if (!Number.isFinite(stageId) || !Number.isFinite(subId)) return 999;
+    let total = 0;
+    for (let index = 0; index < stageId && index < normalSubCounts.length; index++) total += normalSubCounts[index];
+    return total + subId + 1;
+  };
+  const bossUnlocks = initOf(52)
+    .split(';')
+    .filter((part) => part.trim() !== '')
+    .map((entry) =>
+      entry
+        .split(',')
+        .filter((pair) => pair.trim() !== '')
+        .map((pair) => unlockLevelOf(pair.trim())),
+    );
+  const bossWeekly = initOf(118)
+    .split(',')
+    .map((part) => Number.parseInt(part.trim(), 10))
+    .filter((value) => Number.isFinite(value));
+  const periodUnlocks = initOf(62)
+    .split(';')
+    .filter((part) => part.trim() !== '')
+    .map((entry) =>
+      entry
+        .split(',')
+        .filter((pair) => pair.trim() !== '')
+        .map((pair) => unlockLevelOf(pair.trim())),
+    );
   const missing = Object.entries(tables)
     .filter(([, table]) => table === undefined)
     .map(([name]) => name);
@@ -403,6 +542,45 @@ const main = () => {
       stageInfos: normal.asset?.hash ?? null,
     },
     stages: { normal: normal.stages, hero: hero.stages },
+    boss: {
+      stages: boss.stages.map((stage, index) => ({ ...stage, unlocks: bossUnlocks[index] ?? [] })),
+      weeklySubStages: bossWeekly,
+    },
+    period: {
+      stages: period.stages.map((stage, index) => ({ ...stage, unlocks: periodUnlocks[index] ?? [] })),
+    },
+    vip: {
+      timesAdd: Object.fromEntries(
+        rows(tables.vipData).map((row) => {
+          const rights = Array.isArray(row.vipRightData) ? row.vipRightData : [];
+          const rightValue = (type) => Number(rights.find((right) => Number(right.type) === type)?.value ?? 0) || 0;
+          return [
+            String(row.level),
+            {
+              storyHard: rightValue(7),
+              storyBoss: rightValue(10),
+              heroBoss: rightValue(24),
+              heroEnergyReduce: rightValue(23),
+            },
+          ];
+        }),
+      ),
+    },
+    optionPrize: rows(tables.battleOptionPrizeData).flatMap((row) => {
+      const slots = (Array.isArray(row.rewards) ? row.rewards : [])
+        .map((reward, index) => (Number(reward?.typeID) === -1 ? index : -1))
+        .filter((index) => index >= 0);
+      if (slots.length === 0) return [];
+      return [
+        {
+          mode: row.mode,
+          stageId: row.stageId,
+          subStageId: row.subStageId,
+          slots,
+          optionCount: Array.isArray(row.optionRewards) ? row.optionRewards.length : 0,
+        },
+      ];
+    }),
     systemUnlock: Object.fromEntries(
       rows(tables.systemUnlockData).map((row) => [
         row.id,
@@ -443,11 +621,6 @@ const main = () => {
       const adItem = shopItemFromInit(initValue(tables.rawClientInitData, 69));
       const drugParam = (item) =>
         item === undefined ? 0 : (rows(tables.itemDrugData).find((row) => row.id === item.itemId)?.param ?? 0);
-      const utilValue = (id) => {
-        const remote = rows(remoteUtil).find((row) => row.id === id)?.value;
-        if (remote !== undefined) return Number(remote) || 0;
-        return Number(rows(tables.utilData).find((row) => row.id === id)?.value) || 0;
-      };
       return {
         buy: shopEffectFor(tables.shopEffectData, buyItem),
         ad: shopEffectFor(tables.shopEffectData, adItem),
@@ -457,6 +630,12 @@ const main = () => {
         playerEnergyLimit: utilValue(47),
       };
     })(),
+    friendEnergy: {
+      receiveLimit: utilValue(55),
+      receiveEnergy: utilValue(54),
+      sendLimit: utilValue(10),
+      sendEnergy: utilValue(11),
+    },
     store: {
       free: Object.fromEntries(
         rows(tables.storeFree).map((row) => [
@@ -770,7 +949,7 @@ const main = () => {
   console.log(
     `  systemUnlock ${count(data.systemUnlock)}, actionAwards ${count(data.actionAwards)}, ` +
       `task ${count(data.rewards.task)}, achievement ${count(data.rewards.achievement)}, activity ${count(data.rewards.activity)}, ` +
-      `stages normal ${normal.stages.ids.length}/${Object.keys(normal.stages.subStages).length}, hero ${hero.stages.ids.length}/${Object.keys(hero.stages.subStages).length}, ` +
+      `stages normal ${normal.stages.ids.length}/${Object.keys(normal.stages.subStages).length}, hero ${hero.stages.ids.length}/${Object.keys(hero.stages.subStages).length}, boss ${boss.stages.length} weekly ${bossWeekly.join('|') || '-'} period ${period.stages.length} optionPrize ${data.optionPrize.length}, ` +
       `store free ${count(data.store.free)} period ${count(data.store.period)}, funds ${Object.values(data.funds).reduce((n, phases) => n + phases.length, 0)}, ` +
       `treasureAd ${count(data.treasureAd)}, starShop ${count(data.starShop)}, decade danmaku ${data.decade.danmaku.length}, ` +
       `activities moon ${data.moonBonusActivity.length} sign ${data.festivalSignBonusData.length} ` +
@@ -780,7 +959,7 @@ const main = () => {
       `guild contributes ${Object.keys(data.guild.contributes).length} daily ${data.guild.dailyRewards.length} stage ${data.guild.stageRewards.length} sweepCard ${data.guild.sweepCard ? 'yes' : 'no'} ` +
       `soloTower ticketLimit ${data.soloTower.ticketLimit} ticket ${data.soloTower.ticket ? 'yes' : 'no'} sweepRewards ${data.soloTower.sweepRewards.length} ` +
       `energy buy ${data.energy.buy ? `×${data.energy.buy.time}` : 'no'} ad ${data.energy.ad ? `×${data.energy.ad.time}` : 'no'} ` +
-      `limit ${data.energy.playerEnergyLimit} ` +
+      `limit ${data.energy.playerEnergyLimit} friendEnergy receive ${data.friendEnergy.receiveLimit} send ${data.friendEnergy.sendLimit} ` +
       `signs newbie ${data.signs.newbie.length} daily ${data.signs.daily.length} chests ${data.signs.dailyTotal.length}`,
   );
 };

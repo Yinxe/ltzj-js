@@ -62,6 +62,18 @@ export const SYSTEM_UNLOCK = {
   Pilot: 102,
   StageHeroMode: 207,
   EndlessMode: 201,
+  /** 关卡扫荡（`UpCmdSweep` / `UpCmdBossSweep` 的入口校验，通过关卡 24 开启）。 */
+  StageSweep: 208,
+  /** BOSS 模式入口。 */
+  StageBoss: 206,
+  /** 活动关卡（Period）入口（通过关卡 16 开启）。 */
+  StagePeriod: 205,
+  /** 活动关卡闪击（多倍挑战，非扫荡，通过关卡 72 开启）。 */
+  StageMultiActivity: 210,
+  /** 闯关模式快速扫荡入口（通过关卡 64 开启）。 */
+  QuickSweepNormal: 4700,
+  /** 英雄难度快速扫荡入口（通过英雄难度关卡 8 开启）。 */
+  QuickSweepHero: 4701,
 } as const;
 
 /** 玩家所在位置：`playerPo.stageState` 的格式为 `"<stage>-<sub-stage>"`，两者都从 0 开始（`15-7`）。 */

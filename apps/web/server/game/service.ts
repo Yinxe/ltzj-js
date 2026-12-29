@@ -5,6 +5,7 @@ import type {
   AccountCdkeys,
   AccountDetail,
   AccountGuild,
+  AccountSweep,
   ClaimInput,
   GameAccount,
   GameLogEntry,
@@ -14,6 +15,8 @@ import type {
   GuildActionOutcome,
   QrState,
   RedeemCdkeysInput,
+  SweepActionInput,
+  SweepActionOutcome,
 } from '../../shared/schemas.ts';
 
 /** 发起调用的控制台用户。每个账号和扫码登录仅对其所有者可见且可控。 */
@@ -62,6 +65,10 @@ export interface GameService {
   refreshGuild(accountId: number, actor: GameActor): Promise<AccountGuild>;
   /** 扫荡战队 BOSS、领取 BOSS 奖励或向战队捐献。 */
   guildAction(accountId: number, actor: GameActor, input: GuildActionInput): Promise<GuildActionOutcome>;
+  /** 账号的扫荡视图：普通/英雄关卡列表与 BOSS 模式难度、消耗与条件。 */
+  accountSweep(accountId: number, actor: GameActor): AccountSweep;
+  /** 普通/英雄关卡扫荡（`UpCmdSweep`）或 BOSS 模式扫荡（`UpCmdBossSweep`）。 */
+  sweepAction(accountId: number, actor: GameActor, input: SweepActionInput): Promise<SweepActionOutcome>;
   /** CDN 公告；无需登录。 */
   notices(): Promise<GameNotices>;
   version(): GameVersion;

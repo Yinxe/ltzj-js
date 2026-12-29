@@ -210,7 +210,7 @@ export const MAIN_PAGE_REQUESTS: readonly MainPageRequest[] = [
   },
   { cmd: 'UpCmdHyperBossPkData', input: {}, down: 'DownCmdHyperBossPkData' },
   { cmd: 'UpCmdRelationshipInfo', input: { type: 1 }, down: 'DownCmdRelationshipInfo' },
-  { cmd: 'UpCmdRelationshipInfo', input: { type: 2 }, down: 'DownCmdRelationshipInfo' },
+  { cmd: 'UpCmdRelationshipInfo', input: { type: 2 }, down: 'DownCmdRelationshipInfoApply' },
   { cmd: 'UpCmdFriendRank', input: { rankType: 1 }, down: 'DownCmdFriendRanks' },
   { cmd: 'UpCmdExpeditionInfo', input: {}, down: 'DownCmdExpeditionInfo' },
   { cmd: 'UpCmdCustomGetInfo', input: {}, down: 'DownCmdCustomGetInfo' },

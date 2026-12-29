@@ -17,6 +17,7 @@ import {
   Sparkles,
   Swords,
   Trophy,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -25,6 +26,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { IconTile, type IconTone } from '@/components/ui/icon-tile';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type {
+  AccountFriendEnergy,
   AccountRewards,
   AccountSoloTower,
   AccountSigns,
@@ -40,7 +42,7 @@ import { cn } from 'cn';
 import { ClaimRow, Countdown, VERDICT_LABEL, VERDICT_VARIANT } from './ClaimRow';
 import { fmt, time } from './format';
 
-type RewardLists = Omit<AccountRewards, 'activity' | 'passes' | 'signs' | 'soloTower'>;
+type RewardLists = Omit<AccountRewards, 'activity' | 'passes' | 'signs' | 'soloTower' | 'friendEnergy'>;
 
 function RewardSection({
   title,
@@ -680,6 +682,62 @@ function RewardGroups({
   );
 }
 
+/** 好友体力：客户端好友界面的一键领取并回赠按钮。 */
+function FriendEnergyCard({
+  energy,
+  online,
+  pendingKey,
+  claimError,
+  onClaim,
+}: {
+  energy: AccountFriendEnergy;
+  online: boolean;
+  pendingKey: string | undefined;
+  claimError: { key: string; message: string } | undefined;
+  onClaim: (input: ClaimInput) => void;
+}) {
+  const key = 'friendEnergy';
+  const pending = pendingKey === key;
+  const error = claimError?.key === key ? claimError.message : undefined;
+  return (
+    <RewardSection title="好友体力" icon={Users} tone="emerald">
+      <div className="space-y-1.5">
+        <div className="text-xs text-muted-foreground">
+          {!energy.loaded
+            ? '还没有好友列表数据：上线后主界面批次会自动拉取'
+            : `好友 ${energy.friendCount} 位 · 今日已收 ${energy.receiveCount}/${energy.receiveLimit} · 可领取 ${energy.canReceiveCount} 位 · 可回赠 ${energy.canSendCount} 位`}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/80 bg-background/55 px-2.5 py-2">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="text-sm font-medium">一键领取并回赠好友体力</div>
+            <div className="text-xs break-words text-muted-foreground">
+              领取今日可收的好友体力，并向可赠送的好友回赠（UpCmdGiveAndGainAllFriendsEnergy）。
+            </div>
+            {!energy.oneClick.available && energy.oneClick.reason !== undefined && (
+              <div className="text-xs break-words text-muted-foreground">{energy.oneClick.reason}，不发起请求</div>
+            )}
+            {error !== undefined && (
+              <div className="text-xs text-destructive" role="alert">
+                {error}
+              </div>
+            )}
+          </div>
+          <Button
+            size="sm"
+            className="shrink-0 shadow-sm"
+            disabled={!online || !energy.oneClick.available || pending}
+            title={!online ? '账号离线，先上线再收赠' : undefined}
+            onClick={() => onClaim({ kind: 'friendEnergy' })}
+          >
+            {pending ? <LoaderCircle className="animate-spin" /> : <Users />}
+            {pending ? '收赠中…' : '一键收赠'}
+          </Button>
+        </div>
+      </div>
+    </RewardSection>
+  );
+}
+
 /** 逐星长阶：每日逐星信标领取状态与消耗逐星信标的逐星补给兑换。 */
 function SoloTowerCard({
   tower,
@@ -818,7 +876,8 @@ export function claimableRewardCount(rewards: AccountRewards | null): number {
     (isClaimable(signs.newbie) ? 1 : 0) +
     (isClaimable(signs.daily) ? 1 : 0) +
     signs.total.chests.filter(isClaimable).length +
-    (isClaimable(rewards.soloTower.dailyBeacon) ? 1 : 0)
+    (isClaimable(rewards.soloTower.dailyBeacon) ? 1 : 0) +
+    (rewards.friendEnergy.oneClick.available ? 1 : 0)
   );
 }
 
@@ -883,6 +942,13 @@ export function RewardsModule({
             </div>
             <SignsCard
               signs={rewards.signs}
+              online={online}
+              pendingKey={pendingKey}
+              claimError={claimError}
+              onClaim={onClaim}
+            />
+            <FriendEnergyCard
+              energy={rewards.friendEnergy}
               online={online}
               pendingKey={pendingKey}
               claimError={claimError}

@@ -6,13 +6,19 @@
 import { randomBytes } from 'node:crypto';
 import { isExpired } from '@ltzj/cdkey';
 import {
+  applyBossSweep,
   applyDailyClaim,
+  applyFriendEnergy,
   applyGuildBossReward,
   applyGuildBossSweep,
   applyGuildContribute,
   applyPassClaim,
+  applyPeriodSweep,
   applySignClaim,
+  applyStageSweep,
   bodyOf,
+  bossSweepCost,
+  periodSweepCost,
   claimDaily,
   claimPass,
   claimSign,
@@ -31,6 +37,7 @@ import {
   signViews,
   SOLO_TOWER_DAILY_BEACON_ID,
   SOLO_TOWER_SWEEP_MAX_TIMES,
+  sweepView,
   SYSTEM_UNLOCK,
   systemLock,
   type BattlePassView,
@@ -72,6 +79,7 @@ import type {
   AccountDetail,
   AccountEventData,
   AccountGuild,
+  AccountSweep,
   CdkeyRedeemResult,
   ClaimInput,
   GameAccount,
@@ -82,6 +90,8 @@ import type {
   GuildActionOutcome,
   QrState,
   RedeemCdkeysInput,
+  SweepActionInput,
+  SweepActionOutcome,
 } from '../../shared/schemas.ts';
 import { CdkeyService, type CdkeyCatalogEntry } from '../cdkeys.ts';
 import type { EventBus } from '../events.ts';
@@ -302,7 +312,8 @@ const GUILD_STATE_MESSAGES: Readonly<Record<number, string>> = {
 function claimVerbOf(
   rewards: { daily: readonly { key: string; cost?: unknown }[] },
   input: ClaimInput,
-): '领取' | '购买' | '兑换' {
+): '领取' | '购买' | '兑换' | '收赠' {
+  if (input.kind === 'friendEnergy') return '收赠';
   if (input.kind === 'soloSupply') return '兑换';
   if (input.kind === 'daily') {
     const item = rewards.daily.find((entry) => entry.key === input.key);
@@ -334,6 +345,8 @@ export class GameManager implements GameService {
   readonly #redeemLocks = new Set<number>();
   /** 正在进行战队操作的账号；每个账号同一时间只允许一个操作。 */
   readonly #guildLocks = new Set<number>();
+  /** 正在进行扫荡的账号；每个账号同一时间只允许一个请求。 */
+  readonly #sweepLocks = new Set<number>();
 
   #nsPromise: Promise<Ns> | undefined;
   #catalog: ReturnType<typeof loadCatalogSync> | undefined;
@@ -612,7 +625,7 @@ export class GameManager implements GameService {
         }
         const body = responseBody(response);
         applyGuildBossSweep(GAME_TABLES, index, panels, body);
-        this.#saveGuildSnapshot(row, index, panels);
+        this.#saveGameSnapshot(row, index, panels);
         return { ok: true, guild: this.#accountGuildView(row) };
       }
       if (input.kind === 'reward') {
@@ -645,7 +658,7 @@ export class GameManager implements GameService {
           ? body.gainRewardIds.map((id) => Number(id)).filter((id) => Number.isFinite(id))
           : [];
         applyGuildBossReward(panels, input.type, ids);
-        this.#saveGuildSnapshot(row, index, panels);
+        this.#saveGameSnapshot(row, index, panels);
         return { ok: true, gainRewardIds: ids, guild: this.#accountGuildView(row) };
       }
       const option = view.contributes.find((entry) => entry.type === input.type);
@@ -682,10 +695,160 @@ export class GameManager implements GameService {
         return { ok: false, state, message: guildResultMessage(state), guild: view };
       }
       applyGuildContribute(GAME_TABLES, index, panels, input.type, input.num, body);
-      this.#saveGuildSnapshot(row, index, panels);
+      this.#saveGameSnapshot(row, index, panels);
       return { ok: true, guild: this.#accountGuildView(row) };
     } finally {
       this.#guildLocks.delete(row.id);
+    }
+  }
+
+  // ── 扫荡 (sweep) ─────────────────────────────────────────────────────────────
+
+  accountSweep(accountId: number, actor: GameActor): AccountSweep {
+    const row = this.#rowFor(accountId, actor);
+    this.#touch(row.id);
+    return this.#accountSweepView(row);
+  }
+
+  async sweepAction(accountId: number, actor: GameActor, input: SweepActionInput): Promise<SweepActionOutcome> {
+    const row = this.#rowFor(accountId, actor);
+    const runtime = this.#online.get(row.id);
+    if (runtime === undefined) throw new GameError(409, '账号不在线，先上线再扫荡');
+    this.#touch(row.id);
+    if (this.#sweepLocks.has(row.id)) throw new GameError(409, '这个账号正在扫荡，请稍候');
+    this.#sweepLocks.add(row.id);
+    try {
+      const view = this.#accountSweepView(row);
+      const snapshot = this.#store.snapshot(row.id);
+      if (snapshot === undefined || snapshot.indexJson === '') throw new GameError(409, '还没有玩家数据，先刷新');
+      const index = parseJson(snapshot.indexJson);
+      const panels = parsePanels(parseJson(snapshot.panelsJson));
+      if (input.kind === 'stage') {
+        const modeView = input.mode === 'normal' ? view.normal : view.hero;
+        const stage = modeView.stages.find(
+          (entry) => entry.stageId === input.stageId && entry.subStageId === input.subStageId,
+        );
+        if (stage === undefined) throw new GameError(409, '这个关卡不在可扫荡列表里');
+        if (!stage.sweep.available) {
+          throw new GameError(409, `不能扫荡：${stage.sweep.reason ?? '当前条件不满足'}（客户端不会发这个请求）`);
+        }
+        if (view.card.itemId === undefined) throw new GameError(409, '背包里找不到扫荡卡');
+        let response: GameResponse;
+        try {
+          response = await runtime.protocol.front.send(
+            'UpCmdSweep',
+            {
+              type: stage.battleMode,
+              id: stage.stageId,
+              subId: stage.subStageId,
+              sweepCardId: view.card.itemId,
+            },
+            { allowFailure: true },
+          );
+        } catch (err) {
+          throw new GameError(502, `扫荡失败：${describeFailure(err)}`);
+        }
+        if (!isOk(response)) {
+          return {
+            ok: false,
+            message: response.head?.msg || '扫荡失败',
+            ...(typeof response.head?.state === 'number' ? { state: response.head.state } : {}),
+            sweep: view,
+          };
+        }
+        applyStageSweep(GAME_TABLES, index, panels, input.mode, input.stageId, input.subStageId);
+        this.#saveGameSnapshot(row, index, panels);
+        try {
+          await this.#reload(row, runtime, false);
+        } catch (err) {
+          this.#logger.warn(`sweep succeeded but the refresh failed: ${describeFailure(err)}`);
+        }
+        return { ok: true, sweep: this.#accountSweepView(row) };
+      }
+      if (input.kind === 'period') {
+        const stage = view.period.stages.find(
+          (entry) => entry.stageId === input.stageId && entry.subId === input.subId,
+        );
+        if (stage === undefined) throw new GameError(409, '没有这个活动关卡');
+        const force = input.force === true;
+        if (!stage.sweep.available && !force) {
+          throw new GameError(409, `不能扫荡：${stage.sweep.reason ?? '当前条件不满足'}（客户端不会发这个请求）`);
+        }
+        if (input.count < 1 || (!force && input.count > stage.maxCount)) {
+          throw new GameError(409, `客户端不会发送这个扫荡次数（1..${stage.maxCount}）`);
+        }
+        const cost = periodSweepCost(GAME_TABLES, stage.stageId, stage.subId, input.count);
+        if (!force && view.energy < cost.energy) throw new GameError(409, `体力不足（需要 ${cost.energy}）`);
+        let response: GameResponse;
+        try {
+          response = await runtime.protocol.front.send(
+            'UpCmdPeriodSweep',
+            { id: stage.stageId, subId: stage.subId, count: input.count },
+            { allowFailure: true },
+          );
+        } catch (err) {
+          throw new GameError(502, `扫荡失败：${describeFailure(err)}`);
+        }
+        if (!isOk(response)) {
+          return {
+            ok: false,
+            message: response.head?.msg || '扫荡失败',
+            ...(typeof response.head?.state === 'number' ? { state: response.head.state } : {}),
+            sweep: view,
+          };
+        }
+        applyPeriodSweep(index, panels, stage.stageId, input.count, cost);
+        this.#saveGameSnapshot(row, index, panels);
+        try {
+          await this.#reload(row, runtime, false);
+        } catch (err) {
+          this.#logger.warn(`sweep succeeded but the refresh failed: ${describeFailure(err)}`);
+        }
+        return { ok: true, sweep: this.#accountSweepView(row) };
+      }
+      const stage = view.boss.stages.find((entry) => entry.stageId === input.stageId && entry.subId === input.subId);
+      if (stage === undefined) throw new GameError(409, '没有这个 BOSS 关卡');
+      // 探查模式（明确偏离真实客户端）：跳过客户端前置校验，由服务端决定是否拒绝
+      const force = input.force === true;
+      if (!stage.sweep.available && !force) {
+        throw new GameError(409, `不能扫荡：${stage.sweep.reason ?? '当前条件不满足'}（客户端不会发这个请求）`);
+      }
+      if (input.count < 1 || (!force && input.count > stage.maxCount)) {
+        throw new GameError(409, `客户端不会发送这个扫荡次数（1..${stage.maxCount}）`);
+      }
+      const cost = bossSweepCost(GAME_TABLES, index, panels, stage.stageId, stage.subId, input.count);
+      if (!force && view.coin < cost.coin) throw new GameError(409, `金币不足（需要 ${cost.coin}）`);
+      if (!force && cost.diamond > view.diamond) {
+        throw new GameError(409, `钻石不足（购买 ${cost.buyUsed} 张挑战券需要 ${cost.diamond}）`);
+      }
+      let response: GameResponse;
+      try {
+        response = await runtime.protocol.front.send(
+          'UpCmdBossSweep',
+          { id: stage.stageId, subId: stage.subId, count: input.count },
+          { allowFailure: true },
+        );
+      } catch (err) {
+        throw new GameError(502, `扫荡失败：${describeFailure(err)}`);
+      }
+      if (!isOk(response)) {
+        return {
+          ok: false,
+          message: response.head?.msg || '扫荡失败',
+          ...(typeof response.head?.state === 'number' ? { state: response.head.state } : {}),
+          sweep: view,
+        };
+      }
+      applyBossSweep(index, panels, stage.stageId, stage.subId, input.count, cost);
+      this.#saveGameSnapshot(row, index, panels);
+      try {
+        await this.#reload(row, runtime, false);
+      } catch (err) {
+        this.#logger.warn(`sweep succeeded but the refresh failed: ${describeFailure(err)}`);
+      }
+      return { ok: true, sweep: this.#accountSweepView(row) };
+    } finally {
+      this.#sweepLocks.delete(row.id);
     }
   }
 
@@ -771,6 +934,17 @@ export class GameManager implements GameService {
         command = 'UpCmdGainTotalDailyBonus';
         payload = { day: key.day };
       }
+    } else if (input.kind === 'friendEnergy') {
+      const energy = rewards.friendEnergy;
+      if (!energy.oneClick.available) {
+        throw new GameError(
+          409,
+          `不能收赠：${energy.oneClick.reason ?? '当前没有可领取或可回赠的好友体力'}（客户端不会发这个请求）`,
+        );
+      }
+      target = { verdict: 'claimable' };
+      command = 'UpCmdGiveAndGainAllFriendsEnergy';
+      payload = {};
     } else if (input.kind === 'soloSupply') {
       const tower = rewards.soloTower;
       if (!tower.supply.available) {
@@ -791,17 +965,34 @@ export class GameManager implements GameService {
       command = '';
       payload = {};
     }
-    const verb = claimVerbOf(before.rewards, input);
+    const verb = claimVerbOf(rewards, input);
     if (target === undefined || target.verdict !== 'claimable') {
       throw new GameError(409, `不能${verb}：${target.reason ?? target.verdict}（客户端不会发这个请求）`);
     }
     if (input.kind === 'daily') return this.#claimDaily(row, runtime, input.key, verb === '购买' ? '购买' : '领取');
     if (input.kind === 'pass') return this.#claimPass(row, runtime, input.key);
     if (signKey !== undefined) return this.#claimSign(row, runtime, signKey);
+    let response: GameResponse;
     try {
-      await runtime.protocol.front.send(command, payload);
+      response = await runtime.protocol.front.send(command, payload);
     } catch (err) {
       throw new GameError(502, `${verb}失败：${describeFailure(err)}`);
+    }
+    if (input.kind === 'friendEnergy') {
+      const snapshot = this.#store.snapshot(row.id);
+      if (snapshot !== undefined) {
+        const index = recordOf(parseJson(snapshot.indexJson));
+        const panels = parsePanels(parseJson(snapshot.panelsJson));
+        applyFriendEnergy(panels, index, responseBody(response));
+        this.#store.saveSnapshot({
+          accountId: row.id,
+          indexJson: JSON.stringify(index),
+          friendJson: snapshot.friendJson,
+          messagesJson: snapshot.messagesJson,
+          panelsJson: JSON.stringify(panels),
+          updatedAt: this.#now(),
+        });
+      }
     }
     if (input.kind === 'mail') {
       // DownCmdSysmsgItem：客户端会在本地将该邮件标记为 HasGain（state 0）
@@ -1573,8 +1764,21 @@ export class GameManager implements GameService {
     return { ...view, ...(snapshot === undefined ? {} : { snapshotAt: snapshot.updatedAt }) };
   }
 
-  /** 用一次快照写入保存战队操作对 index 和 panels 的改动。 */
-  #saveGuildSnapshot(row: GameAccountRow, index: unknown, panels: Record<string, Record<string, unknown>>): void {
+  /** 从已存储快照得到的扫荡视图。 */
+  #accountSweepView(row: GameAccountRow): AccountSweep {
+    const now = this.#online.get(row.id)?.protocol.clock.currentTime ?? this.#now();
+    const snapshot = this.#store.snapshot(row.id);
+    const view = sweepView(
+      GAME_TABLES,
+      parseJson(snapshot?.indexJson ?? ''),
+      parsePanels(parseJson(snapshot?.panelsJson ?? '')),
+      now,
+    );
+    return { ...view, ...(snapshot === undefined ? {} : { snapshotAt: snapshot.updatedAt }) };
+  }
+
+  /** 用一次快照写入保存操作对 index 和 panels 的改动。 */
+  #saveGameSnapshot(row: GameAccountRow, index: unknown, panels: Record<string, Record<string, unknown>>): void {
     const snapshot = this.#store.snapshot(row.id);
     if (snapshot === undefined) throw new GameError(409, '还没有玩家数据，先刷新');
     this.#store.saveSnapshot({

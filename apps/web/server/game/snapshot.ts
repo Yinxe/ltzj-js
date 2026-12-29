@@ -9,6 +9,7 @@ import {
   analyzeRewards,
   DAILY_GROUP_NAME,
   dailyEntries,
+  friendEnergyView,
   GAME_TABLES,
   judgeActionAward,
   judgeMail,
@@ -356,5 +357,6 @@ export function accountRewards(
     passes: passRewards(GAME_TABLES, { index, panels, counts, now }),
     signs: signViews(GAME_TABLES, panels, counts),
     soloTower: soloTowerView(GAME_TABLES, root, panels, now),
+    friendEnergy: friendEnergyView(GAME_TABLES, root, panels),
   };
 }

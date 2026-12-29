@@ -67,6 +67,7 @@ export { GAME_TABLES } from './game-tables.ts';
 export type {
   ActionAwardRow,
   FestivalSignBonusRow,
+  FriendEnergyTables,
   FundMonthlyValueRow,
   FundPhaseRow,
   GameTables,
@@ -98,6 +99,8 @@ export {
   soloTowerView,
 } from './solo-tower.ts';
 export type { AccountSoloTower, AccountSoloTowerSupply } from './solo-tower.ts';
+export { applyFriendEnergy, friendEnergyView } from './friend-energy.ts';
+export type { AccountFriendEnergy } from './friend-energy.ts';
 export { applyGuildBossReward, applyGuildBossSweep, applyGuildContribute, guildView } from './guild.ts';
 export type {
   AccountGuild,
@@ -184,14 +187,29 @@ export type {
   RewardCenterData,
   RewardType,
 } from './rewards.ts';
+export { parseStageState, stageCounts, subStageNum, SYSTEM_UNLOCK, systemLock, SYSTEM_UNLOCK_TYPE } from './unlock.ts';
 export {
-  parseStageState,
-  stageCounts,
-  subStageNum,
-  SYSTEM_UNLOCK,
-  systemLock,
-  SYSTEM_UNLOCK_TYPE,
-} from './unlock.ts';
+  applyBossSweep,
+  applyPeriodSweep,
+  applyStageSweep,
+  bossSweepCost,
+  periodSweepCost,
+  SWEEP_BATTLE_MODE,
+  SWEEP_CARD_NEED,
+  sweepView,
+} from './sweep.ts';
+export type {
+  AccountSweep,
+  BossSweepCost,
+  BossSweepStageView,
+  BossSweepView,
+  PeriodSweepStageView,
+  PeriodSweepView,
+  SweepActionCheck,
+  SweepMode,
+  SweepModeView,
+  SweepStageView,
+} from './sweep.ts';
 export type { LockReason, StageCounts, StageProgress } from './unlock.ts';
 export { BATTLE_EVENT, classSignature, SIGNATURE_CODES, Telemetry } from './telemetry.ts';
 export type {

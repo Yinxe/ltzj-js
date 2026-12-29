@@ -6,6 +6,7 @@ import type {
   AccountCdkeys,
   AccountDetail,
   AccountGuild,
+  AccountSweep,
   AuthResult,
   ClaimInput,
   EchoEventData,
@@ -27,6 +28,8 @@ import type {
   RegisterInput,
   RequestCodeResult,
   ServerEvent,
+  SweepActionInput,
+  SweepActionOutcome,
   User,
   UsersResult,
 } from '@shared/schemas';
@@ -124,5 +127,8 @@ export const api = {
       postJson<AccountGuild>(`/api/game/accounts/${id}/guild/refresh`, undefined),
     guildAction: (id: number, input: GuildActionInput): Promise<GuildActionOutcome> =>
       postJson<GuildActionOutcome>(`/api/game/accounts/${id}/guild/action`, input),
+    accountSweep: (id: number): Promise<AccountSweep> => request<AccountSweep>(`/api/game/accounts/${id}/sweep`),
+    sweepAction: (id: number, input: SweepActionInput): Promise<SweepActionOutcome> =>
+      postJson<SweepActionOutcome>(`/api/game/accounts/${id}/sweep/action`, input),
   },
 };

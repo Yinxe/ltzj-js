@@ -4,6 +4,8 @@
 import type { Expiry, Reward } from '@ltzj/cdkey';
 import type {
   AccountGuild,
+  AccountSweep,
+  AccountFriendEnergy,
   AccountSigns,
   AccountSoloTower,
   ActivityRewardData,
@@ -307,6 +309,8 @@ export const claimInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('totalDailySign'), day: z.number().int().min(0).max(1_000_000) }),
   /** 逐星补给：消耗 `num` 个逐星信标兑换一次/多次补给（`UpCmdSoloTowerSweep { num }`）。 */
   z.object({ kind: z.literal('soloSupply'), num: z.number().int().min(1).max(5) }),
+  /** 一键领取并回赠好友体力（`UpCmdGiveAndGainAllFriendsEnergy`，不带字段）。 */
+  z.object({ kind: z.literal('friendEnergy') }),
 ]);
 export type ClaimInput = z.infer<typeof claimInput>;
 
@@ -358,6 +362,7 @@ export type {
   SignTotalView,
 } from '@ltzj/features';
 export type { AccountSoloTower, AccountSoloTowerSupply } from '@ltzj/features';
+export type { AccountFriendEnergy } from '@ltzj/features';
 export type {
   AccountGuild,
   AccountGuildBoss,
@@ -367,6 +372,17 @@ export type {
   AccountGuildContributeOption,
   AccountGuildInfo,
   GuildActionCheck,
+} from '@ltzj/features';
+export type {
+  AccountSweep,
+  BossSweepStageView,
+  BossSweepView,
+  PeriodSweepStageView,
+  PeriodSweepView,
+  SweepActionCheck,
+  SweepMode,
+  SweepModeView,
+  SweepStageView,
 } from '@ltzj/features';
 
 /**
@@ -452,6 +468,8 @@ export interface AccountRewards {
   signs: AccountSigns;
   /** 逐星长阶：每日逐星信标与消耗信标兑换逐星补给。 */
   soloTower: AccountSoloTower;
+  /** 好友体力：一键领取并回赠与今日次数。 */
+  friendEnergy: AccountFriendEnergy;
 }
 
 /** `GET /api/game/accounts/:id`, `POST .../refresh`, `POST .../claim`. */
@@ -559,4 +577,49 @@ export interface GuildActionOutcome {
   gainRewardIds?: number[];
   /** 操作后的战队视图（被拒绝时不变）。 */
   guild: AccountGuild;
+}
+
+// ── 账号扫荡（sweep） ─────────────────────────────────────────────────────────
+
+/** `POST /api/game/accounts/:id/sweep/action`. */
+export const sweepActionInput = z.discriminatedUnion('kind', [
+  /** 普通/英雄模式关卡扫荡：`UpCmdSweep { type, id, subId, sweepCardId }`。 */
+  z.object({
+    kind: z.literal('stage'),
+    mode: z.union([z.literal('normal'), z.literal('hero')]),
+    stageId: z.number().int().min(0).max(10_000),
+    subStageId: z.number().int().min(0).max(10_000),
+  }),
+  /** BOSS 模式扫荡：`UpCmdBossSweep { count, id, subId }`。 */
+  z.object({
+    kind: z.literal('boss'),
+    stageId: z.number().int().min(0).max(10_000),
+    subId: z.number().int().min(0).max(10_000),
+    count: z.number().int().min(1).max(100),
+    /**
+     * 仅用于探查服务端是否强制校验客户端条件（例如未激活特权卡时是否可以扫荡）：
+     * 为 true 时跳过客户端前置校验直接发送，明确偏离真实客户端行为。
+     */
+    force: z.boolean().optional(),
+  }),
+  /** 活动关卡（Period）扫荡：`UpCmdPeriodSweep { count, id, subId }`。 */
+  z.object({
+    kind: z.literal('period'),
+    stageId: z.number().int().min(0).max(10_000),
+    subId: z.number().int().min(0).max(10_000),
+    count: z.number().int().min(1).max(100),
+    /** 与 BOSS 扫荡相同的探查开关。 */
+    force: z.boolean().optional(),
+  }),
+]);
+export type SweepActionInput = z.infer<typeof sweepActionInput>;
+
+/** `POST /api/game/accounts/:id/sweep/action` 的结果。 */
+export interface SweepActionOutcome {
+  ok: boolean;
+  message?: string;
+  /** 服务端拒绝时的 state 字段（若其返回了）。 */
+  state?: number;
+  /** 操作后的扫荡视图（被拒绝时不变）。 */
+  sweep: AccountSweep;
 }
