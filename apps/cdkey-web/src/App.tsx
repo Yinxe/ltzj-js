@@ -54,6 +54,13 @@ function storeLocal(storage: () => Storage) {
   }
 }
 
+/** 本地更新时间，格式为 `YYYY/MM/DD HH:mm:ss`。 */
+function formatTimestamp(ms: number): string {
+  const date = new Date(ms);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
 function SkeletonCard() {
   return (
     <li className="animate-pulse rounded-2xl border border-border bg-card p-4">
@@ -88,8 +95,8 @@ function TabButton({
 }) {
   const countClass = selected
     ? tone === 'amber'
-      ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
-      : 'bg-violet-500/12 text-violet-700 dark:text-violet-300'
+      ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/35'
+      : 'bg-violet-500/20 text-violet-300 ring-1 ring-violet-400/35'
     : 'bg-foreground/8 text-muted-foreground';
   return (
     <button
@@ -99,16 +106,20 @@ function TabButton({
       aria-selected={selected}
       aria-controls="panel-codes"
       onClick={onSelect}
-      className={`flex h-10 touch-manipulation items-center justify-center gap-1.5 rounded-xl text-[13px] font-semibold transition active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none ${
-        selected
-          ? 'bg-card text-foreground shadow-sm ring-1 ring-border/60'
-          : 'text-muted-foreground hover:text-foreground'
+      className={`relative z-10 flex h-10 touch-manipulation items-center justify-center gap-1.5 rounded-xl text-[13px] font-semibold transition-[color,transform] duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none ${
+        selected ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
       }`}
     >
-      <span className={selected ? (tone === 'amber' ? 'text-amber-500' : 'text-violet-500') : undefined}>{icon}</span>
+      <span
+        className={`transition-colors duration-200 ${
+          selected ? (tone === 'amber' ? 'text-amber-300' : 'text-violet-300') : undefined
+        }`}
+      >
+        {icon}
+      </span>
       {label}
       <span
-        className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${countClass}`}
+        className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums transition-colors duration-200 ${countClass}`}
       >
         {count}
       </span>
@@ -244,7 +255,13 @@ export function App() {
             <CalendarDays className="size-3.5" />
             列表更新{' '}
             <span className="tabular-nums">
-              {list?.updatedAt !== undefined && list.updatedAt !== '' ? list.updatedAt : '—'}
+              {list === undefined
+                ? '—'
+                : list.fetchedAt > 0
+                  ? formatTimestamp(list.fetchedAt)
+                  : list.updatedAt !== ''
+                    ? list.updatedAt
+                    : '—'}
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -260,8 +277,14 @@ export function App() {
           <div
             role="tablist"
             aria-label="兑换码类型"
-            className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-muted/70 p-1"
+            className="relative grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-muted/70 p-1"
           >
+            <span
+              aria-hidden
+              className="tab-indicator"
+              data-tone={tab === 'limited' ? 'amber' : 'violet'}
+              data-index={tab === 'limited' ? '0' : '1'}
+            />
             <TabButton
               id="tab-limited"
               selected={tab === 'limited'}
