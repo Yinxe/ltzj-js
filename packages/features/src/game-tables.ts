@@ -273,14 +273,16 @@ export interface FestivalSignBonusRow {
   endTime: string;
 }
 
-/** `FundMonthlyValue`：月度基金阶段窗口（`FundMonthlyMgr.getIsStart`）。 */
+/** `FundMonthlyValue`：活跃战令（月度）阶段窗口（`FundMonthlyMgr.getIsStart`）。 */
 export interface FundMonthlyValueRow {
   phaseId: number;
+  /** 官方名称，取自对应商店的 `compensationName`（例如「活跃战令」）。 */
+  name: string;
   dtStart: string;
   dtEnd: string;
 }
 
-/** `MultiTowerFundActivity`：多塔基金活动窗口（`MultiTowerFundMgr.isActivityOpen`）。 */
+/** `MultiTowerFundActivity`：裂隙远征令活动窗口（`MultiTowerFundMgr.isActivityOpen`）。 */
 export interface MultiTowerFundActivityRow {
   id: number;
   startTime: string;
@@ -333,18 +335,22 @@ export interface FuelFundActivityRow {
   advancedStoreId: number;
 }
 
-/** 一个基金阶段窗口（`fundDailyValue`；月度阶段在 `fundMonthlyValue`）。 */
+/** 一个 7 日战令阶段窗口（`fundDailyValue`；月度阶段在 `fundMonthlyValue`）。 */
 export interface FundPhaseWindowRow {
   phaseId: number;
+  /** 官方名称，取自对应商店的 `compensationName`（例如「7日战令」）。 */
+  name: string;
   dtStart: string;
   dtEnd: string;
 }
 
-/** 一行 `catchUpFundValue`：某个追赶基金阶段有哪些任务。 */
+/** 一行 `catchUpFundValue`：某个追赶战令阶段有哪些任务。 */
 export interface CatchUpFundConfigRow {
   type: number;
   phaseId: number;
   unlockId: number;
+  /** 官方名称，取自对应 `systemUnlock` 行的提示（例如「初级装备战令」）。 */
+  name: string;
   taskIds: number[];
 }
 
@@ -458,6 +464,9 @@ export interface SoloTowerTables {
   sweepRewards: ItemRef[][];
 }
 
+/** 一个道具名称条目：`[id, quality, startLevel, levelMax, name]`。 */
+export type ItemNameEntry = [number, number, number, number, string];
+
 export interface GameTables {
   source: {
     clientVersion: string;
@@ -497,6 +506,10 @@ export interface GameTables {
   funds: Record<string, FundPhaseRow[]>;
   /** 单次抽取的 `cfg_shop_explore` 行，按 `boxtype`（70 和 71）。 */
   treasureAd: Record<string, TreasureAdRow>;
+  /** 道具类型（`ItemType`）到配置表 `itemCfgAttrData.cName` 的中文名。 */
+  itemTypes: Record<string, string>;
+  /** 道具名称：按 `ItemType` 分组，每行 `[id, quality, startLevel, levelMax, name]`，顺序与配置表一致。 */
+  itemNames: Record<string, ItemNameEntry[]>;
   /** `cfg_s-equip-shop_product`：免费的物品，按 id。 */
   starShop: Record<string, StarShopProductRow>;
   /** `cfg_idle-bonus_value`，按 `IdleBonusValueType`。 */
@@ -516,7 +529,7 @@ export interface GameTables {
   guild: GuildTables;
   /** 逐星长阶：每日逐星信标门票及其持有上限。 */
   soloTower: SoloTowerTables;
-  /** 奖励模块中展示的基金 / 战令，按各自的配置表。 */
+  /** 奖励模块中展示的战令，按各自的配置表。 */
   passes: {
     monthly: Record<string, PassLevelRow[]>;
     daily: { phases: Record<string, FundPhaseWindowRow>; levels: Record<string, PassLevelRow[]> };

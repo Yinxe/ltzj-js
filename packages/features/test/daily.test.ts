@@ -204,7 +204,7 @@ test('商店: the 「免费」 goods are ad items marked 广告, the gift pack i
   assert.equal(entry(data, 'storePeriod:1')?.ad, undefined, 'the free pack needs no ad');
   const pack = entry(data, 'storePeriod:1');
   assert.equal(pack?.name, '每日免费礼包');
-  assert.equal(pack?.detail, '每日免费限购 1 次 · 钻石×10 · 道具#2×1 · 物品4#0×1');
+  assert.equal(pack?.detail, '每日免费限购 1 次 · 钻石×10 · 白银钥匙×1 · 高能爆弹×1');
   assert.deepEqual(pack?.judgment, { verdict: 'claimable' });
   // 已售罄，以及周期结束
   assert.equal(

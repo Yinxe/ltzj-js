@@ -95,8 +95,8 @@ function panelsFixture(): Record<string, Record<string, unknown>> {
 }
 
 test('itemText: the guild currencies have names', () => {
-  assert.equal(itemText([13, 11, 20, 0, 100]), '战队币×20');
-  assert.equal(itemText([13, 12, 50, 0, 100]), '战队经验×50');
+  assert.equal(itemText([13, 11, 20, 0, 100]), '战队贡献币×20');
+  assert.equal(itemText([13, 12, 50, 0, 100]), '战队经验值×50');
 });
 
 test('guildView: guild info, contributes, boss sweep estimates and reward verdicts', () => {
@@ -122,10 +122,10 @@ test('guildView: guild info, contributes, boss sweep estimates and reward verdic
   );
   assert.equal(view.contributes[0]?.single.available, true);
   assert.equal(view.contributes[0]?.all.available, true);
-  assert.match(view.contributes[0]?.rewardsText ?? '', /战队币×20/);
-  assert.match(view.contributes[0]?.rewardsText ?? '', /战队经验\+20/);
-  assert.match(view.contributes[1]?.rewardsText ?? '', /战队币×100/);
-  assert.match(view.contributes[1]?.rewardsText ?? '', /战队经验\+50/);
+  assert.match(view.contributes[0]?.rewardsText ?? '', /战队贡献币×20/);
+  assert.match(view.contributes[0]?.rewardsText ?? '', /战队经验值\+20/);
+  assert.match(view.contributes[1]?.rewardsText ?? '', /战队贡献币×100/);
+  assert.match(view.contributes[1]?.rewardsText ?? '', /战队经验值\+50/);
 
   const boss = view.boss;
   assert.ok(boss);

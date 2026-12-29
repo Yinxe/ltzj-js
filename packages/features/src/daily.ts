@@ -17,7 +17,7 @@
 // （`skipAD`：当天剩余全部，否则一次）以及免费快速探索次数（`IdleFreeTimes`）。
 
 import type { GameResponse } from '@ltzj/protocol';
-import type { GameTables, ItemRef } from './game-tables.ts';
+import { GAME_TABLES, type GameTables, type ItemRef } from './game-tables.ts';
 import { NoPacing, type Pacing } from './pacing.ts';
 import { bodyOf, type PanelData } from './main-page.ts';
 import type { ClaimJudgement } from './rewards.ts';
@@ -156,26 +156,27 @@ function freeStarProduct(
   return found === undefined || found.row === undefined ? undefined : { row: found.row, server: found.server };
 }
 
-/** 把 `[type, id, num, level, star]` 转成文本：货币用名称，其余按类型表示。 */
+/** 在配置表里查找 `[type, id, level, star]` 对应的道具名称（与 `NItemData.getItemData` 的匹配顺序一致）。 */
+function itemName(ref: ItemRef): string {
+  const [type, id, , level, star] = ref;
+  const rows = GAME_TABLES.itemNames[String(type)] ?? [];
+  let sameStar: string | undefined;
+  let anyStar: string | undefined;
+  for (const [rowId, rowStar, min, max, name] of rows) {
+    if (rowId !== id) continue;
+    if (rowStar === star && min <= level && level <= max) return name;
+    if (rowStar === star) sameStar ??= name;
+    anyStar ??= name;
+  }
+  const fallback = sameStar ?? anyStar;
+  if (fallback !== undefined) return fallback;
+  const typeName = GAME_TABLES.itemTypes[String(type)] ?? '道具';
+  return `${typeName}#${id}`;
+}
+
+/** 把 `[type, id, num, level, star]` 转成文本：名称来自配置表的道具数据。 */
 export function itemText(ref: ItemRef): string {
-  const [type, id, amount] = ref;
-  const name =
-    type === 13
-      ? id === 0
-        ? '金币'
-        : id === 1
-          ? '钻石'
-          : id === 7
-            ? '星辉'
-            : id === 11
-              ? '战队币'
-              : id === 12
-                ? '战队经验'
-                : `资源#${id}`
-      : type === 14
-        ? `道具#${id}`
-        : `物品${type}#${id}`;
-  return `${name}×${amount}`;
+  return `${itemName(ref)}×${ref[2]}`;
 }
 
 const goodsText = (goods: readonly ItemRef[]): string => goods.map(itemText).join(' · ');

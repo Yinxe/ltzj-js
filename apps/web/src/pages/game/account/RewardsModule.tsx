@@ -1,4 +1,4 @@
-// 奖励模块：活跃度（每日任务阶段）、战令 / 基金通行证及其任务奖励、
+// 奖励模块：活跃度（每日任务阶段）、战令及其任务奖励、
 // 分为 日常任务 / 任务 / 成就 / 活动 的奖励中心、行动奖励、系统邮件以及
 // 非商店类的每日条目。每一行都带有领取校验的结果；只有 `claimable` 会发起请求。
 
@@ -328,7 +328,7 @@ function PassesCard({
 }) {
   if (passes.length === 0) return null;
   return (
-    <RewardSection title="战令与基金" icon={Crown} tone="violet">
+    <RewardSection title="战令" icon={Crown} tone="violet">
       <div className="space-y-3">
         {passes.map((pass) => (
           <PassCard

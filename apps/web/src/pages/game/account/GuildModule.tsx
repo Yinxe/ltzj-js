@@ -507,7 +507,7 @@ export function GuildModule({
                         成员 {data.guild.memberNum}
                         {data.guild.memberMaxNum > 0 ? ` / ${data.guild.memberMaxNum}` : ''}
                         {' · '}
-                        战队币 <span className="tabular-nums text-foreground/80">{fmt(data.guild.coin)}</span>
+                        战队贡献币 <span className="tabular-nums text-foreground/80">{fmt(data.guild.coin)}</span>
                       </p>
                       {data.guild.declaration !== '' && (
                         <p className="text-xs break-words text-muted-foreground">宣言：{data.guild.declaration}</p>
@@ -518,7 +518,7 @@ export function GuildModule({
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
                       <Users className="size-3.5" />
-                      经验 <span className="tabular-nums text-foreground/80">{fmt(data.guild.exp)}</span>
+                      战队经验值 <span className="tabular-nums text-foreground/80">{fmt(data.guild.exp)}</span>
                       {data.guild.maxExp > 0 ? <span className="tabular-nums">/ {fmt(data.guild.maxExp)}</span> : null}
                     </div>
                   </div>

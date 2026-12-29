@@ -54,7 +54,7 @@ test('activityRewards: the active value is the sum of task counts times valuePer
   );
 });
 
-test('passRewards: monthly fund 月度基金 splits free / paid and keeps the server nodes', () => {
+test('passRewards: 活跃战令 splits free / 豪华战令 and keeps the server nodes', () => {
   const panels: PanelData = {
     DownCmdFundMonthlyInfo: {
       fundMonthly: {
@@ -71,7 +71,7 @@ test('passRewards: monthly fund 月度基金 splits free / paid and keeps the se
   const rewards = passRewards(GAME_TABLES, data({}, panels));
   const monthly = rewards.find((entry) => entry.kind === 'monthly');
   assert.ok(monthly);
-  assert.equal(monthly.name, '月度基金');
+  assert.equal(monthly.name, '活跃战令');
   assert.equal(monthly.detail, '第27期 · 进度 127 · 未购买');
   assert.equal(monthly.levels.length, 21);
   const [l1, l2, l3] = monthly.levels;
@@ -92,7 +92,7 @@ test('passRewards: monthly fund 月度基金 splits free / paid and keeps the se
   assert.match(l3.cells[0]?.judgment.reason ?? '', /进度 127\//);
 });
 
-test('passRewards: 三体战令 has 免费 / 普通 / 高级 tiers and one quick claim', async () => {
+test('passRewards: 漫游战令 has 免费 / 高级补给 / 豪华补给 tiers and one quick claim', async () => {
   const panels: PanelData = {
     DownCmdFuelFundInfo: {
       activityId: 1,
@@ -169,7 +169,7 @@ test('passRewards: catch-up fund nodes and tasks judge from server status and se
   const rewards = passRewards(GAME_TABLES, data({}, panels));
   const pass = rewards.find((entry) => entry.key === 'catchUp:0:1');
   assert.ok(pass);
-  assert.equal(pass.name, '装备追赶基金 · 第1期');
+  assert.equal(pass.name, '初级装备战令');
   assert.equal(pass.active, true);
   assert.equal(pass.levels.length, 21);
   assert.deepEqual(
@@ -223,7 +223,7 @@ test('passRewards: catch-up fund nodes and tasks judge from server status and se
 });
 
 test('passRewards: every pass stays within its unlock / activity window', () => {
-  // 新手看到追赶基金处于锁定状态；5900 在 关卡 1 开启，而 5910 在 关卡 40 开启
+  // 新手看到进阶装备战令处于锁定状态；5900 在 关卡 1 开启，而 5910 在 关卡 40 开启
   const rookiePanels: PanelData = {
     DownCmdCatchUpFundInfo: {
       funds: [

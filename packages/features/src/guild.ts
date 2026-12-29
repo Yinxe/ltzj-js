@@ -260,7 +260,7 @@ export function guildView(
         used,
         remainTimes,
         addGuildExp: row.addGuildExp,
-        rewardsText: [rewardsText(row.rewards), row.addGuildExp > 0 ? `战队经验+${row.addGuildExp}` : '']
+        rewardsText: [rewardsText(row.rewards), row.addGuildExp > 0 ? `战队经验值+${row.addGuildExp}` : '']
           .filter((part) => part !== '')
           .join(' · '),
         single: contributeReason(row, 1, context),

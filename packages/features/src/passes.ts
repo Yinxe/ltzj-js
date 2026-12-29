@@ -1,6 +1,6 @@
-// 奖励模块的活跃度以及基金 / 战令视图与领取：每日任务
+// 奖励模块的活跃度以及战令视图与领取：每日任务
 // 活跃度及其阶段奖励，以及主页批处理已经带有状态的战令
-// （月度基金、每日基金、三体战令、追赶基金、多塔基金）。
+// （活跃战令、7日战令、漫游/竞速/克敌战令、装备/光辉/原晶战令、裂隙远征令）。
 // 每一行都根据服务器下发的数据和配置表判定；
 // 只发出真实客户端自身按钮会发出的请求。
 
@@ -149,7 +149,7 @@ export interface PassCellView {
   tierName: string;
   rewards: string;
   judgment: ClaimJudgement;
-  /** 当该单元格可单独领取时的领取键（月度基金的逐节点点击）。 */
+  /** 当该单元格可单独领取时的领取键（活跃战令的逐节点点击）。 */
   key?: string;
 }
 
@@ -248,7 +248,7 @@ function fuelPasses(tables: GameTables, data: DailyData): BattlePassView[] {
         let judgment: ClaimJudgement;
         if (gate !== undefined) judgment = gate;
         else if (claimed) judgment = CLAIMED;
-        else if (!available) judgment = notPurchased(tier === 'free' ? '未达成' : '未购买该档位');
+        else if (!available) judgment = notPurchased(tier === 'free' ? '未达成' : `未购买${tierName}`);
         else if (!unlocked) judgment = { verdict: 'incomplete', reason: `消耗 ${cost}/${row.progress}` };
         else if (option !== undefined && option > 0) {
           pendingOption = true;
@@ -262,7 +262,7 @@ function fuelPasses(tables: GameTables, data: DailyData): BattlePassView[] {
       const freeCell = make('free', '免费', row.free, row.freeOption, row.id <= freeGain, true);
       const ordinaryCell = make(
         'ordinary',
-        '普通',
+        '高级补给',
         row.ordinary,
         row.ordinaryOption,
         row.id <= ordinaryGain,
@@ -270,7 +270,7 @@ function fuelPasses(tables: GameTables, data: DailyData): BattlePassView[] {
       );
       const advancedCell = make(
         'advanced',
-        '高级',
+        '豪华补给',
         row.advanced,
         row.advancedOption,
         row.id <= advancedGain,
@@ -304,7 +304,7 @@ function fuelPasses(tables: GameTables, data: DailyData): BattlePassView[] {
       key: `fuel:${activity.id}`,
       kind: 'fuel',
       name: activity.name,
-      detail: `${activity.startTime} ~ ${activity.endTime} · ${status}${ordinaryBuy ? ' · 已购普通' : ''}${advancedBuy ? ' · 已购高级' : ''}`,
+      detail: `${activity.startTime} ~ ${activity.endTime} · ${status}${ordinaryBuy ? ' · 已购高级补给' : ''}${advancedBuy ? ' · 已购豪华补给' : ''}`,
       active: gate === undefined,
       levels,
       tasks: [],
@@ -320,6 +320,7 @@ function monthlyPass(tables: GameTables, data: DailyData): BattlePassView | unde
   if (phaseId <= 0) return undefined;
   const rows = tables.passes.monthly[String(phaseId)];
   if (rows === undefined) return undefined;
+  const name = tables.fundMonthlyValue.find((entry) => entry.phaseId === phaseId)?.name ?? '活跃战令';
   const progress = num(fund.num);
   const isBuy = num(fund.status) === 1;
   const nodes = new Map<number, Record<string, unknown>>();
@@ -343,7 +344,7 @@ function monthlyPass(tables: GameTables, data: DailyData): BattlePassView | unde
             : CLAIMABLE
           : unknown('服务器没有说明该节点的免费奖励状态');
     const paidJudgment: ClaimJudgement = !isBuy
-      ? notPurchased('未购买付费档位')
+      ? notPurchased('未购买豪华战令')
       : !unlocked
         ? { verdict: 'incomplete', reason: `进度 ${progress}/${row.progress}` }
         : paidClaimed
@@ -363,7 +364,7 @@ function monthlyPass(tables: GameTables, data: DailyData): BattlePassView | unde
     };
     const paidCell: PassCellView = {
       tier: 'ordinary',
-      tierName: '付费',
+      tierName: '豪华战令',
       rewards: rewardsText(row.ordinary, row.ordinaryOption),
       judgment: paidJudgment,
       ...(claimKey !== undefined && paidJudgment.verdict === 'claimable' ? { key: claimKey } : {}),
@@ -373,7 +374,7 @@ function monthlyPass(tables: GameTables, data: DailyData): BattlePassView | unde
   return {
     key: `monthly:${phaseId}`,
     kind: 'monthly',
-    name: '月度基金',
+    name,
     detail: `第${phaseId}期 · 进度 ${progress} · ${isBuy ? '已购买' : '未购买'}`,
     active: true,
     levels,
@@ -419,7 +420,7 @@ function dailyFundPass(tables: GameTables, data: DailyData): BattlePassView | un
       if (gate !== undefined) return gate;
       if (!unlocked || node === undefined)
         return { verdict: 'incomplete', reason: `第 ${row.id} 天解锁（当前第 ${day} 天）` };
-      if (!available) return notPurchased(tierName === '免费' ? '未达成' : '未购买该档位');
+      if (!available) return notPurchased(tierName === '免费' ? '未达成' : `未购买${tierName}`);
       if (num(status, -1) === 1) return CLAIMED;
       if (num(status, -1) !== 0) return unknown('服务器没有说明该档位的领取状态');
       if (option !== undefined && option > 0) {
@@ -438,36 +439,37 @@ function dailyFundPass(tables: GameTables, data: DailyData): BattlePassView | un
       },
       {
         tier: 'ordinary',
-        tierName: '普通',
+        tierName: '高级补给',
         rewards: rewardsText(row.ordinary, row.ordinaryOption),
-        judgment: decide(node?.ordinaryStatus, ordinaryBuy, row.ordinaryOption, '普通'),
+        judgment: decide(node?.ordinaryStatus, ordinaryBuy, row.ordinaryOption, '高级补给'),
       },
       {
         tier: 'advanced',
-        tierName: '高级',
+        tierName: '豪华补给',
         rewards: rewardsText(row.advanced, row.advancedOption),
-        judgment: decide(node?.advancedStatus, advancedBuy, row.advancedOption, '高级'),
+        judgment: decide(node?.advancedStatus, advancedBuy, row.advancedOption, '豪华补给'),
       },
     ];
     return { id: row.id, threshold: row.id, unlocked, cells };
   });
+  const name = window?.name ?? '7日战令';
   const claims: PassClaimView[] = [];
   if (gate !== undefined) {
-    claims.push({ key: `daily:${phaseId}`, label: '一键领取每日基金', judgment: gate });
+    claims.push({ key: `daily:${phaseId}`, label: `一键领取${name}奖励`, judgment: gate });
   } else if (pendingOption) {
     claims.push({
       key: `daily:${phaseId}`,
-      label: '一键领取每日基金',
+      label: `一键领取${name}奖励`,
       judgment: unknown('有自选奖励需要在客户端选择，控制台无法确认选择'),
     });
   } else if (anyClaimable) {
-    claims.push({ key: `daily:${phaseId}`, label: '一键领取每日基金', judgment: CLAIMABLE });
+    claims.push({ key: `daily:${phaseId}`, label: `一键领取${name}奖励`, judgment: CLAIMABLE });
   }
   return {
     key: `daily:${phaseId}`,
     kind: 'daily',
-    name: '每日基金',
-    detail: `第${phaseId}期 · 第 ${day} 天${ordinaryBuy ? ' · 已购普通' : ''}${advancedBuy ? ' · 已购高级' : ''}`,
+    name,
+    detail: `第${phaseId}期 · 第 ${day} 天${ordinaryBuy ? ' · 已购高级补给' : ''}${advancedBuy ? ' · 已购豪华补给' : ''}`,
     active: gate === undefined,
     levels,
     tasks: [],
@@ -475,7 +477,7 @@ function dailyFundPass(tables: GameTables, data: DailyData): BattlePassView | un
   };
 }
 
-const CATCH_UP_TYPES: Record<number, string> = { 0: '装备', 1: '驾驶员', 2: '超维' };
+const CATCH_UP_TYPES: Record<number, string> = { 0: '装备战令', 1: '光辉战令', 2: '原晶战令' };
 
 function catchUpPasses(tables: GameTables, data: DailyData): BattlePassView[] {
   const out: BattlePassView[] = [];
@@ -486,12 +488,13 @@ function catchUpPasses(tables: GameTables, data: DailyData): BattlePassView[] {
     const progress = num(fund.progress);
     const isBuy = num(fund.status) === 1;
     const configFund = tables.passes.catchUp.funds.find((entry) => entry.type === type && entry.phaseId === phaseId);
+    const name = configFund?.name ?? CATCH_UP_TYPES[type] ?? `类型${type}战令`;
     const lock =
       configFund !== undefined && configFund.unlockId > 0
         ? systemLock(tables, configFund.unlockId, data.counts)
         : undefined;
     const gate: ClaimJudgement | undefined = lock?.locked
-      ? { verdict: 'locked', reason: `${CATCH_UP_TYPES[type] ?? `类型${type}`}追赶基金：${lock.tip}` }
+      ? { verdict: 'locked', reason: `${name}：${lock.tip}` }
       : undefined;
     const configs = tables.passes.catchUp.nodes.filter((entry) => entry.type === type && entry.phaseId === phaseId);
     const nodeMap = new Map<number, Record<string, unknown>>();
@@ -610,7 +613,7 @@ function catchUpPasses(tables: GameTables, data: DailyData): BattlePassView[] {
     out.push({
       key: `catchUp:${type}:${phaseId}`,
       kind: 'catchUp',
-      name: `${CATCH_UP_TYPES[type] ?? `类型${type}`}追赶基金 · 第${phaseId}期`,
+      name,
       detail: `进度 ${progress} · ${isBuy ? '已购买' : '未购买'}`,
       active: gate === undefined,
       levels,
@@ -669,7 +672,7 @@ function multiTowerPass(tables: GameTables, data: DailyData): BattlePassView | u
       gate !== undefined
         ? gate
         : !isBuy
-          ? notPurchased('未购买该档位')
+          ? notPurchased('未购买豪华远征令')
           : !unlocked
             ? { verdict: 'incomplete', reason: `等级 ${level}/${row.level}` }
             : paidClaimed
@@ -681,7 +684,7 @@ function multiTowerPass(tables: GameTables, data: DailyData): BattlePassView | u
       unlocked,
       cells: [
         { tier: 'free', tierName: '免费', rewards: rewardsText(row.free), judgment: freeJudgment },
-        { tier: 'ordinary', tierName: '付费', rewards: rewardsText(row.paid), judgment: paidJudgment },
+        { tier: 'ordinary', tierName: '豪华远征令', rewards: rewardsText(row.paid), judgment: paidJudgment },
       ],
     };
   });
@@ -693,7 +696,10 @@ function multiTowerPass(tables: GameTables, data: DailyData): BattlePassView | u
       desc: config?.desc ?? '',
       max: config?.max,
       rewards: rewardsText(config?.rewards ?? []),
-      judgment: { verdict: 'unsupported', reason: '远征令任务达成后自动累计经验，不在奖励中心领取' } as ClaimJudgement,
+      judgment: {
+        verdict: 'unsupported',
+        reason: '远征令任务达成后自动累计远征进度值，不在奖励中心领取',
+      } as ClaimJudgement,
     };
   });
   const claims: PassClaimView[] = [];
@@ -706,7 +712,7 @@ function multiTowerPass(tables: GameTables, data: DailyData): BattlePassView | u
     key: `multiTower:${phaseId}`,
     kind: 'multiTower',
     name: '裂隙远征令',
-    detail: `${activity.startTime} ~ ${activity.endTime} · Lv.${level} · 经验 ${exp}${isBuy ? ' · 已购买' : ''}`,
+    detail: `${activity.startTime} ~ ${activity.endTime} · Lv.${level} · 远征进度值 ${exp}${isBuy ? ' · 已购买' : ''}`,
     active: gate === undefined,
     levels,
     tasks,
@@ -776,7 +782,7 @@ export async function claimPass(
       const phaseId = Number(parts[1]);
       const nodeId = Number(parts[2]);
       const fund = recordOf(data.panels.DownCmdFundMonthlyInfo?.fundMonthly);
-      if (num(fund.id, -1) !== phaseId) throw new Error('月度基金不在这个阶段');
+      if (num(fund.id, -1) !== phaseId) throw new Error('活跃战令不在这个阶段');
       const node = listOf(fund.nodes).find((entry) => num(entry.id, -1) === nodeId);
       if (node === undefined) throw new Error('这个节点还没有解锁');
       const row = (tables.passes.monthly[String(phaseId)] ?? []).find((entry) => entry.id === nodeId);
@@ -794,7 +800,7 @@ export async function claimPass(
     case 'daily': {
       const phaseId = Number(parts[1]);
       const fund = recordOf(data.panels.DownCmdFundDailyInfo?.fundDaily);
-      if (num(fund.id, -1) !== phaseId) throw new Error('每日基金不在这个阶段');
+      if (num(fund.id, -1) !== phaseId) throw new Error('7日战令不在这个阶段');
       const rows = tables.passes.daily.levels[String(phaseId)] ?? [];
       const nodes = rows.map((row) => {
         const optionRewards: Array<{ id: number; index: number; groupId: number }> = [];
@@ -818,7 +824,7 @@ export async function claimPass(
       const fund = listOf(data.panels.DownCmdCatchUpFundInfo?.funds).find(
         (entry) => num(entry.type, -1) === type && num(entry.phaseId, -1) === phaseId,
       );
-      if (fund === undefined) throw new Error('这个追赶基金不存在');
+      if (fund === undefined) throw new Error('这个追赶战令不存在');
       const progress = num(fund.progress);
       const isBuy = num(fund.status) === 1;
       if (what === 'nodes') {

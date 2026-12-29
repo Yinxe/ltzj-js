@@ -35,6 +35,7 @@
  *   friendEnergy  好友体力：`cfg_util_data` / `cfg_util_remote` 中的每日领取/赠送次数与体力数值
  *   signs         签到奖励：`cfg_newbie-bonus_data`（新手 7 日签到）、`cfg_daily-bonus_data`
  *                 （每日累计签到）与 `cfg_daily-bonus_total`（累计天数宝箱）
+ *   itemNames     道具名称：`cfg_item-cfg_attr` 的类型名，以及各 `item<Type>Data` 表的名称行
  *
  * 这里不访问任何服务器。热更新后再次运行（见 `scripts/hotupdate/apply.mjs`）。
  */
@@ -467,6 +468,31 @@ const main = () => {
     'dailyBonusData',
     'dailyBonusTotal',
     'battleOptionPrizeData',
+    'itemCfgAttrData',
+    'itemArmorData',
+    'itemBoxData',
+    'itemDrugData',
+    'itemEngineData',
+    'itemEngineSkinData',
+    'itemExpandData',
+    'itemExtraData',
+    'itemGiftData',
+    'itemKeyData',
+    'itemLootData',
+    'itemMaterialData',
+    'itemModuleBoxData',
+    'itemMoneyData',
+    'itemPilotData',
+    'itemPropData',
+    'itemProtosparData',
+    'itemReadyData',
+    'itemUltimateWeaponData',
+    'itemUltimateWeaponModuleData',
+    'itemWeaponData',
+    'itemWeaponSkinData',
+    'itemWheelData',
+    'itemWingmanData',
+    'itemWingmanSkinData',
   ];
   const wanted = new Set(tableNames);
   const tables = Object.fromEntries(tableNames.map((name) => [name, undefined]));
@@ -532,6 +558,40 @@ const main = () => {
 
   const marsUtil = rows(remoteUtil).find((row) => row.id === 34);
   const version = JSON.parse(readFileSync(path.join(ROOT, 'packages/protocol/data/api.json'), 'utf8')).constants;
+
+  // 道具名称表：itemCfgAttrData 决定 ItemType → 表名，行顺序与客户端 NItemData.getItemData 的查找一致。
+  const itemTypes = Object.fromEntries(
+    rows(tables.itemCfgAttrData).map((row) => [String(row.id), String(row.cName ?? row.name ?? '')]),
+  );
+  const capitalize = (text) => String(text ?? '').replace(/^./, (ch) => ch.toUpperCase());
+  const itemNames = Object.fromEntries(
+    rows(tables.itemCfgAttrData)
+      .map((row) => {
+        const table = tables[`item${capitalize(row.name)}Data`];
+        const entries = rows(table)
+          .map((item) => [item.id, item.quality ?? 0, item.startLevel ?? 0, item.level ?? 0, stripTags(item.name)])
+          .filter((entry) => entry[4] !== '');
+        return [String(row.id), entries];
+      })
+      .filter(([, entries]) => entries.length > 0),
+  );
+  const storeRow = (id) => rows(tables.storeData).find((entry) => Number(entry.id) === Number(id));
+  const storeName = (id) => String(storeRow(id)?.compensationName ?? '').trim();
+  /** 7 日战令的名称取自对应商店名，去掉价格与「高级/豪华补给」后缀（如「桂月共此时高级补给（68元）」→「桂月共此时」）。 */
+  const storeTitle = (id) => {
+    const row = storeRow(id);
+    const fromName = String(row?.name ?? '')
+      .replace(/[（(]\d+元[）)]\s*$/, '')
+      .replace(/(?:高级|豪华)?补给$/, '')
+      .trim();
+    return fromName || String(row?.compensationName ?? '').trim();
+  };
+  const unlockTipName = (unlockId) => {
+    const row = rows(tables.systemUnlockData).find((entry) => Number(entry.id) === Number(unlockId));
+    const tip = stripTags(row?.tipContent ?? '').replace(/^(?:通关|通过)关卡\s*\d+(?:后)?开启/, '');
+    return tip;
+  };
+  const catchUpTypeNames = { 0: '装备战令', 1: '光辉战令', 2: '原晶战令' };
 
   const data = {
     source: {
@@ -691,6 +751,8 @@ const main = () => {
           },
         ]),
     ),
+    itemTypes,
+    itemNames,
     idle: Object.fromEntries(rows(tables.idleBonusValue).map((row) => [row.id, parseInt(row.value, 10) || 0])),
     privilege: {
       cards: Object.fromEntries(rows(tables.privilegeCardData).map((row) => [row.cardId, row.privileges ?? []])),
@@ -714,6 +776,7 @@ const main = () => {
     })),
     fundMonthlyValue: rows(tables.fundMonthlyValue).map((row) => ({
       phaseId: row.phaseId,
+      name: storeName(row.storeId) || '活跃战令',
       dtStart: row.dtStart ?? '',
       dtEnd: row.dtEnd ?? '',
     })),
@@ -835,6 +898,7 @@ const main = () => {
             row.phaseId,
             {
               phaseId: row.phaseId,
+              name: storeTitle(row.ordinaryStoreId) || storeTitle(row.advancedStoreId) || '7日战令',
               dtStart: row.dtStart ?? '',
               dtEnd: row.dtEnd ?? '',
             },
@@ -882,6 +946,7 @@ const main = () => {
           type: row.type,
           phaseId: row.phaseId,
           unlockId: row.unlockId ?? 0,
+          name: unlockTipName(row.unlockId) || catchUpTypeNames[row.type] || `类型${row.type}战令`,
           taskIds: row.taskIds ?? [],
         })),
         nodes: rows(tables.catchUpFundData).map((row) => ({
