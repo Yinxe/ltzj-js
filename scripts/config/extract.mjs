@@ -417,6 +417,7 @@ function rewardRows(table) {
       sort: row.sortLevel,
       type: row.type,
       vip: row.vipLevel ?? 0,
+      rewards: rewardStrItems(row.rewardStr),
       ...(row.beginTimeStr === undefined ? {} : { begin: row.beginTimeStr, end: row.endTimeStr }),
     };
   }
@@ -837,6 +838,8 @@ const main = () => {
           type: row.type,
           typeName: actionAwardTypeNames[row.type] ?? String(row.type),
           params: row.params ?? '',
+          rewards: itemRefs(row.bonus),
+          dailyRewards: itemRefs(row.dailyBonus),
         },
       ]),
     ),

@@ -121,6 +121,10 @@ export interface ActionAwardRow {
   typeName: string;
   /** 自由格式：结束时间、次数……取决于该类型如何读取。 */
   params: string;
+  /** 领取奖励：`cfg_action-award_data.bonus`。 */
+  rewards: ItemRef[];
+  /** 每日奖励：`cfg_action-award_data.dailyBonus`。 */
+  dailyRewards: ItemRef[];
 }
 
 /** 奖励中心配置表的一行（`TaskRewardData`、`AchievementRewardData`、`ActivityRewardData`）。 */
@@ -140,6 +144,8 @@ export interface RewardRow {
   type: number;
   /** 仅限该 VIP 等级及以上的玩家（0：所有人）。 */
   vip: number;
+  /** 配置的奖励物品（`rewardStr`）。 */
+  rewards: ItemRef[];
   /** 仅活动奖励：时间窗口。 */
   begin?: string;
   end?: string;

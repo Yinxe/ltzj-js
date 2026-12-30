@@ -10,6 +10,7 @@ import type {
   AccountSweep,
   AuthResult,
   ClaimInput,
+  ClaimResult,
   EchoEventData,
   EchoInput,
   GameAccount,
@@ -27,6 +28,7 @@ import type {
   MeResult,
   QrResult,
   QrState,
+  QuickClaimResult,
   RedeemCdkeysInput,
   RegisterInput,
   RequestCodeResult,
@@ -125,8 +127,10 @@ export const api = {
       (await request<GameLogsResult>(`/api/game/accounts/${id}/logs`)).entries,
     refreshAccount: (id: number): Promise<AccountDetail> =>
       postJson<AccountDetail>(`/api/game/accounts/${id}/refresh`, undefined),
-    claim: (id: number, input: ClaimInput): Promise<AccountDetail> =>
-      postJson<AccountDetail>(`/api/game/accounts/${id}/claim`, input),
+    claim: (id: number, input: ClaimInput): Promise<ClaimResult> =>
+      postJson<ClaimResult>(`/api/game/accounts/${id}/claim`, input),
+    quickClaim: (id: number): Promise<QuickClaimResult> =>
+      postJson<QuickClaimResult>(`/api/game/accounts/${id}/quick-claim`, undefined),
     accountCdkeys: (id: number): Promise<AccountCdkeys> => request<AccountCdkeys>(`/api/game/accounts/${id}/cdkeys`),
     redeemCdkeys: (id: number, input: RedeemCdkeysInput): Promise<AccountCdkeyRedeemResult> =>
       postJson<AccountCdkeyRedeemResult>(`/api/game/accounts/${id}/cdkeys/redeem`, input),

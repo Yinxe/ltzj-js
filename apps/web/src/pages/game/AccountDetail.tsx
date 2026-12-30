@@ -17,6 +17,7 @@ import {
   Gift,
   Hash,
   KeyRound,
+  LoaderCircle,
   LogIn,
   Power,
   PowerOff,
@@ -47,8 +48,12 @@ import type {
   AccountEventData,
   AccountRewards,
   ClaimInput,
+  ClaimSummary,
   GameLogEntry,
   QrState,
+  QuickClaimEventData,
+  QuickClaimGroup,
+  QuickClaimTaskState,
   ReloginAddedData,
 } from '@shared/schemas';
 import { cn } from 'cn';
@@ -62,6 +67,7 @@ import { LogsModule } from './account/LogsModule';
 import { PlaceholderModule } from './account/PlaceholderModule';
 import { PlayerDataModule } from './account/PlayerDataModule';
 import { claimableRewardCount, RewardsModule } from './account/RewardsModule';
+import { ClaimRunDialog } from './account/ClaimRunDialog';
 import { claimableShopCount, ShopModule } from './account/ShopModule';
 import { accountSweepKey, SweepModule, sweepableSweepCount } from './account/SweepModule';
 
@@ -181,6 +187,28 @@ function claimVerb(input: ClaimInput, rewards: AccountRewards | null): '领取' 
     if (item?.cost !== undefined) return '购买';
   }
   return '领取';
+}
+
+function claimGroupOf(input: ClaimInput): QuickClaimGroup {
+  if (input.kind === 'reward') return 'reward';
+  if (input.kind === 'actionAward') return input.actionId === 7 ? 'tower' : 'reward';
+  if (input.kind === 'mail') return 'mail';
+  if (input.kind === 'daily') return 'daily';
+  if (input.kind === 'activityStage') return 'activity';
+  if (input.kind === 'pass') return 'pass';
+  if (input.kind === 'newbieSign' || input.kind === 'dailySign' || input.kind === 'totalDailySign') return 'sign';
+  if (input.kind === 'soloSupply') return 'tower';
+  return 'friend';
+}
+
+interface ClaimRunState {
+  title: string;
+  running: boolean;
+  stage?: string;
+  tasks: QuickClaimTaskState[];
+  summary?: ClaimSummary;
+  error?: string;
+  debounced?: boolean;
 }
 
 const MAX_CLIENT_LOGS = 500;
@@ -332,6 +360,7 @@ export function AccountDetail() {
   const navigate = useNavigate();
   const toast = useToast();
   const [claimError, setClaimError] = useState<{ key: string; message: string } | undefined>(undefined);
+  const [claimRun, setClaimRun] = useState<ClaimRunState | undefined>(undefined);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [needsRelogin, setNeedsRelogin] = useState(false);
   const [reloginQr, setReloginQr] = useState<QrState | undefined>(undefined);
@@ -452,6 +481,20 @@ export function AccountDetail() {
       }
       return;
     }
+    if (event.kind === 'quick-claim') {
+      const data = event.data as QuickClaimEventData;
+      if (data.accountId !== id) return;
+      setClaimRun((previous) => {
+        if (previous === undefined || previous.title !== '快速领取') return previous;
+        return {
+          ...previous,
+          running: data.running,
+          ...(data.stage === undefined ? { stage: undefined } : { stage: data.stage }),
+          tasks: data.tasks,
+        };
+      });
+      return;
+    }
     if (event.kind !== 'account') return;
     const data = event.data as AccountEventData;
     if (data.accountId !== id) return;
@@ -526,23 +569,145 @@ export function AccountDetail() {
   });
   const claim = useMutation({
     mutationFn: (input: ClaimInput) => api.game.claim(id, input),
+    onMutate: (input) => {
+      setClaimError(undefined);
+      setClaimRun({
+        title: '领取结果',
+        running: true,
+        tasks: [
+          {
+            key: claimKey(input),
+            label: claimLabel(input, detail.data?.rewards ?? null),
+            group: claimGroupOf(input),
+            status: 'running',
+          },
+        ],
+      });
+    },
     onSuccess: (next, input) => {
       setClaimError(undefined);
+      const label = claimLabel(input, detail.data?.rewards ?? null);
+      const summary = next.claimSummary;
+      setClaimRun({
+        title: '领取结果',
+        running: false,
+        tasks: [
+          {
+            key: claimKey(input),
+            label,
+            group: claimGroupOf(input),
+            status: 'ok',
+            ...(summary === undefined ? {} : { rewards: summary }),
+          },
+        ],
+        ...(summary === undefined ? {} : { summary }),
+      });
       toast.add({
         title: `${claimVerb(input, detail.data?.rewards ?? null)}成功`,
-        description: claimLabel(input, detail.data?.rewards ?? null),
+        description: label,
         type: 'success',
       });
       applyDetail(next);
     },
     onError: (err, input) => {
       const message = errorText(err);
+      const label = claimLabel(input, detail.data?.rewards ?? null);
       setClaimError({ key: claimKey(input), message });
+      setClaimRun({
+        title: '领取结果',
+        running: false,
+        tasks: [{ key: claimKey(input), label, group: claimGroupOf(input), status: 'failed', message }],
+        error: message,
+      });
       toast.add({
         title: `${claimVerb(input, detail.data?.rewards ?? null)}失败`,
-        description: `${claimLabel(input, detail.data?.rewards ?? null)}：${message}`,
+        description: `${label}：${message}`,
         type: 'error',
       });
+    },
+  });
+
+  const quickClaim = useMutation({
+    mutationFn: () => api.game.quickClaim(id),
+    onMutate: () => {
+      setActionError(undefined);
+      setClaimRun({ title: '快速领取', running: true, stage: '正在准备快速领取…', tasks: [] });
+    },
+    onSuccess: (result) => {
+      setActionError(undefined);
+      applyDetail(result.detail);
+      queryClient.setQueryData(accountGuildKey(id), result.guild);
+      // 快速领取可能消耗扫荡卡（战队 BOSS 扫荡）并改变金币 / 钻石 / 可用兑换码
+      void queryClient.invalidateQueries({ queryKey: accountSweepKey(id) });
+      void queryClient.invalidateQueries({ queryKey: accountCdkeysKey(id) });
+      const tasks: QuickClaimTaskState[] = result.items.map((item) => ({
+        key: item.key,
+        label: item.label,
+        group: item.group,
+        status: item.ok ? 'ok' : 'failed',
+        ...(item.message === undefined ? {} : { message: item.message }),
+        ...(item.times === undefined ? {} : { times: item.times }),
+        ...(item.rewards === undefined ? {} : { rewards: item.rewards }),
+      }));
+      setClaimRun({
+        title: '快速领取',
+        running: false,
+        tasks,
+        ...(result.summary === undefined ? {} : { summary: result.summary }),
+        ...(result.debounced ? { debounced: true } : {}),
+      });
+      if (result.debounced) {
+        toast.add({
+          title: '已防抖',
+          description: '服务端刚刚执行过快速领取，未重复发送游戏请求',
+          type: 'info',
+        });
+        return;
+      }
+      if (result.items.length === 0) {
+        toast.add({
+          title: '没有可快速执行的内容',
+          description: '当前没有可领取的奖励，也没有可执行的商店或战队操作',
+          type: 'info',
+        });
+        return;
+      }
+      const failedItems = result.items.filter((item) => !item.ok);
+      if (failedItems.length === 0) {
+        const labels = result.items.map((item) => item.label);
+        toast.add({
+          title: `快速领取完成 · ${result.succeeded} 项`,
+          description: `${labels.slice(0, 3).join('、')}${labels.length > 3 ? ` 等 ${labels.length} 项` : ''}`,
+          type: 'success',
+        });
+        return;
+      }
+      toast.add({
+        title:
+          failedItems.length === result.items.length
+            ? '快速领取失败'
+            : `快速领取部分完成 · 成功 ${result.succeeded} 项，失败 ${result.failed} 项`,
+        description: `${failedItems
+          .slice(0, 3)
+          .map((item) => `${item.label}（${item.message ?? '失败'}）`)
+          .join('；')}${failedItems.length > 3 ? ' 等' : ''}`,
+        type: 'error',
+      });
+    },
+    onError: (err) => {
+      const message = errorText(err);
+      setActionError(message);
+      setClaimRun((previous) => ({
+        title: '快速领取',
+        running: false,
+        tasks: (previous?.tasks ?? []).map((task) =>
+          task.status === 'pending' || task.status === 'running'
+            ? { ...task, status: 'failed' as const, message }
+            : task,
+        ),
+        error: message,
+      }));
+      toast.add({ title: '快速领取失败', description: message, type: 'error' });
     },
   });
 
@@ -701,6 +866,20 @@ export function AccountDetail() {
           </div>
           <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
             <Button
+              size="sm"
+              className="shadow-sm"
+              disabled={!account.online || quickClaim.isPending || refresh.isPending || claim.isPending}
+              title={
+                !account.online
+                  ? '账号离线，先上线再快速领取'
+                  : '一键执行所有可领取的奖励、每日与商店条目、可用兑换码，以及战队 BOSS 扫荡、领奖与捐献（服务端批处理，带防抖）'
+              }
+              onClick={() => quickClaim.mutate()}
+            >
+              {quickClaim.isPending ? <LoaderCircle className="animate-spin" /> : <Gift />}
+              {quickClaim.isPending ? '快速执行中…' : '快速领取'}
+            </Button>
+            <Button
               variant="outline"
               size="sm"
               disabled={!account.online || refresh.isPending}
@@ -837,6 +1016,22 @@ export function AccountDetail() {
           </DialogPrimitive.Viewport>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
+
+      {claimRun !== undefined && (
+        <ClaimRunDialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !claimRun.running) setClaimRun(undefined);
+          }}
+          title={claimRun.title}
+          running={claimRun.running}
+          {...(claimRun.stage === undefined ? {} : { stage: claimRun.stage })}
+          tasks={claimRun.tasks}
+          {...(claimRun.summary === undefined ? {} : { summary: claimRun.summary })}
+          {...(claimRun.error === undefined ? {} : { error: claimRun.error })}
+          {...(claimRun.debounced ? { debounced: true } : {})}
+        />
+      )}
 
       <div className="grid min-w-0 max-w-full grid-cols-1 gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start">
         <aside className="hidden min-w-0 max-w-full space-y-3 lg:sticky lg:top-20 lg:block lg:self-start">

@@ -14,6 +14,7 @@ import { QrLoginError, type QrCodeEvent, type WeChatQrLoginOptions } from '@ltzj
 import { CdkeyService } from '../server/cdkeys.ts';
 import { EventBus } from '../server/events.ts';
 import { GameManager, type QrProvider, type QrProviderEvents } from '../server/game/manager.ts';
+import { parseGainText, parseRewardText } from '../server/game/reward-summary.ts';
 import { GameError, type GameService } from '../server/game/service.ts';
 import { createApp } from '../server/index.ts';
 import { Store } from '../server/store.ts';
@@ -38,6 +39,8 @@ import type {
   GuildActionOutcome,
   QrResult,
   QrState,
+  QuickClaimEventData,
+  QuickClaimResult,
   RequestCodeResult,
   ServerEvent,
   SweepActionOutcome,
@@ -1406,6 +1409,7 @@ test('anonymous callers are refused on the account and QR routes', async () => {
     ['GET', '/api/game/qr/x'],
     ['DELETE', '/api/game/qr/x'],
     ['POST', '/api/game/accounts/1/relogin'],
+    ['POST', '/api/game/accounts/1/quick-claim'],
     ['POST', '/api/game/accounts/1/online'],
     ['POST', '/api/game/accounts/1/offline'],
     ['DELETE', '/api/game/accounts/1'],
@@ -1823,6 +1827,9 @@ test('route errors from any GameService become their status and message', async 
     claim: async () => {
       throw new GameError(409, '该奖励不在可领列表里');
     },
+    quickClaim: async () => {
+      throw new GameError(409, '账号不在线，先上线再快速领取');
+    },
     accountCdkeys: () => {
       throw new GameError(404, 'missing');
     },
@@ -1903,6 +1910,7 @@ test('route errors from any GameService become their status and message', async 
     400,
     'no body is a 400',
   );
+  assert.equal((await call<ApiError>('POST', '/api/game/accounts/1/quick-claim', user.cookie)).status, 409);
   assert.equal((await call<ApiError>('GET', '/api/game/qr/x', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('DELETE', '/api/game/qr/x', user.cookie)).status, 404);
   assert.equal((await call<ApiError>('GET', '/api/game/notices')).status, 502);
@@ -2231,6 +2239,10 @@ test('refresh and claim: the client requests, validation, and updated detail', a
   assert.deepEqual({ ids: mailCall.body.ids, type: mailCall.body.type }, { ids: ['5'], type: 3 });
   assert.equal(h.net.state.sysMsgs.find((message) => message.id === 5)?.state, 0);
   assert.deepEqual(claimedMail.body.rewards?.mails, []);
+  assert.ok(
+    ((claimedReward.body as { claimSummary?: { items?: unknown[] } }).claimSummary?.items?.length ?? 0) > 0,
+    'single claim returns a reward summary',
+  );
 
   // 拒绝不在当前快照中的领取请求，以及格式错误的请求体
   const stale = await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/claim`, owner.cookie, {
@@ -2264,6 +2276,137 @@ test('refresh and claim: the client requests, validation, and updated detail', a
       .status,
     401,
   );
+});
+
+test('quick claim batches every claimable reward, shop daily item and guild action on the server', async () => {
+  const h = setup();
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
+  await h.cdkeys.refresh();
+
+  const before = h.net.requests.length;
+  const first = await h.call<QuickClaimResult>('POST', `/api/game/accounts/${accountId}/quick-claim`, owner.cookie);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.debounced, undefined);
+  const results = first.body.items;
+
+  // 奖励中心、行动奖励、系统邮件、活跃度阶段、战令与每日 / 商店条目都被服务端批处理。
+  const keys = results.map((item) => item.key);
+  assert.ok(keys.includes('reward:1:52'), 'completed task reward is claimed');
+  assert.ok(keys.includes('reward:2:106'), 'completed achievement reward is claimed');
+  assert.ok(keys.includes('actionAward:12'), 'claimable action award is claimed');
+  assert.ok(keys.includes('mail:5'), 'claimable mail is claimed');
+  assert.ok(keys.includes('activityStage:0') && keys.includes('activityStage:1'), 'activity stages are claimed');
+  assert.ok(
+    results.some((item) => item.group === 'pass' && item.ok),
+    'monthly pass reward is claimed',
+  );
+  assert.ok(
+    results.some((item) => item.group === 'shop' && item.ok),
+    'shop daily items are included',
+  );
+  assert.ok(
+    results.some((item) => item.group === 'daily' && item.ok),
+    'non-shop daily items are included',
+  );
+  const cdkeyItem = results.find((item) => item.key === 'cdkeys');
+  assert.equal(cdkeyItem?.ok, true, 'valid redeem codes are redeemed in the same batch');
+  assert.ok((cdkeyItem?.rewards?.items.length ?? 0) > 0, 'redeemed cdkey rewards are summarized');
+  assert.equal(
+    h.net.requests.slice(before).filter((request) => request.name === 'UpCmdCdKey').length,
+    4,
+    'each valid unused cdkey is sent as its own UpCmdCdKey',
+  );
+  assert.equal(first.body.failed, 0, JSON.stringify(results.filter((item) => !item.ok)));
+  assert.equal(first.body.succeeded, results.length);
+  assert.ok((first.body.summary?.items.length ?? 0) > 0, 'quick claim aggregates obtained items');
+  assert.ok(
+    results.some((item) => item.ok && (item.rewards?.items.length ?? 0) > 0),
+    'each executed item carries its own reward summary',
+  );
+
+  // 限次可多次领取的每日项在同一次快速领取里连续领取到不可领为止。
+  assert.equal(results.find((item) => item.key === 'daily:storeFree:4')?.times, 5);
+  assert.equal(
+    h.net.requests.slice(before).filter((request) => request.name === 'UpCmdBuyStoreFree').length,
+    6,
+    'storeFree 4 claims 5 times and storeFree 1 once',
+  );
+  const energyAdCalls = h.net.requests
+    .slice(before)
+    .filter(
+      (request) =>
+        request.name === 'UpCmdBuy' &&
+        Number((request.body.clientContext as { buyItemType?: number } | undefined)?.buyItemType) === 4,
+    );
+  assert.equal(energyAdCalls.length, 4, 'daily ad energy is claimed all 4 allowed times');
+  assert.equal(results.find((item) => item.key === 'daily:energyAd')?.times, 4);
+  const quickEvents = h.events
+    .filter((event) => event.kind === 'quick-claim')
+    .map((event) => event.data as QuickClaimEventData);
+  assert.ok(
+    quickEvents.some((event) => event.running),
+    'quick claim publishes live progress',
+  );
+  assert.ok(
+    quickEvents.some((event) => !event.running),
+    'quick claim publishes a done snapshot',
+  );
+  assert.ok(
+    quickEvents.some((event) => event.tasks.some((task) => task.key === 'reward:1:52' && task.status === 'ok')),
+  );
+
+  const quickRequests = h.net.requests.slice(before).map((request) => request.name);
+  assert.ok(quickRequests.includes('UpCmdGainReward'));
+  assert.ok(quickRequests.includes('UpCmdGainDailyTaskReward'));
+  assert.ok(quickRequests.includes('UpCmdSysmsgItem'));
+
+  // 战队部分：自动按客户端顺序刷新 BOSS 信息，然后扫荡、领取两类奖励并捐献两种方式。
+  assert.ok(results.some((item) => item.key === 'guild:sweep' && item.ok));
+  assert.ok(results.some((item) => item.key === 'guild:reward:1' && item.ok));
+  assert.ok(results.some((item) => item.key === 'guild:reward:2' && item.ok));
+  assert.ok(results.some((item) => item.key === 'guild:contribute:1' && item.ok));
+  assert.ok(results.some((item) => item.key === 'guild:contribute:2' && item.ok));
+  assert.equal(results.find((item) => item.key === 'guild:sweep')?.times, 2, 'boss sweep runs until cards run out');
+  assert.equal(
+    h.net.requests.slice(before).filter((request) => request.name === 'UpCmdGuildBossSweep').length,
+    2,
+    'fixture has 10 sweep cards and each sweep costs 5',
+  );
+  assert.deepEqual(
+    h.net.requests
+      .slice(before)
+      .filter((request) => request.name === 'UpCmdGainGuildBossReward')
+      .map((request) => request.body.type),
+    [1, 2],
+  );
+  assert.deepEqual(
+    first.body.guild.contributes.map((option) => option.remainTimes),
+    [0, 0],
+  );
+  assert.equal(
+    first.body.detail.rewards?.rewards.some((item) => item.type === 1 && item.id === 52),
+    false,
+  );
+  assert.equal(h.net.state.sysMsgs.find((message) => message.id === 5)?.state, 0);
+  assert.equal(
+    h.net.requests.slice(before).filter((request) => request.name === 'UpCmdMultiRequest').length,
+    0,
+    'quick claim never uses the game multi-request batch',
+  );
+
+  // 服务端防抖：窗口内的重复请求直接返回上次结果，不发送新的游戏请求。
+  const callsBeforeRepeat = h.net.requests.length;
+  const second = await h.call<QuickClaimResult>('POST', `/api/game/accounts/${accountId}/quick-claim`, owner.cookie);
+  assert.equal(second.status, 200);
+  assert.equal(second.body.debounced, true);
+  assert.deepEqual(second.body.items, first.body.items);
+  assert.equal(h.net.requests.length, callsBeforeRepeat, 'debounced call sent no game requests');
+
+  // 其他用户仍然不能对该账号快速领取。
+  const bob = await h.register('bob@qq.com');
+  assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/quick-claim`, bob.cookie)).status, 403);
 });
 
 test('account CDKEY: single and batch redemption, per-account used records, no game batch request', async () => {
@@ -4442,4 +4585,23 @@ test('account equipment: view plus upgrade, advance, sell, split, mix and conver
   const exchangeGroups = exchangeRequest.body.items as Array<{ id: number; ids: Array<Record<string, number>> }>;
   assert.equal(exchangeGroups[0]?.id, exchange.id);
   assert.equal(exchangeGroups[0]?.ids[0]?.num, 3);
+});
+
+test('reward summary parses head.gain and reward text into named items with icons', () => {
+  assert.deepEqual(
+    parseGainText('M1x100,M2x20,ENERGYx5#ignored').map((item) => [item.name, item.count]),
+    [
+      ['金币', 100],
+      ['钻石', 20],
+      ['体力', 5],
+    ],
+  );
+  assert.equal(parseGainText('M1x100,M2x20').find((item) => item.name === '钻石')?.icon, 'i-gem');
+  assert.deepEqual(
+    parseRewardText('钻石×30 · 强化魔方×2 · 自选奖励 #1').map((item) => [item.name, item.count]),
+    [
+      ['钻石', 30],
+      ['强化魔方', 2],
+    ],
+  );
 });

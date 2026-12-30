@@ -563,6 +563,93 @@ export interface AccountDetail {
   serverNow: number;
 }
 
+/** 领取回显里的单个物品及其数量。 */
+export interface RewardSummaryItem {
+  /** 配置表里的物品名称。 */
+  name: string;
+  /** 数量。 */
+  count: number;
+  /** 配置表里的图标标识；前端找不到图片文件时用文字回退。 */
+  icon?: string;
+}
+
+/** 一次领取 / 执行获得的物品汇总。 */
+export interface ClaimSummary {
+  items: RewardSummaryItem[];
+  /** 没有可枚举物品时的文字说明（例如随机奖励或好友体力）。 */
+  note?: string;
+}
+
+/** `POST /api/game/accounts/:id/claim`：保留 AccountDetail 字段，并附带领取回显。 */
+export interface ClaimResult extends AccountDetail {
+  /** 本次领取获得的物品汇总。 */
+  claimSummary?: ClaimSummary;
+}
+
+/** 快速领取结果中的分类：奖励信息、商店每日项与战队功能。 */
+export type QuickClaimGroup =
+  'activity' | 'pass' | 'sign' | 'friend' | 'tower' | 'reward' | 'mail' | 'daily' | 'shop' | 'guild' | 'cdkey';
+
+/** 快速领取服务端批处理中的单个条目结果。 */
+export interface QuickClaimItemResult {
+  /** 与单个领取 key 一致（例如 `reward:1:52`、`daily:storeFree:1`、`guild:sweep`）。 */
+  key: string;
+  /** 中文名称，用于结果提示。 */
+  label: string;
+  group: QuickClaimGroup;
+  ok: boolean;
+  /** 失败原因（`ok` 为 false 时）。 */
+  message?: string;
+  /** 该条目成功执行的次数（限次可多次领取的每日项 / 战队扫荡可能大于 1）。 */
+  times?: number;
+  /** 该条目获得的物品汇总。 */
+  rewards?: ClaimSummary;
+}
+
+/** 快速领取实时任务状态。 */
+export type QuickClaimTaskStatus = 'pending' | 'running' | 'ok' | 'failed';
+
+/** 快速领取实时任务列表中的一项。 */
+export interface QuickClaimTaskState {
+  key: string;
+  label: string;
+  group: QuickClaimGroup;
+  status: QuickClaimTaskStatus;
+  message?: string;
+  times?: number;
+  rewards?: ClaimSummary;
+}
+
+/** SSE `kind: "quick-claim"`：服务端快速领取的实时任务列表快照。 */
+export interface QuickClaimEventData {
+  accountId: number;
+  tasks: QuickClaimTaskState[];
+  /** 快速领取是否仍在进行。 */
+  running: boolean;
+  /** 当前附加状态文字（例如刷新战队 BOSS 信息）。 */
+  stage?: string;
+  succeeded?: number;
+  failed?: number;
+  /** 防抖命中：没有重新执行任务。 */
+  debounced?: boolean;
+}
+
+/** `POST /api/game/accounts/:id/quick-claim`：服务端批处理奖励、商店与战队可执行项。 */
+export interface QuickClaimResult {
+  /** 没有失败条目时为 true（没有可执行条目时也为 true）。 */
+  ok: boolean;
+  /** 是否因服务端防抖直接返回了上一次结果（没有再次发送游戏请求）。 */
+  debounced?: boolean;
+  /** 本次执行（或防抖命中前那次执行）的条目，按执行顺序。 */
+  items: QuickClaimItemResult[];
+  succeeded: number;
+  failed: number;
+  /** 本次所有成功条目的物品汇总。 */
+  summary?: ClaimSummary;
+  detail: AccountDetail;
+  guild: AccountGuild;
+}
+
 // ── 账号 CDKEY ───────────────────────────────────────────────────────────────
 
 /** 该游戏账号的 CDKEY 模块展示的一个兑换码。 */

@@ -97,6 +97,8 @@ import type {
   AccountEquipment,
   AccountGuild,
   AccountSweep,
+  ClaimResult,
+  ClaimSummary,
   CdkeyRedeemResult,
   ClaimInput,
   EquipmentActionInput,
@@ -109,6 +111,11 @@ import type {
   GuildActionInput,
   GuildActionOutcome,
   QrState,
+  QuickClaimEventData,
+  QuickClaimGroup,
+  QuickClaimItemResult,
+  QuickClaimResult,
+  QuickClaimTaskState,
   RedeemCdkeysInput,
   SweepActionInput,
   SweepActionOutcome,
@@ -117,6 +124,8 @@ import { CdkeyService, type CdkeyCatalogEntry } from '../cdkeys.ts';
 import type { EventBus } from '../events.ts';
 import type { GameAccountRow, Store, UsedCdkeyRow } from '../store.ts';
 import { redeemCdkeys, type JitterBatchOptions } from './cdkey-batch.ts';
+import { claimableRewardActions, quickClaimGuildLabel } from './quick-claim.ts';
+import { mergeClaimSummaries, parseRewardText, summaryForClaim, summaryFromNamedItems } from './reward-summary.ts';
 import { GameError, type GameActor, type GameService } from './service.ts';
 import {
   accountRewards,
@@ -174,6 +183,8 @@ export interface GameManagerOptions {
   heartbeatOptions?: HeartbeatOptions;
   /** 服务端兑换码目录；默认是基于同一 store 的未启动 `CdkeyService`。 */
   cdkeys?: CdkeyService;
+  /** 快速领取完成后的防抖窗口（毫秒）；窗口内重复调用直接返回上次结果，默认 1500。 */
+  quickClaimDebounceMs?: number;
 }
 
 interface OnlineAccount {
@@ -226,6 +237,12 @@ const IDLE_OFFLINE_MS = 5 * 60 * 1000;
 const IDLE_CHECK_MS = 60 * 1000;
 /** 控制台用户离开多久后其在线账号下线。 */
 const PRESENCE_GRACE_MS = 10_000;
+/** 快速领取完成后的默认防抖窗口。 */
+const DEFAULT_QUICK_CLAIM_DEBOUNCE_MS = 1500;
+/** 一次快速领取最多执行的奖励 / 每日 / 商店条目数（防止异常数据造成死循环）。 */
+const QUICK_CLAIM_MAX_ACTIONS = 80;
+/** 同一个限次条目在一次快速领取里最多连续领取的次数。 */
+const QUICK_CLAIM_MAX_ATTEMPTS_PER_KEY = 30;
 /** 进程内存中每个账号保留多少条协议日志帧。 */
 const MAX_GAME_LOGS = 300;
 /** 请求体是紧凑 JSON；过长会被截断，避免主页批次刷爆 SSE。 */
@@ -405,6 +422,11 @@ export class GameManager implements GameService {
   readonly #pacing: Pacing | false | undefined;
   readonly #heartbeatOptions: HeartbeatOptions | undefined;
   readonly #cdkeys: CdkeyService;
+  readonly #quickClaimDebounceMs: number;
+  /** 正在进行快速领取的账号：同一账号并发请求共享同一个 Promise。 */
+  readonly #quickClaims = new Map<number, Promise<QuickClaimResult>>();
+  /** 最近一次快速领取结果；短时间内的重复请求直接返回它（防抖）。 */
+  readonly #quickClaimLast = new Map<number, { at: number; runtime: OnlineAccount; result: QuickClaimResult }>();
   /** 正在进行兑换调用的账号；每个账号同一时间只允许一个批次。 */
   readonly #redeemLocks = new Set<number>();
   /** 正在进行战队操作的账号；每个账号同一时间只允许一个操作。 */
@@ -447,6 +469,7 @@ export class GameManager implements GameService {
     this.#presenceGraceMs = options.presenceGraceMs ?? PRESENCE_GRACE_MS;
     this.#pacing = options.pacing;
     this.#heartbeatOptions = options.heartbeatOptions;
+    this.#quickClaimDebounceMs = Math.max(0, options.quickClaimDebounceMs ?? DEFAULT_QUICK_CLAIM_DEBOUNCE_MS);
     this.#cdkeys =
       options.cdkeys ??
       new CdkeyService({
@@ -1169,18 +1192,27 @@ export class GameManager implements GameService {
     return this.#detailFor(this.#store.gameAccount(row.id) ?? row);
   }
 
-  async claim(accountId: number, actor: GameActor, input: ClaimInput): Promise<AccountDetail> {
+  async claim(accountId: number, actor: GameActor, input: ClaimInput): Promise<ClaimResult> {
     const row = this.#rowFor(accountId, actor);
     const runtime = this.#online.get(row.id);
     if (runtime === undefined) throw new GameError(409, '账号不在线，先上线再领取');
     this.#touch(row.id);
+    const gains: string[] = [];
+    const onResponse = (response: GameResponse): void => {
+      const gain = response.head?.gain;
+      if (typeof gain === 'string' && gain !== '') gains.push(gain);
+    };
     let before = this.#detailFor(row);
     if (before.rewards === null) throw new GameError(409, '还没有玩家数据，先刷新再领取');
     if (input.kind === 'actionAward' && input.actionId === SOLO_TOWER_DAILY_BEACON_ID) {
-      before = await this.#autoSweepBeforeBeacon(row, runtime, before);
+      before = await this.#autoSweepBeforeBeacon(row, runtime, before, onResponse);
     }
     if (before.rewards === null) throw new GameError(409, '还没有玩家数据，先刷新再领取');
     const rewards = before.rewards;
+    const finish = (detail: AccountDetail): ClaimResult => ({
+      ...detail,
+      claimSummary: summaryForClaim(rewards, input, gains),
+    });
 
     // 真实客户端不会发送的内容一律不发：领取校验根据相同的配置表和相同的
     // 服务端数据（`@ltzj/features` rewards.ts）决定
@@ -1276,15 +1308,18 @@ export class GameManager implements GameService {
     if (target === undefined || target.verdict !== 'claimable') {
       throw new GameError(409, `不能${verb}：${target.reason ?? target.verdict}（客户端不会发这个请求）`);
     }
-    if (input.kind === 'daily') return this.#claimDaily(row, runtime, input.key, verb === '购买' ? '购买' : '领取');
-    if (input.kind === 'pass') return this.#claimPass(row, runtime, input.key);
-    if (signKey !== undefined) return this.#claimSign(row, runtime, signKey);
+    if (input.kind === 'daily') {
+      return finish(await this.#claimDaily(row, runtime, input.key, verb === '购买' ? '购买' : '领取', onResponse));
+    }
+    if (input.kind === 'pass') return finish(await this.#claimPass(row, runtime, input.key, onResponse));
+    if (signKey !== undefined) return finish(await this.#claimSign(row, runtime, signKey, onResponse));
     let response: GameResponse;
     try {
       response = await runtime.protocol.front.send(command, payload);
     } catch (err) {
       throw new GameError(502, `${verb}失败：${describeFailure(err)}`);
     }
+    onResponse(response);
     if (input.kind === 'friendEnergy') {
       const snapshot = this.#store.snapshot(row.id);
       if (snapshot !== undefined) {
@@ -1314,7 +1349,355 @@ export class GameManager implements GameService {
     } catch (err) {
       this.#logger.warn(`claim succeeded but the refresh failed: ${describeFailure(err)}`);
     }
-    return this.#detailFor(this.#store.gameAccount(row.id) ?? row);
+    return finish(this.#detailFor(this.#store.gameAccount(row.id) ?? row));
+  }
+
+  /**
+   * 快速领取：在服务端一次性执行所有可领取的奖励、每日与商店条目，以及战队的
+   * 扫荡 / 领奖 / 捐献。并发调用共享同一个 Promise，完成后的短时间窗口内重复
+   * 调用直接返回上次结果（防抖），不会再次向游戏服务器发送请求。
+   */
+  async quickClaim(accountId: number, actor: GameActor): Promise<QuickClaimResult> {
+    const row = this.#rowFor(accountId, actor);
+    const runtime = this.#online.get(row.id);
+    if (runtime === undefined) throw new GameError(409, '账号不在线，先上线再快速领取');
+    this.#touch(row.id);
+    const pending = this.#quickClaims.get(row.id);
+    if (pending !== undefined) return pending;
+    const last = this.#quickClaimLast.get(row.id);
+    if (last !== undefined && last.runtime === runtime && this.#now() - last.at < this.#quickClaimDebounceMs) {
+      const current = this.#store.gameAccount(row.id) ?? row;
+      return {
+        ...last.result,
+        debounced: true,
+        detail: this.#detailFor(current),
+        guild: this.#accountGuildView(current),
+      };
+    }
+    const task = this.#runQuickClaim(row, runtime, actor);
+    this.#quickClaims.set(row.id, task);
+    try {
+      return await task;
+    } finally {
+      this.#quickClaims.delete(row.id);
+    }
+  }
+
+  async #runQuickClaim(row: GameAccountRow, runtime: OnlineAccount, actor: GameActor): Promise<QuickClaimResult> {
+    const items: QuickClaimItemResult[] = [];
+    const itemByKey = new Map<string, QuickClaimItemResult>();
+    const tasks: QuickClaimTaskState[] = [];
+    const taskByKey = new Map<string, QuickClaimTaskState>();
+    const attemptCounts = new Map<string, number>();
+    const failedKeys = new Set<string>();
+    const pacing = this.#pacing === false ? new NoPacing() : (this.#pacing ?? new Pacing());
+    const alive = (): boolean => this.#online.get(row.id) === runtime;
+    const currentRow = (): GameAccountRow => this.#store.gameAccount(row.id) ?? row;
+    const failureMessage = (err: unknown): string => (err instanceof GameError ? err.message : describeFailure(err));
+    let steps = 0;
+    let running = true;
+
+    const emit = (stage?: string): void => {
+      const failed = items.filter((item) => !item.ok).length;
+      this.#bus.publish<QuickClaimEventData>(
+        'quick-claim',
+        {
+          accountId: row.id,
+          tasks: tasks.map((task) => ({ ...task })),
+          running,
+          ...(stage === undefined ? {} : { stage }),
+          succeeded: items.length - failed,
+          failed,
+        },
+        { ownerId: actor.id },
+      );
+    };
+    const ensureTask = (action: { key: string; label: string; group: QuickClaimGroup }): QuickClaimTaskState => {
+      const existing = taskByKey.get(action.key);
+      if (existing !== undefined) return existing;
+      const task: QuickClaimTaskState = {
+        key: action.key,
+        label: action.label,
+        group: action.group,
+        status: 'pending',
+      };
+      tasks.push(task);
+      taskByKey.set(task.key, task);
+      return task;
+    };
+    const setTaskRunning = (task: QuickClaimTaskState): void => {
+      task.status = 'running';
+      delete task.message;
+      emit();
+    };
+    const recordSuccess = (
+      action: { key: string; label: string; group: QuickClaimGroup },
+      rewards?: ClaimSummary,
+    ): void => {
+      const task = ensureTask(action);
+      task.status = 'ok';
+      task.times = (task.times ?? 0) + 1;
+      delete task.message;
+      const taskRewards = mergeClaimSummaries([task.rewards, rewards]);
+      if (taskRewards !== undefined) task.rewards = taskRewards;
+      const existing = itemByKey.get(action.key);
+      if (existing !== undefined) {
+        existing.ok = true;
+        existing.times = task.times;
+        delete existing.message;
+        const merged = mergeClaimSummaries([existing.rewards, rewards]);
+        if (merged !== undefined) existing.rewards = merged;
+      } else {
+        const item: QuickClaimItemResult = {
+          key: action.key,
+          label: action.label,
+          group: action.group,
+          ok: true,
+          times: task.times,
+          ...(rewards === undefined ? {} : { rewards }),
+        };
+        itemByKey.set(action.key, item);
+        items.push(item);
+      }
+      emit();
+    };
+    const recordFailure = (action: { key: string; label: string; group: QuickClaimGroup }, message: string): void => {
+      const task = ensureTask(action);
+      const existing = itemByKey.get(action.key);
+      // 同一个 key 已经成功过（例如限次项最后一次因服务端状态拒绝）：保留成功结果，只记录提示。
+      if (existing?.ok === true) {
+        task.message = message;
+        emit();
+        return;
+      }
+      task.status = 'failed';
+      task.message = message;
+      if (existing !== undefined) {
+        existing.ok = false;
+        existing.message = message;
+      } else {
+        const item: QuickClaimItemResult = {
+          key: action.key,
+          label: action.label,
+          group: action.group,
+          ok: false,
+          message,
+        };
+        itemByKey.set(action.key, item);
+        items.push(item);
+      }
+      emit();
+    };
+
+    // 先把当前可领取的奖励 / 每日 / 商店条目展示为待执行任务。
+    const initialDetail = this.#detailFor(currentRow());
+    if (initialDetail.rewards !== null) {
+      for (const action of claimableRewardActions(initialDetail.rewards)) ensureTask(action);
+    }
+    emit('正在准备快速领取…');
+
+    // 1. 奖励 / 每日 / 商店：每次执行后重新判定；同一个限次条目可领取多次时连续领取直到不可领。
+    for (let guard = 0; guard < QUICK_CLAIM_MAX_ACTIONS && alive(); guard++) {
+      const detail = this.#detailFor(currentRow());
+      if (detail.rewards === null) break;
+      const actions = claimableRewardActions(detail.rewards);
+      for (const action of actions) ensureTask(action);
+      const next = actions.find(
+        (action) =>
+          !failedKeys.has(action.key) && (attemptCounts.get(action.key) ?? 0) < QUICK_CLAIM_MAX_ATTEMPTS_PER_KEY,
+      );
+      if (next === undefined) break;
+      attemptCounts.set(next.key, (attemptCounts.get(next.key) ?? 0) + 1);
+      const task = ensureTask(next);
+      if (steps > 0) await pacing.wait();
+      steps += 1;
+      setTaskRunning(task);
+      try {
+        const result = await this.claim(row.id, actor, next.input);
+        recordSuccess(next, result.claimSummary);
+      } catch (err) {
+        const message = failureMessage(err);
+        failedKeys.add(next.key);
+        recordFailure(next, message);
+        if (!alive()) break;
+      }
+    }
+
+    // 2. 战队：必要时先按客户端的打开顺序拉取 BOSS 信息，再依次扫荡、领奖、捐献。
+    let guild = this.#accountGuildView(currentRow());
+    if (alive() && guild.unlocked && guild.inGuild) {
+      let guildReady = true;
+      const bossBefore = guild.boss;
+      if (bossBefore?.unlocked === true && !bossBefore.loaded) {
+        if (steps > 0) await pacing.wait();
+        steps += 1;
+        emit('正在刷新战队 BOSS 信息…');
+        try {
+          guild = await this.refreshGuild(row.id, actor);
+        } catch (err) {
+          guildReady = false;
+          const message = failureMessage(err);
+          recordFailure({ key: 'guild:refresh', label: '刷新战队 BOSS 信息', group: 'guild' }, message);
+        }
+      }
+      if (guildReady) {
+        const runGuild = async (input: GuildActionInput, rewards?: ClaimSummary): Promise<boolean> => {
+          const key =
+            input.kind === 'sweep'
+              ? 'guild:sweep'
+              : input.kind === 'reward'
+                ? `guild:reward:${input.type}`
+                : `guild:contribute:${input.type}`;
+          const label = quickClaimGuildLabel(input, guild);
+          const action = { key, label, group: 'guild' as const };
+          const task = ensureTask(action);
+          if (!alive()) return false;
+          if (steps > 0) await pacing.wait();
+          steps += 1;
+          setTaskRunning(task);
+          try {
+            const outcome = await this.guildAction(row.id, actor, input);
+            guild = outcome.guild;
+            if (outcome.ok) {
+              recordSuccess(action, rewards);
+              return true;
+            }
+            recordFailure(action, outcome.message ?? '战队操作被服务端拒绝');
+            return false;
+          } catch (err) {
+            recordFailure(action, failureMessage(err));
+            return false;
+          }
+        };
+        // 扫荡受挑战次数与扫荡卡限制：可扫荡时连续执行到不可用为止（每次单独发请求）。
+        for (let guard = 0; guard < QUICK_CLAIM_MAX_ACTIONS && alive(); guard++) {
+          const boss = guild.boss;
+          if (boss?.unlocked !== true || !boss.sweep.available) break;
+          const note = `预计造成伤害 ${Math.round(boss.sweep.estimate).toLocaleString('zh-CN')}`;
+          const ok = await runGuild({ kind: 'sweep' }, { items: [], note });
+          if (!ok) break;
+        }
+        const rewardSummary = (
+          rows: readonly { judgment: { verdict: string }; rewardsText: string }[],
+          fallback: string,
+        ): ClaimSummary => {
+          const parsed = parseRewardText(
+            rows
+              .filter((row) => row.judgment.verdict === 'claimable')
+              .map((row) => row.rewardsText)
+              .join(' · '),
+          );
+          return parsed.length > 0 ? { items: parsed } : { items: [], note: fallback };
+        };
+        if (alive() && guild.boss?.unlocked === true && guild.boss.dailyRewardAction.available) {
+          await runGuild({ kind: 'reward', type: 1 }, rewardSummary(guild.boss.dailyRewards, '已领取每日伤害奖励'));
+        }
+        if (alive() && guild.boss?.unlocked === true && guild.boss.stageRewardAction.available) {
+          await runGuild({ kind: 'reward', type: 2 }, rewardSummary(guild.boss.stageRewards, '已领取阶段奖励'));
+        }
+        // 捐献：优先一次捐完剩余次数；货币不够捐完时逐次捐 1 次直到不能捐。
+        const types = guild.contributes.map((option) => option.type).sort((left, right) => left - right);
+        for (const type of types) {
+          if (!alive() || (type !== 1 && type !== 2)) continue;
+          for (let guard = 0; guard < QUICK_CLAIM_MAX_ACTIONS && alive(); guard++) {
+            const option = guild.contributes.find((entry) => entry.type === type);
+            if (option === undefined || option.remainTimes <= 0) break;
+            const num = option.all.available ? option.remainTimes : option.single.available ? 1 : 0;
+            if (num <= 0) break;
+            const costName = type === 2 ? '钻石' : '金币';
+            const cost = `消耗 ${option.costNum * num} ${costName}`;
+            const parsed = parseRewardText(option.rewardsText);
+            const rewards: ClaimSummary =
+              parsed.length > 0 ? { items: parsed, note: cost } : { items: [], note: `${cost}；${option.rewardsText}` };
+            const ok = await runGuild({ kind: 'contribute', type, num }, rewards);
+            if (!ok) break;
+          }
+        }
+      }
+    }
+
+    // 3. 可用兑换码：按服务端目录中的有效未使用列表，用现有并发抖动池逐个发送 UpCmdCdKey。
+    const cdkeyView = this.#accountCdkeysView(currentRow());
+    if (alive() && cdkeyView.valid.length > 0) {
+      const entriesByCode = new Map(cdkeyView.valid.map((entry) => [entry.code, entry]));
+      const action = {
+        key: 'cdkeys',
+        label: `可用兑换码（${cdkeyView.valid.length} 个）`,
+        group: 'cdkey' as const,
+      };
+      const task = ensureTask(action);
+      if (steps > 0) await pacing.wait();
+      steps += 1;
+      setTaskRunning(task);
+      try {
+        const outcome = await this.redeemCdkeys(row.id, actor, { all: true });
+        const okCodes = outcome.results.filter((result) => result.ok);
+        const recordedFailures = outcome.results.filter((result) => !result.ok && result.recorded === true);
+        const transientFailures = outcome.results.filter((result) => !result.ok && result.recorded !== true);
+        const handled = outcome.results.filter((result) => result.ok || result.recorded === true);
+        if (outcome.results.length === 0) {
+          recordSuccess(action);
+        } else if (handled.length === 0) {
+          recordFailure(
+            action,
+            transientFailures
+              .slice(0, 3)
+              .map((result) => `${result.code}：${result.message ?? '兑换失败'}`)
+              .join('；'),
+          );
+        } else {
+          const rewards = summaryFromNamedItems(
+            okCodes.flatMap((result) => entriesByCode.get(result.code)?.rewards ?? []),
+          );
+          const notes: string[] = [];
+          if (recordedFailures.length > 0) notes.push(`${recordedFailures.length} 个兑换码不可用（已记录）`);
+          if (transientFailures.length > 0) {
+            notes.push(
+              `${transientFailures.length} 个兑换失败：${transientFailures
+                .slice(0, 2)
+                .map((result) => `${result.code}：${result.message ?? '兑换失败'}`)
+                .join('；')}`,
+            );
+          }
+          const summary: ClaimSummary = {
+            items: rewards.items,
+            ...(notes.length > 0 ? { note: notes.join('；') } : {}),
+          };
+          recordSuccess(action, summary);
+          if (transientFailures.length > 0) {
+            ensureTask(action).message = notes.join('；');
+            emit();
+          }
+        }
+      } catch (err) {
+        recordFailure(action, failureMessage(err));
+      }
+    }
+
+    const finalRow = currentRow();
+    const detail = this.#detailFor(finalRow);
+    const guildView = this.#accountGuildView(finalRow);
+    const failed = items.filter((item) => !item.ok).length;
+    const summary = mergeClaimSummaries(items.filter((item) => item.ok).map((item) => item.rewards));
+    const result: QuickClaimResult = {
+      ok: failed === 0,
+      items,
+      succeeded: items.length - failed,
+      failed,
+      ...(summary === undefined ? {} : { summary }),
+      detail,
+      guild: guildView,
+    };
+    this.#quickClaimLast.set(row.id, { at: this.#now(), runtime, result });
+    running = false;
+    for (const task of tasks) {
+      if (task.status === 'pending' || task.status === 'running') {
+        task.status = 'failed';
+        task.message = '未执行';
+      }
+    }
+    emit();
+    return result;
   }
 
   /**
@@ -1326,6 +1709,7 @@ export class GameManager implements GameService {
     row: GameAccountRow,
     runtime: OnlineAccount,
     detail: AccountDetail,
+    onResponse?: (response: GameResponse) => void,
   ): Promise<AccountDetail> {
     let current = detail;
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -1341,7 +1725,8 @@ export class GameManager implements GameService {
       if (!supply.available || supply.maxTimes <= 0) return current;
       const num = Math.min(SOLO_TOWER_SWEEP_MAX_TIMES, supply.maxTimes);
       try {
-        await runtime.protocol.front.send('UpCmdSoloTowerSweep', { num });
+        const sweepResponse = await runtime.protocol.front.send('UpCmdSoloTowerSweep', { num });
+        onResponse?.(sweepResponse);
       } catch (err) {
         throw new GameError(502, `自动兑换逐星补给失败：${describeFailure(err)}`);
       }
@@ -1364,6 +1749,7 @@ export class GameManager implements GameService {
     runtime: OnlineAccount,
     key: string,
     verb: '领取' | '购买' = '领取',
+    onResponse?: (response: GameResponse) => void,
   ): Promise<AccountDetail> {
     const snapshot = this.#store.snapshot(row.id);
     if (snapshot === undefined || snapshot.indexJson === '') throw new GameError(409, '还没有玩家数据，先刷新再领取');
@@ -1377,7 +1763,11 @@ export class GameManager implements GameService {
         GAME_TABLES,
         key,
         data,
-        (cmd, input) => runtime.protocol.front.send(cmd, input),
+        async (cmd, input) => {
+          const response = await runtime.protocol.front.send(cmd, input);
+          onResponse?.(response);
+          return response;
+        },
         pacing,
       );
       applyDailyClaim(GAME_TABLES, key, results, panels, index);
@@ -1399,7 +1789,12 @@ export class GameManager implements GameService {
    * 战令奖励：`claimPass` 从当前快照发送客户端自己的请求，`applyPassClaim`
    * 按客户端处理器的做法更新面板，然后再次读取 index。
    */
-  async #claimPass(row: GameAccountRow, runtime: OnlineAccount, key: string): Promise<AccountDetail> {
+  async #claimPass(
+    row: GameAccountRow,
+    runtime: OnlineAccount,
+    key: string,
+    onResponse?: (response: GameResponse) => void,
+  ): Promise<AccountDetail> {
     const snapshot = this.#store.snapshot(row.id);
     if (snapshot === undefined || snapshot.indexJson === '') throw new GameError(409, '还没有玩家数据，先刷新再领取');
     const index = recordOf(parseJson(snapshot.indexJson));
@@ -1412,7 +1807,11 @@ export class GameManager implements GameService {
         GAME_TABLES,
         key,
         data,
-        (cmd, input) => runtime.protocol.front.send(cmd, input),
+        async (cmd, input) => {
+          const response = await runtime.protocol.front.send(cmd, input);
+          onResponse?.(response);
+          return response;
+        },
         pacing,
       );
       applyPassClaim(GAME_TABLES, key, results, panels, index);
@@ -1433,7 +1832,12 @@ export class GameManager implements GameService {
    * 签到奖励：从当前快照发送客户端 `SignMgr` 的请求，`applySignClaim` 按客户端处理器
    * 更新保存的面板（`DownCmdNewbieBonusInfo` / `DownCmdDailyBonusInfo`），然后再次读取 index。
    */
-  async #claimSign(row: GameAccountRow, runtime: OnlineAccount, key: SignClaimKey): Promise<AccountDetail> {
+  async #claimSign(
+    row: GameAccountRow,
+    runtime: OnlineAccount,
+    key: SignClaimKey,
+    onResponse?: (response: GameResponse) => void,
+  ): Promise<AccountDetail> {
     const snapshot = this.#store.snapshot(row.id);
     if (snapshot === undefined || snapshot.indexJson === '') throw new GameError(409, '还没有玩家数据，先刷新再领取');
     const index = recordOf(parseJson(snapshot.indexJson));
@@ -1445,7 +1849,11 @@ export class GameManager implements GameService {
         GAME_TABLES,
         key,
         data,
-        (cmd, input) => runtime.protocol.front.send(cmd, input),
+        async (cmd, input) => {
+          const response = await runtime.protocol.front.send(cmd, input);
+          onResponse?.(response);
+          return response;
+        },
         pacing,
       );
       applySignClaim(key, results, panels);

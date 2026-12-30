@@ -17,7 +17,7 @@ const STREAM_PATHS: Record<EventScope, string> = {
 };
 
 /** 服务器目前发布的事件类型；新增类型要加在这里，页面才能收到。 */
-const KINDS: readonly string[] = ['request', 'echo', 'qr', 'account', 'game-log', 'relogin-added'];
+const KINDS: readonly string[] = ['request', 'echo', 'qr', 'account', 'game-log', 'relogin-added', 'quick-claim'];
 
 export function useServerEvents(onEvent: (event: ServerEvent) => void, scope: EventScope = 'game'): StreamStatus {
   const [status, setStatus] = useState<StreamStatus>('connecting');

@@ -43,6 +43,15 @@ export const VERDICT_VARIANT: Record<
   unknown: 'outline',
 };
 
+/** 免费 / 广告条目叫「领取」，需要花费货币的商店条目叫「购买」。 */
+export function verdictLabel(verdict: ClaimVerdict, verb: '领取' | '购买' = '领取'): string {
+  if (verb === '购买') {
+    if (verdict === 'claimable') return '可购买';
+    if (verdict === 'claimed') return '已购买';
+  }
+  return VERDICT_LABEL[verdict];
+}
+
 export function ClaimRow({
   title,
   detail,
@@ -72,13 +81,7 @@ export function ClaimRow({
   onClaim: () => void;
 }) {
   const claimable = verdict === 'claimable';
-  const label = (verdict: ClaimVerdict): string => {
-    if (verb === '购买') {
-      if (verdict === 'claimable') return '可购买';
-      if (verdict === 'claimed') return '已购买';
-    }
-    return VERDICT_LABEL[verdict];
-  };
+  const label = (value: ClaimVerdict): string => verdictLabel(value, verb);
   return (
     <li
       className={cn(

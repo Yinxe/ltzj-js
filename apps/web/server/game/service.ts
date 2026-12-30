@@ -8,6 +8,7 @@ import type {
   AccountGuild,
   AccountSweep,
   ClaimInput,
+  ClaimResult,
   GameAccount,
   GameLogEntry,
   GameNotices,
@@ -18,6 +19,7 @@ import type {
   GuildActionInput,
   GuildActionOutcome,
   QrState,
+  QuickClaimResult,
   RedeemCdkeysInput,
   SweepActionInput,
   SweepActionOutcome,
@@ -57,8 +59,13 @@ export interface GameService {
   logs(accountId: number, actor: GameActor): GameLogEntry[];
   /** 请求在线账号发送新的 `UpCmdIndex`（客户端 refreshIndex 的动作）并存储。 */
   refresh(accountId: number, actor: GameActor): Promise<AccountDetail>;
-  /** 用客户端自己的请求领取一项奖励/行动奖励/系统邮件，然后刷新。 */
-  claim(accountId: number, actor: GameActor, input: ClaimInput): Promise<AccountDetail>;
+  /** 用客户端自己的请求领取一项奖励/行动奖励/系统邮件，然后刷新；附带领取物品回显。 */
+  claim(accountId: number, actor: GameActor, input: ClaimInput): Promise<ClaimResult>;
+  /**
+   * 服务端快速领取：批处理所有可领取的奖励、每日与商店条目，并执行战队
+   * 可扫荡/领奖/捐献；带单飞锁与短时间防抖。
+   */
+  quickClaim(accountId: number, actor: GameActor): Promise<QuickClaimResult>;
   /** 账号的 CDKEY 视图：其尚未使用的有效兑换码，以及已兑换的兑换码。 */
   accountCdkeys(accountId: number, actor: GameActor): AccountCdkeys;
   /** 将单个或全部有效未使用的兑换码作为独立的 UpCmdCdKey 请求兑换；只记录成功的。 */

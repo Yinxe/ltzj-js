@@ -15,6 +15,7 @@ import {
   type AccountGuild,
   type AccountSweep,
   type ApiError,
+  type ClaimResult,
   type GameAccount,
   type GameAccountsResult,
   type GameLogsResult,
@@ -25,6 +26,7 @@ import {
   type HotUpdateStatus,
   type GuildActionOutcome,
   type QrResult,
+  type QuickClaimResult,
   type SweepActionOutcome,
 } from '../../shared/schemas.ts';
 import { GameError, type GameActor, type GameService } from '../game/service.ts';
@@ -319,7 +321,18 @@ export function gameRoute(game: GameService, hotUpdate?: HotUpdateHandle): Hono<
           return c.json<ApiError>({ error: 'invalid request body', issues: parsed.error.issues }, 400);
         }
         try {
-          return c.json<AccountDetail>(await game.claim(id, actor, parsed.data));
+          return c.json<ClaimResult>(await game.claim(id, actor, parsed.data));
+        } catch (err) {
+          return handleError(c, err);
+        }
+      })
+      .post('/accounts/:id/quick-claim', async (c) => {
+        const actor = actorOf(c);
+        if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+        const id = accountIdOf(c);
+        if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+        try {
+          return c.json<QuickClaimResult>(await game.quickClaim(id, actor));
         } catch (err) {
           return handleError(c, err);
         }

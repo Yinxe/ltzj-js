@@ -4202,97 +4202,183 @@ export const GENERATED_GAME_TABLES: GameTables = {
    "name": "AddedDesktop",
    "type": 0,
    "typeName": "0",
-   "params": ""
+   "params": "",
+   "rewards": [
+    [13, 1, 100, 0, 100]
+   ],
+   "dailyRewards": [
+    [13, 1, 20, 0, 100]
+   ]
   },
   "2": {
    "name": "AddedMiniProgram",
    "type": 0,
    "typeName": "0",
-   "params": ""
+   "params": "",
+   "rewards": [
+    [13, 1, 100, 0, 100]
+   ],
+   "dailyRewards": []
   },
   "3": {
    "name": "SurveyChannelReward",
    "type": 0,
    "typeName": "0",
-   "params": ""
+   "params": "",
+   "rewards": [
+    [13, 1, 100, 0, 100]
+   ],
+   "dailyRewards": []
   },
   "4": {
    "name": "SurveyNewReward",
    "type": 0,
    "typeName": "0",
-   "params": ""
+   "params": "",
+   "rewards": [
+    [13, 1, 100, 0, 100]
+   ],
+   "dailyRewards": []
   },
   "5": {
    "name": "Follow",
    "type": 0,
    "typeName": "0",
-   "params": ""
+   "params": "",
+   "rewards": [
+    [13, 1, 100, 0, 100]
+   ],
+   "dailyRewards": []
   },
   "6": {
    "name": "MoonGift",
    "type": 1,
    "typeName": "MoonGift",
-   "params": "17"
+   "params": "17",
+   "rewards": [
+    [13, 1, 10, 0, 100]
+   ],
+   "dailyRewards": [
+    [13, 1, 10, 0, 100]
+   ]
   },
   "7": {
    "name": "SoloTowerDailyTicket",
    "type": 2,
    "typeName": "SoloTowerDailyTicket",
-   "params": "3"
+   "params": "3",
+   "rewards": [
+    [14, 131, 5, 0, 500]
+   ],
+   "dailyRewards": [
+    [14, 131, 5, 0, 500]
+   ]
   },
   "8": {
    "name": "8",
    "type": 3,
    "typeName": "PeriodicGift",
-   "params": "11"
+   "params": "11",
+   "rewards": [
+    [13, 1, 10, 0, 100]
+   ],
+   "dailyRewards": [
+    [13, 1, 10, 0, 100]
+   ]
   },
   "9": {
    "name": "9",
    "type": 4,
    "typeName": "ProcurementStationReturn",
-   "params": "1"
+   "params": "1",
+   "rewards": [
+    [13, 1, 10, 0, 100]
+   ],
+   "dailyRewards": [
+    [13, 1, 10, 0, 100]
+   ]
   },
   "10": {
    "name": "10",
    "type": 5,
    "typeName": "ProcurementStationActivity",
-   "params": "2"
+   "params": "2",
+   "rewards": [
+    [13, 1, 10, 0, 100]
+   ],
+   "dailyRewards": [
+    [13, 1, 10, 0, 100]
+   ]
   },
   "11": {
    "name": "StarDomainDailyFuel",
    "type": 6,
    "typeName": "StarDomainDailyFuel",
-   "params": "0"
+   "params": "0",
+   "rewards": [
+    [14, 170, 20, 0, 500]
+   ],
+   "dailyRewards": [
+    [14, 170, 20, 0, 500]
+   ]
   },
   "12": {
    "name": "ThreeBodyPilotPreviewReward",
    "type": 7,
    "typeName": "ThreeBodyPilotPreviewReward",
-   "params": "2026-10-31 23:59:59"
+   "params": "2026-10-31 23:59:59",
+   "rewards": [
+    [16, 41, 10, 0, 4]
+   ],
+   "dailyRewards": []
   },
   "13": {
    "name": "StarRaceDailyFuel",
    "type": 8,
    "typeName": "StarRaceDailyFuel",
-   "params": "0"
+   "params": "0",
+   "rewards": [
+    [14, 218, 20, 0, 500]
+   ],
+   "dailyRewards": [
+    [14, 218, 20, 0, 500]
+   ]
   },
   "14": {
    "name": "CoopCardBattleDailyFuel",
    "type": 9,
    "typeName": "CoopCardBattleDailyFuel",
-   "params": "0"
+   "params": "0",
+   "rewards": [
+    [14, 239, 20, 0, 500]
+   ],
+   "dailyRewards": [
+    [14, 239, 20, 0, 500]
+   ]
   },
   "15": {
    "name": "ReturnVisit",
    "type": 10,
    "typeName": "LimitedGainTimes",
-   "params": "6"
+   "params": "6",
+   "rewards": [
+    [13, 1, 50, 0, 100]
+   ],
+   "dailyRewards": [
+    [13, 1, 50, 0, 100]
+   ]
   },
   "16": {
    "name": "OfficialAccount",
    "type": 11,
    "typeName": "EnergyGift",
-   "params": "2"
+   "params": "2",
+   "rewards": [
+    [13, 1, 10, 0, 100]
+   ],
+   "dailyRewards": [
+    [13, 1, 10, 0, 100]
+   ]
   }
  },
  "rewards": {
@@ -4306,7 +4392,13 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 1,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [15, 3, 1, 0, 2],
+     [15, 2, 1, 0, 2],
+     [15, 1, 1, 0, 2],
+     [15, 0, 1, 0, 2]
+    ]
    },
    "53": {
     "name": "战机升级奖励进阶材料",
@@ -4317,7 +4409,13 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 1,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [15, 7, 1, 0, 3],
+     [15, 6, 1, 0, 3],
+     [15, 5, 1, 0, 3],
+     [15, 4, 1, 0, 3]
+    ]
    },
    "59": {
     "name": "战机升级奖励60钻石",
@@ -4328,7 +4426,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 1,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 60, 0, 100]
+    ]
    },
    "62": {
     "name": "战机升级奖励进阶材料",
@@ -4339,7 +4440,13 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 1,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [15, 11, 1, 0, 4],
+     [15, 10, 1, 0, 4],
+     [15, 9, 1, 0, 4],
+     [15, 8, 1, 0, 4]
+    ]
    },
    "65": {
     "name": "战机升级奖励90钻石",
@@ -4350,7 +4457,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 1,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 90, 0, 100]
+    ]
    },
    "67": {
     "name": "战机进阶奖励强化魔方",
@@ -4361,7 +4471,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 2,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [6, 5, 2, 0, 2]
+    ]
    },
    "68": {
     "name": "战机进阶奖励高级强化魔方",
@@ -4372,7 +4485,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 2,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [6, 6, 2, 0, 3]
+    ]
    },
    "69": {
     "name": "战机进阶奖励超级强化魔方",
@@ -4383,7 +4499,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 2,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [6, 7, 2, 0, 4]
+    ]
    },
    "70": {
     "name": "首次购买体力奖励1000金币",
@@ -4394,7 +4513,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 3,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1000, 0, 100]
+    ]
    },
    "71": {
     "name": "无尽模式奖励随机装备",
@@ -4405,7 +4527,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 1,
     "type": 5,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [12, 0, 1, 0, 1]
+    ]
    },
    "72": {
     "name": "无尽模式奖励随机装备",
@@ -4416,7 +4541,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 2,
     "type": 5,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [12, 0, 1, 0, 1]
+    ]
    },
    "73": {
     "name": "无尽模式奖励随机装备",
@@ -4427,7 +4555,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 3,
     "type": 5,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [12, 0, 1, 0, 1]
+    ]
    },
    "80": {
     "name": "闯关模式奖励100体力",
@@ -4438,7 +4569,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 7,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 2, 100, 0, 100]
+    ]
    },
    "100": {
     "name": "超级贵族Lv1专属随机装备",
@@ -4449,7 +4583,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 4,
     "type": 10,
-    "vip": 2
+    "vip": 2,
+    "rewards": [
+     [12, 0, 1, 0, 1]
+    ]
    },
    "101": {
     "name": "超级贵族Lv4专属金币×3000",
@@ -4460,7 +4597,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 7,
     "type": 10,
-    "vip": 5
+    "vip": 5,
+    "rewards": [
+     [13, 0, 3000, 0, 100]
+    ]
    },
    "102": {
     "name": "超级贵族Lv6专属材料宝箱",
@@ -4471,7 +4611,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 9,
     "type": 10,
-    "vip": 7
+    "vip": 7,
+    "rewards": [
+     [12, 14, 1, 0, 4]
+    ]
    },
    "103": {
     "name": "超级贵族Lv7专属战神材料宝箱",
@@ -4482,7 +4625,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 10,
     "type": 10,
-    "vip": 8
+    "vip": 8,
+    "rewards": [
+     [12, 36, 1, 0, 3]
+    ]
    },
    "104": {
     "name": "超级贵族Lv2专属扫荡卡×5",
@@ -4493,7 +4639,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 5,
     "type": 10,
-    "vip": 3
+    "vip": 3,
+    "rewards": [
+     [14, 1, 5, 0, 100]
+    ]
    },
    "105": {
     "name": "超级贵族Lv3专属金币×2000",
@@ -4504,7 +4653,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 6,
     "type": 10,
-    "vip": 4
+    "vip": 4,
+    "rewards": [
+     [13, 0, 2000, 0, 100]
+    ]
    },
    "106": {
     "name": "超级贵族Lv5专属扫荡卡×5",
@@ -4515,7 +4667,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 8,
     "type": 10,
-    "vip": 6
+    "vip": 6,
+    "rewards": [
+     [14, 1, 5, 0, 100]
+    ]
    },
    "107": {
     "name": "超级贵族Lv8专属白银钥匙×5",
@@ -4526,7 +4681,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 11,
     "type": 10,
-    "vip": 9
+    "vip": 9,
+    "rewards": [
+     [14, 2, 5, 0, 100]
+    ]
    },
    "108": {
     "name": "超级贵族Lv9专属原晶补给宝箱",
@@ -4537,7 +4695,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 12,
     "type": 10,
-    "vip": 10
+    "vip": 10,
+    "rewards": [
+     [12, 130, 1, 0, 3]
+    ]
    },
    "109": {
     "name": "超级贵族Lv10专属最终兵器构体",
@@ -4548,7 +4709,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 13,
     "type": 10,
-    "vip": 11
+    "vip": 11,
+    "rewards": [
+     [12, 139, 1, 0, 4]
+    ]
    },
    "1003": {
     "name": "首杀BOSS奖励800金币、魔方",
@@ -4559,7 +4723,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 800, 0, 100],
+     [6, 4, 1, 0, 1]
+    ]
    },
    "1007": {
     "name": "首杀BOSS奖励800金币、魔方",
@@ -4570,7 +4738,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 800, 0, 100],
+     [6, 4, 1, 0, 1]
+    ]
    },
    "1011": {
     "name": "首杀BOSS奖励960金币、魔方",
@@ -4581,7 +4753,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 960, 0, 100],
+     [6, 5, 1, 0, 2]
+    ]
    },
    "1015": {
     "name": "首杀BOSS奖励960金币、魔方",
@@ -4592,7 +4768,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 960, 0, 100],
+     [6, 5, 1, 0, 2]
+    ]
    },
    "1019": {
     "name": "首杀BOSS奖励1120金币、魔方",
@@ -4603,7 +4783,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1120, 0, 100],
+     [6, 5, 1, 0, 2]
+    ]
    },
    "1023": {
     "name": "首杀BOSS奖励1120金币、魔方",
@@ -4614,7 +4798,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1120, 0, 100],
+     [6, 5, 1, 0, 2]
+    ]
    },
    "1027": {
     "name": "首杀BOSS奖励1280金币、魔方",
@@ -4625,7 +4813,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1280, 0, 100],
+     [6, 5, 1, 0, 2]
+    ]
    },
    "1031": {
     "name": "首杀BOSS奖励1280金币、魔方",
@@ -4636,7 +4828,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1280, 0, 100],
+     [6, 5, 1, 0, 2]
+    ]
    },
    "1035": {
     "name": "首杀BOSS奖励1440金币、魔方",
@@ -4647,7 +4843,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1440, 0, 100],
+     [6, 6, 1, 0, 3]
+    ]
    },
    "1039": {
     "name": "首杀BOSS奖励1440金币、魔方",
@@ -4658,7 +4858,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1440, 0, 100],
+     [6, 6, 1, 0, 3]
+    ]
    },
    "1043": {
     "name": "首杀BOSS奖励1600金币、魔方",
@@ -4669,7 +4873,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1600, 0, 100],
+     [6, 6, 1, 0, 3]
+    ]
    },
    "1047": {
     "name": "首杀BOSS奖励1600金币、魔方",
@@ -4680,7 +4888,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1600, 0, 100],
+     [6, 6, 1, 0, 3]
+    ]
    },
    "1051": {
     "name": "首杀BOSS奖励1760金币、魔方",
@@ -4691,7 +4903,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1760, 0, 100],
+     [6, 6, 1, 0, 3]
+    ]
    },
    "1055": {
     "name": "首杀BOSS奖励1760金币、魔方",
@@ -4702,7 +4918,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1760, 0, 100],
+     [6, 6, 1, 0, 3]
+    ]
    },
    "1059": {
     "name": "首杀BOSS奖励1920金币、魔方",
@@ -4713,7 +4933,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1920, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1063": {
     "name": "首杀BOSS奖励1920金币、魔方",
@@ -4724,7 +4948,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 1920, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1067": {
     "name": "首杀BOSS奖励2080金币、魔方",
@@ -4735,7 +4963,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 2080, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1071": {
     "name": "首杀BOSS奖励2080金币、魔方",
@@ -4746,7 +4978,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 2080, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1075": {
     "name": "首杀BOSS奖励2240金币、魔方",
@@ -4757,7 +4993,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 2240, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1079": {
     "name": "首杀BOSS奖励2240金币、魔方",
@@ -4768,7 +5008,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 0, 2240, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1087": {
     "name": "首杀BOSS奖励66钻石、魔方",
@@ -4779,7 +5023,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 66, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1095": {
     "name": "首杀BOSS奖励666钻石、魔方",
@@ -4790,7 +5038,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 666, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1103": {
     "name": "首杀BOSS奖励100钻石、魔方",
@@ -4801,7 +5053,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 100, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1104": {
     "name": "首杀BOSS奖励100钻石、魔方",
@@ -4812,7 +5068,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 100, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1105": {
     "name": "首杀BOSS奖励100钻石、魔方",
@@ -4823,7 +5083,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 100, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1106": {
     "name": "首杀BOSS奖励100钻石、魔方",
@@ -4834,7 +5098,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 100, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1107": {
     "name": "首杀BOSS奖励100钻石、魔方",
@@ -4845,7 +5113,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 100, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1108": {
     "name": "首杀BOSS奖励100钻石、魔方",
@@ -4856,7 +5128,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 100, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1109": {
     "name": "首杀BOSS奖励100钻石、魔方",
@@ -4867,7 +5143,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 100, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1110": {
     "name": "首杀BOSS奖励100钻石、魔方",
@@ -4878,7 +5158,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 100, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    },
    "1111": {
     "name": "首杀BOSS奖励100钻石、魔方",
@@ -4889,7 +5173,11 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 99,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 100, 0, 100],
+     [6, 7, 1, 0, 4]
+    ]
    }
   },
   "achievement": {
@@ -4902,7 +5190,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 10, 0, 100]
+    ]
    },
    "1": {
     "name": "“升级大师”",
@@ -4913,7 +5204,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 20, 0, 100]
+    ]
    },
    "2": {
     "name": "“升级专家”",
@@ -4924,7 +5218,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 0,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 30, 0, 100]
+    ]
    },
    "3": {
     "name": "“进阶”",
@@ -4935,7 +5232,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 1,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 10, 0, 100]
+    ]
    },
    "4": {
     "name": "“进阶大师”",
@@ -4946,7 +5246,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 1,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 20, 0, 100]
+    ]
    },
    "5": {
     "name": "“进阶专家”",
@@ -4957,7 +5260,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 1,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 30, 0, 100]
+    ]
    },
    "6": {
     "name": "“无尽模式II”",
@@ -4968,7 +5274,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 2,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 25, 0, 100]
+    ]
    },
    "7": {
     "name": "“无尽模式III”",
@@ -4979,7 +5288,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 2,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 50, 0, 100]
+    ]
    },
    "8": {
     "name": "“无尽模式IV”",
@@ -4990,7 +5302,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 2,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 75, 0, 100]
+    ]
    },
    "9": {
     "name": "“闯关模式II”",
@@ -5001,7 +5316,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 3,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 25, 0, 100]
+    ]
    },
    "10": {
     "name": "“闯关模式III”",
@@ -5012,7 +5330,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 3,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 50, 0, 100]
+    ]
    },
    "11": {
     "name": "“闯关模式IV”",
@@ -5023,7 +5344,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 3,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 75, 0, 100]
+    ]
    },
    "18": {
     "name": "“初露锋芒”",
@@ -5034,7 +5358,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 7,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 10, 0, 100]
+    ]
    },
    "19": {
     "name": "“熟练战斗”",
@@ -5045,7 +5372,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 7,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 20, 0, 100]
+    ]
    },
    "20": {
     "name": "“身经百战”",
@@ -5056,7 +5386,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 7,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 30, 0, 100]
+    ]
    },
    "21": {
     "name": "“资源”",
@@ -5067,7 +5400,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 8,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 10, 0, 100]
+    ]
    },
    "22": {
     "name": "“亮晶晶”",
@@ -5078,7 +5414,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 8,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 20, 0, 100]
+    ]
    },
    "23": {
     "name": "“积少成多”",
@@ -5089,7 +5428,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 8,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 30, 0, 100]
+    ]
    },
    "24": {
     "name": "“价值不菲”",
@@ -5100,7 +5442,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 9,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 10, 0, 100]
+    ]
    },
    "25": {
     "name": "“钻石闪闪”",
@@ -5111,7 +5456,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 9,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 20, 0, 100]
+    ]
    },
    "26": {
     "name": "“土豪金”",
@@ -5122,7 +5470,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 9,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 30, 0, 100]
+    ]
    },
    "30": {
     "name": "“首席飞机手”",
@@ -5133,7 +5484,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 11,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 100, 0, 100]
+    ]
    },
    "34": {
     "name": "“BOSS模式I”",
@@ -5144,7 +5498,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 13,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 5, 0, 100]
+    ]
    },
    "35": {
     "name": "“BOSS模式II”",
@@ -5155,7 +5512,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 13,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 25, 0, 100]
+    ]
    },
    "36": {
     "name": "“BOSS模式III”",
@@ -5166,7 +5526,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 13,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 50, 0, 100]
+    ]
    },
    "37": {
     "name": "“BOSS模式IV”",
@@ -5177,7 +5540,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 13,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 75, 0, 100]
+    ]
    },
    "38": {
     "name": "“BOSS模式全破”",
@@ -5188,7 +5554,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 14,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 100, 0, 100]
+    ]
    },
    "106": {
     "name": "“无尽模式I”",
@@ -5199,7 +5568,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 2,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 5, 0, 100]
+    ]
    },
    "109": {
     "name": "“闯关模式I”",
@@ -5210,7 +5582,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 3,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 5, 0, 100]
+    ]
    },
    "118": {
     "name": "“BOSS击杀”",
@@ -5221,7 +5596,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
     "cycle": 0,
     "sort": 0,
     "type": 7,
-    "vip": 0
+    "vip": 0,
+    "rewards": [
+     [13, 1, 5, 0, 100]
+    ]
    }
   },
   "activity": {}
