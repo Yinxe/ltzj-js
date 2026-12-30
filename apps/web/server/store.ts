@@ -246,6 +246,8 @@ export class Store {
   readonly #cdkeyCatalogError;
   readonly #usedCdkeysByAccount;
   readonly #insertUsedCdkey;
+  readonly #quickClaimPrefsByAccount;
+  readonly #upsertQuickClaimPrefs;
 
   constructor(options: StoreOptions) {
     this.#db = new DatabaseSync(options.path);
@@ -324,6 +326,10 @@ export class Store {
         used_at integer not null,
         message text not null default '',
         primary key (account_id, code)
+      );
+      create table if not exists game_account_quick_claim_preferences (
+        account_id integer primary key references game_accounts(id) on delete cascade,
+        prefs_json text not null default '{}'
       );
     `);
     // 在这些列存在之前创建的表会在原表中补上缺少的列
@@ -451,6 +457,14 @@ export class Store {
     this.#insertUsedCdkey = this.#db.prepare(
       'insert into game_account_cdkeys (account_id, code, used_at, message) values (?, ?, ?, ?) on conflict(account_id, code) do nothing',
     );
+    this.#quickClaimPrefsByAccount = this.#db.prepare(
+      'select prefs_json from game_account_quick_claim_preferences where account_id = ?',
+    );
+    this.#upsertQuickClaimPrefs = this.#db.prepare(`
+      insert into game_account_quick_claim_preferences (account_id, prefs_json)
+      values (?, ?)
+      on conflict(account_id) do update set prefs_json = excluded.prefs_json
+    `);
     // 2026-12-28 之前重新扫码产生的行是同一账号在不同 open_ids 下的多个行：
     // 一次性将它们合并为一行（user_version 0 → 1），然后删除唯一索引，
     // 以便同一 SDK 账号可以用自己的设备 id 再次添加
@@ -706,6 +720,16 @@ export class Store {
 
   deleteGameAccount(id: number): void {
     this.#deleteGameAccount.run(id);
+  }
+
+  /** 该账号保存的快速领取偏好 JSON；没有保存过时返回 undefined。 */
+  quickClaimPrefsJson(accountId: number): string | undefined {
+    const row = this.#quickClaimPrefsByAccount.get(accountId) as { prefs_json: string } | undefined;
+    return row?.prefs_json;
+  }
+
+  saveQuickClaimPrefsJson(accountId: number, prefsJson: string): void {
+    this.#upsertQuickClaimPrefs.run(accountId, prefsJson);
   }
 
   /** 新的 index；省略 `panelsJson` 时保留现有面板。 */

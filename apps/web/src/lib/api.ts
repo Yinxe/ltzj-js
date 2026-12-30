@@ -28,6 +28,7 @@ import type {
   MeResult,
   QrResult,
   QrState,
+  QuickClaimPreferences,
   QuickClaimResult,
   RedeemCdkeysInput,
   RegisterInput,
@@ -131,6 +132,8 @@ export const api = {
       postJson<ClaimResult>(`/api/game/accounts/${id}/claim`, input),
     quickClaim: (id: number): Promise<QuickClaimResult> =>
       postJson<QuickClaimResult>(`/api/game/accounts/${id}/quick-claim`, undefined),
+    updateQuickClaimPrefs: (id: number, prefs: QuickClaimPreferences): Promise<QuickClaimPreferences> =>
+      postJson<QuickClaimPreferences>(`/api/game/accounts/${id}/quick-claim/preferences`, prefs),
     accountCdkeys: (id: number): Promise<AccountCdkeys> => request<AccountCdkeys>(`/api/game/accounts/${id}/cdkeys`),
     redeemCdkeys: (id: number, input: RedeemCdkeysInput): Promise<AccountCdkeyRedeemResult> =>
       postJson<AccountCdkeyRedeemResult>(`/api/game/accounts/${id}/cdkeys/redeem`, input),

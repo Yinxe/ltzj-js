@@ -88,6 +88,7 @@ import {
   type UgCredentials,
   type WeChatQrLoginOptions,
 } from '@ltzj/wechat-qr';
+import { DEFAULT_QUICK_CLAIM_PREFERENCES, quickClaimPreferences } from '../../shared/schemas.ts';
 import type {
   AccountCdkey,
   AccountCdkeyRedeemResult,
@@ -114,6 +115,7 @@ import type {
   QuickClaimEventData,
   QuickClaimGroup,
   QuickClaimItemResult,
+  QuickClaimPreferences,
   QuickClaimResult,
   QuickClaimTaskState,
   RedeemCdkeysInput,
@@ -1357,6 +1359,43 @@ export class GameManager implements GameService {
    * 扫荡 / 领奖 / 捐献。并发调用共享同一个 Promise，完成后的短时间窗口内重复
    * 调用直接返回上次结果（防抖），不会再次向游戏服务器发送请求。
    */
+  /** 该账号的快速领取偏好；未保存或数据异常时返回全关默认值（兼容旧的数字次数格式）。 */
+  #quickClaimPrefs(accountId: number): QuickClaimPreferences {
+    const raw = this.#store.quickClaimPrefsJson(accountId);
+    if (raw === undefined || raw === '') return { ...DEFAULT_QUICK_CLAIM_PREFERENCES };
+    try {
+      const data: unknown = JSON.parse(raw);
+      const parsed = quickClaimPreferences.safeParse(data);
+      if (parsed.success) return parsed.data;
+      if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+        return { ...DEFAULT_QUICK_CLAIM_PREFERENCES };
+      }
+      const record = data as Record<string, unknown>;
+      const boolOf = (key: keyof QuickClaimPreferences, legacyKey: string): boolean => {
+        const value = record[key];
+        if (typeof value === 'boolean') return value;
+        const legacy = record[legacyKey];
+        return typeof legacy === 'number' && legacy > 0;
+      };
+      return {
+        energyBuy: boolOf('energyBuy', 'energyBuyTimes'),
+        guildSweep: boolOf('guildSweep', 'guildSweepTimes'),
+        guildCoinContribute: boolOf('guildCoinContribute', 'guildCoinContributeTimes'),
+        guildDiamondContribute: boolOf('guildDiamondContribute', 'guildDiamondContributeTimes'),
+      };
+    } catch {
+      return { ...DEFAULT_QUICK_CLAIM_PREFERENCES };
+    }
+  }
+
+  updateQuickClaimPrefs(accountId: number, actor: GameActor, prefs: QuickClaimPreferences): QuickClaimPreferences {
+    const row = this.#rowFor(accountId, actor);
+    this.#touch(row.id);
+    const parsed = quickClaimPreferences.parse(prefs);
+    this.#store.saveQuickClaimPrefsJson(row.id, JSON.stringify(parsed));
+    return parsed;
+  }
+
   async quickClaim(accountId: number, actor: GameActor): Promise<QuickClaimResult> {
     const row = this.#rowFor(accountId, actor);
     const runtime = this.#online.get(row.id);
@@ -1390,6 +1429,8 @@ export class GameManager implements GameService {
     const taskByKey = new Map<string, QuickClaimTaskState>();
     const attemptCounts = new Map<string, number>();
     const failedKeys = new Set<string>();
+    const prefs = this.#quickClaimPrefs(row.id);
+    const skipped = new Set<string>();
     const pacing = this.#pacing === false ? new NoPacing() : (this.#pacing ?? new Pacing());
     const alive = (): boolean => this.#online.get(row.id) === runtime;
     const currentRow = (): GameAccountRow => this.#store.gameAccount(row.id) ?? row;
@@ -1491,8 +1532,18 @@ export class GameManager implements GameService {
 
     // 先把当前可领取的奖励 / 每日 / 商店条目展示为待执行任务。
     const initialDetail = this.#detailFor(currentRow());
+    const initialActions =
+      initialDetail.rewards === null
+        ? []
+        : claimableRewardActions(initialDetail.rewards).filter(
+            (action) => action.key !== 'daily:energyBuy' || prefs.energyBuy,
+          );
     if (initialDetail.rewards !== null) {
-      for (const action of claimableRewardActions(initialDetail.rewards)) ensureTask(action);
+      for (const action of initialActions) ensureTask(action);
+      if (!prefs.energyBuy) {
+        const energyBuy = initialDetail.rewards.daily.find((item) => item.key === 'energyBuy');
+        if (energyBuy?.judgment.verdict === 'claimable') skipped.add('购买体力（钻石）');
+      }
     }
     emit('正在准备快速领取…');
 
@@ -1500,11 +1551,18 @@ export class GameManager implements GameService {
     for (let guard = 0; guard < QUICK_CLAIM_MAX_ACTIONS && alive(); guard++) {
       const detail = this.#detailFor(currentRow());
       if (detail.rewards === null) break;
-      const actions = claimableRewardActions(detail.rewards);
+      const actions = claimableRewardActions(detail.rewards).filter(
+        (action) => action.key !== 'daily:energyBuy' || prefs.energyBuy,
+      );
       for (const action of actions) ensureTask(action);
+      const attemptLimit = (key: string): number =>
+        key === 'daily:energyBuy'
+          ? prefs.energyBuy
+            ? QUICK_CLAIM_MAX_ATTEMPTS_PER_KEY
+            : 0
+          : QUICK_CLAIM_MAX_ATTEMPTS_PER_KEY;
       const next = actions.find(
-        (action) =>
-          !failedKeys.has(action.key) && (attemptCounts.get(action.key) ?? 0) < QUICK_CLAIM_MAX_ATTEMPTS_PER_KEY,
+        (action) => !failedKeys.has(action.key) && (attemptCounts.get(action.key) ?? 0) < attemptLimit(action.key),
       );
       if (next === undefined) break;
       attemptCounts.set(next.key, (attemptCounts.get(next.key) ?? 0) + 1);
@@ -1569,13 +1627,20 @@ export class GameManager implements GameService {
             return false;
           }
         };
-        // 扫荡受挑战次数与扫荡卡限制：可扫荡时连续执行到不可用为止（每次单独发请求）。
-        for (let guard = 0; guard < QUICK_CLAIM_MAX_ACTIONS && alive(); guard++) {
-          const boss = guild.boss;
-          if (boss?.unlocked !== true || !boss.sweep.available) break;
-          const note = `预计造成伤害 ${Math.round(boss.sweep.estimate).toLocaleString('zh-CN')}`;
-          const ok = await runGuild({ kind: 'sweep' }, { items: [], note });
-          if (!ok) break;
+        // 扫荡受挑战次数、扫荡卡与账号偏好限制；开关打开时耗尽可扫荡次数。
+        const sweepBoss = guild.boss;
+        if (sweepBoss?.unlocked === true && sweepBoss.sweep.available) {
+          if (!prefs.guildSweep) {
+            skipped.add('战队 BOSS 扫荡（消耗扫荡卡）');
+          } else {
+            for (let guard = 0; guard < QUICK_CLAIM_MAX_ACTIONS && alive(); guard++) {
+              const boss = guild.boss;
+              if (boss?.unlocked !== true || !boss.sweep.available) break;
+              const note = `预计造成伤害 ${Math.round(boss.sweep.estimate).toLocaleString('zh-CN')}`;
+              const ok = await runGuild({ kind: 'sweep' }, { items: [], note });
+              if (!ok) break;
+            }
+          }
         }
         const rewardSummary = (
           rows: readonly { judgment: { verdict: string }; rewardsText: string }[],
@@ -1595,10 +1660,21 @@ export class GameManager implements GameService {
         if (alive() && guild.boss?.unlocked === true && guild.boss.stageRewardAction.available) {
           await runGuild({ kind: 'reward', type: 2 }, rewardSummary(guild.boss.stageRewards, '已领取阶段奖励'));
         }
-        // 捐献：优先一次捐完剩余次数；货币不够捐完时逐次捐 1 次直到不能捐。
+        // 捐献：开关关闭时跳过；打开时耗尽今日剩余次数（优先一次捐完，否则逐次捐 1 次）。
+        const contributeEnabled: Record<number, boolean> = {
+          1: prefs.guildCoinContribute,
+          2: prefs.guildDiamondContribute,
+        };
         const types = guild.contributes.map((option) => option.type).sort((left, right) => left - right);
         for (const type of types) {
           if (!alive() || (type !== 1 && type !== 2)) continue;
+          if (!contributeEnabled[type]) {
+            const option = guild.contributes.find((entry) => entry.type === type);
+            if (option !== undefined && option.remainTimes > 0 && (option.single.available || option.all.available)) {
+              skipped.add(option.name);
+            }
+            continue;
+          }
           for (let guard = 0; guard < QUICK_CLAIM_MAX_ACTIONS && alive(); guard++) {
             const option = guild.contributes.find((entry) => entry.type === type);
             if (option === undefined || option.remainTimes <= 0) break;
@@ -1685,6 +1761,7 @@ export class GameManager implements GameService {
       succeeded: items.length - failed,
       failed,
       ...(summary === undefined ? {} : { summary }),
+      ...(skipped.size > 0 ? { skipped: [...skipped] } : {}),
       detail,
       guild: guildView,
     };
@@ -2752,8 +2829,9 @@ export class GameManager implements GameService {
     const account = this.#publicAccount(row);
     const now = this.#online.get(row.id)?.protocol.clock.currentTime ?? this.#now();
     const snapshot = this.#store.snapshot(row.id);
+    const quickClaimPrefs = this.#quickClaimPrefs(row.id);
     if (snapshot === undefined || snapshot.indexJson === '')
-      return { account, player: null, rewards: null, serverNow: now };
+      return { account, player: null, rewards: null, serverNow: now, quickClaimPrefs };
     const self = parseSelf(parseJson(snapshot.friendJson));
     if (self.uid === '') self.uid = row.uid;
     const index = parseJson(snapshot.indexJson);
@@ -2765,6 +2843,7 @@ export class GameManager implements GameService {
       rewards: accountRewards(index, messages, now, parsePanels(parseJson(snapshot.panelsJson))),
       snapshotAt: snapshot.updatedAt,
       serverNow: now,
+      quickClaimPrefs,
     };
   }
 

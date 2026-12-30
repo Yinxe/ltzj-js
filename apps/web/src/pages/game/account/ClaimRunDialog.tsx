@@ -69,6 +69,7 @@ export function ClaimRunDialog({
   summary,
   error,
   debounced,
+  skipped,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -79,6 +80,7 @@ export function ClaimRunDialog({
   summary?: ClaimSummary;
   error?: string;
   debounced?: boolean;
+  skipped?: string[];
 }) {
   const failed = tasks.filter((task) => task.status === 'failed').length;
   const done = tasks.filter((task) => task.status === 'ok').length;
@@ -226,6 +228,12 @@ export function ClaimRunDialog({
               {!running && error === undefined && items.length === 0 && summary?.note === undefined && (
                 <p className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
                   本次没有获得可展示的物品。
+                </p>
+              )}
+
+              {!running && skipped !== undefined && skipped.length > 0 && (
+                <p className="rounded-lg border border-dashed bg-muted/10 px-2.5 py-2 text-[11px] break-words text-muted-foreground">
+                  偏好未开启的消耗资源项目已跳过：{skipped.join('、')}。可在「偏好」中调整。
                 </p>
               )}
             </div>

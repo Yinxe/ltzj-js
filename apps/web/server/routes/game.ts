@@ -6,6 +6,7 @@ import {
   claimInput,
   equipmentActionInput,
   guildActionInput,
+  quickClaimPreferences,
   redeemCdkeysInput,
   sweepActionInput,
   type AccountCdkeyRedeemResult,
@@ -26,6 +27,7 @@ import {
   type HotUpdateStatus,
   type GuildActionOutcome,
   type QrResult,
+  type QuickClaimPreferences,
   type QuickClaimResult,
   type SweepActionOutcome,
 } from '../../shared/schemas.ts';
@@ -322,6 +324,27 @@ export function gameRoute(game: GameService, hotUpdate?: HotUpdateHandle): Hono<
         }
         try {
           return c.json<ClaimResult>(await game.claim(id, actor, parsed.data));
+        } catch (err) {
+          return handleError(c, err);
+        }
+      })
+      .post('/accounts/:id/quick-claim/preferences', async (c) => {
+        const actor = actorOf(c);
+        if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+        const id = accountIdOf(c);
+        if (id === undefined) return c.json<ApiError>({ error: 'invalid account id' }, 400);
+        let raw: unknown;
+        try {
+          raw = await c.req.json();
+        } catch {
+          return c.json<ApiError>({ error: 'invalid JSON body' }, 400);
+        }
+        const parsed = quickClaimPreferences.safeParse(raw);
+        if (!parsed.success) {
+          return c.json<ApiError>({ error: 'invalid request body', issues: parsed.error.issues }, 400);
+        }
+        try {
+          return c.json<QuickClaimPreferences>(game.updateQuickClaimPrefs(id, actor, parsed.data));
         } catch (err) {
           return handleError(c, err);
         }

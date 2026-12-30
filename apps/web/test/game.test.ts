@@ -40,6 +40,7 @@ import type {
   QrResult,
   QrState,
   QuickClaimEventData,
+  QuickClaimPreferences,
   QuickClaimResult,
   RequestCodeResult,
   ServerEvent,
@@ -1224,6 +1225,7 @@ function setup(
     presenceGraceMs?: number;
     heartbeatOptions?: HeartbeatOptions;
     versionCheckTtlMs?: number;
+    quickClaimDebounceMs?: number;
   } = {},
 ) {
   const store = new Store({ path: ':memory:' });
@@ -1249,6 +1251,7 @@ function setup(
     ...(options.presenceGraceMs === undefined ? {} : { presenceGraceMs: options.presenceGraceMs }),
     ...(options.heartbeatOptions === undefined ? {} : { heartbeatOptions: options.heartbeatOptions }),
     ...(options.versionCheckTtlMs === undefined ? {} : { versionCheckTtlMs: options.versionCheckTtlMs }),
+    ...(options.quickClaimDebounceMs === undefined ? {} : { quickClaimDebounceMs: options.quickClaimDebounceMs }),
   });
   const app = createApp({ store, bus, game, log: () => undefined });
   const stopTestEvents = bus.subscribe((event) => events.push(event));
@@ -1409,6 +1412,7 @@ test('anonymous callers are refused on the account and QR routes', async () => {
     ['GET', '/api/game/qr/x'],
     ['DELETE', '/api/game/qr/x'],
     ['POST', '/api/game/accounts/1/relogin'],
+    ['POST', '/api/game/accounts/1/quick-claim/preferences'],
     ['POST', '/api/game/accounts/1/quick-claim'],
     ['POST', '/api/game/accounts/1/online'],
     ['POST', '/api/game/accounts/1/offline'],
@@ -1835,6 +1839,9 @@ test('route errors from any GameService become their status and message', async 
     },
     redeemCdkeys: async () => {
       throw new GameError(409, '账号不在线，先上线再兑换');
+    },
+    updateQuickClaimPrefs: () => {
+      throw new GameError(404, 'missing');
     },
     accountGuild: () => {
       throw new GameError(404, 'missing');
@@ -2284,6 +2291,19 @@ test('quick claim batches every claimable reward, shop daily item and guild acti
   const accountId = await h.qrLogin(owner.cookie, 'a');
   await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
   await h.cdkeys.refresh();
+  const savedPrefs = await h.call<QuickClaimPreferences>(
+    'POST',
+    `/api/game/accounts/${accountId}/quick-claim/preferences`,
+    owner.cookie,
+    { energyBuy: true, guildSweep: true, guildCoinContribute: true, guildDiamondContribute: true },
+  );
+  assert.equal(savedPrefs.status, 200);
+  assert.deepEqual(savedPrefs.body, {
+    energyBuy: true,
+    guildSweep: true,
+    guildCoinContribute: true,
+    guildDiamondContribute: true,
+  });
 
   const before = h.net.requests.length;
   const first = await h.call<QuickClaimResult>('POST', `/api/game/accounts/${accountId}/quick-claim`, owner.cookie);
@@ -2342,6 +2362,15 @@ test('quick claim batches every claimable reward, shop daily item and guild acti
     );
   assert.equal(energyAdCalls.length, 4, 'daily ad energy is claimed all 4 allowed times');
   assert.equal(results.find((item) => item.key === 'daily:energyAd')?.times, 4);
+  const energyBuyCalls = h.net.requests
+    .slice(before)
+    .filter(
+      (request) =>
+        request.name === 'UpCmdBuy' &&
+        Number((request.body.clientContext as { buyItemType?: number } | undefined)?.buyItemType) === 1,
+    );
+  assert.equal(energyBuyCalls.length, 3, 'energy buy switch exhausts all 3 allowed purchases');
+  assert.equal(results.find((item) => item.key === 'daily:energyBuy')?.times, 3);
   const quickEvents = h.events
     .filter((event) => event.kind === 'quick-claim')
     .map((event) => event.data as QuickClaimEventData);
@@ -2368,12 +2397,22 @@ test('quick claim batches every claimable reward, shop daily item and guild acti
   assert.ok(results.some((item) => item.key === 'guild:reward:2' && item.ok));
   assert.ok(results.some((item) => item.key === 'guild:contribute:1' && item.ok));
   assert.ok(results.some((item) => item.key === 'guild:contribute:2' && item.ok));
-  assert.equal(results.find((item) => item.key === 'guild:sweep')?.times, 2, 'boss sweep runs until cards run out');
+  assert.equal(results.find((item) => item.key === 'guild:sweep')?.times, 2, 'sweep switch exhausts cards');
   assert.equal(
     h.net.requests.slice(before).filter((request) => request.name === 'UpCmdGuildBossSweep').length,
     2,
     'fixture has 10 sweep cards and each sweep costs 5',
   );
+  const contributeCalls = h.net.requests
+    .slice(before)
+    .filter((request) => request.name === 'UpCmdGuildContribute')
+    .map((request) => ({ type: Number(request.body.type), num: Number(request.body.num) }));
+  assert.deepEqual(contributeCalls, [
+    { type: 1, num: 3 },
+    { type: 2, num: 3 },
+  ]);
+  assert.equal(results.find((item) => item.key === 'guild:contribute:1')?.times, 1);
+  assert.equal(results.find((item) => item.key === 'guild:contribute:2')?.times, 1);
   assert.deepEqual(
     h.net.requests
       .slice(before)
@@ -2407,6 +2446,109 @@ test('quick claim batches every claimable reward, shop daily item and guild acti
   // 其他用户仍然不能对该账号快速领取。
   const bob = await h.register('bob@qq.com');
   assert.equal((await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/quick-claim`, bob.cookie)).status, 403);
+});
+
+test('quick claim preferences skip resource spending by default and persist per account', async () => {
+  const h = setup({ quickClaimDebounceMs: 0 });
+  const owner = await h.register('owner@qq.com');
+  const accountId = await h.qrLogin(owner.cookie, 'a');
+  await waitFor(() => (h.net.state.heartbeats > 0 ? true : undefined));
+
+  const initialDetail = await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie);
+  assert.equal(initialDetail.status, 200);
+  assert.deepEqual(initialDetail.body.quickClaimPrefs, {
+    energyBuy: false,
+    guildSweep: false,
+    guildCoinContribute: false,
+    guildDiamondContribute: false,
+  });
+
+  const before = h.net.requests.length;
+  const first = await h.call<QuickClaimResult>('POST', `/api/game/accounts/${accountId}/quick-claim`, owner.cookie);
+  assert.equal(first.status, 200);
+  assert.ok(
+    first.body.items.some((item) => item.key === 'reward:1:52' && item.ok),
+    'free rewards are still claimed with zero preferences',
+  );
+  assert.equal(
+    first.body.items.some((item) => item.key === 'daily:energyBuy'),
+    false,
+  );
+  assert.equal(
+    first.body.items.some((item) => item.key === 'guild:sweep'),
+    false,
+  );
+  assert.equal(
+    first.body.items.some((item) => item.key?.startsWith('guild:contribute')),
+    false,
+  );
+  const firstNames = h.net.requests.slice(before).map((request) => request.name);
+  assert.equal(firstNames.includes('UpCmdGuildBossSweep'), false);
+  assert.equal(firstNames.includes('UpCmdGuildContribute'), false);
+  assert.equal(
+    h.net.requests
+      .slice(before)
+      .filter(
+        (request) =>
+          request.name === 'UpCmdBuy' &&
+          Number((request.body.clientContext as { buyItemType?: number } | undefined)?.buyItemType) === 1,
+      ).length,
+    0,
+    'energy buy is skipped when its preference is 0',
+  );
+  assert.ok(first.body.skipped?.includes('购买体力（钻石）'));
+  assert.ok(first.body.skipped?.includes('战队 BOSS 扫荡（消耗扫荡卡）'));
+  assert.ok(first.body.skipped?.includes('金币捐献'));
+  assert.ok(first.body.skipped?.includes('钻石捐献'));
+
+  const invalid = await h.call<ApiError>(
+    'POST',
+    `/api/game/accounts/${accountId}/quick-claim/preferences`,
+    owner.cookie,
+    { energyBuy: 'yes' },
+  );
+  assert.equal(invalid.status, 400);
+
+  const saved = await h.call<QuickClaimPreferences>(
+    'POST',
+    `/api/game/accounts/${accountId}/quick-claim/preferences`,
+    owner.cookie,
+    { energyBuy: true, guildSweep: false, guildCoinContribute: true, guildDiamondContribute: false },
+  );
+  assert.equal(saved.status, 200);
+  const persisted = await h.call<AccountDetail>('GET', `/api/game/accounts/${accountId}`, owner.cookie);
+  assert.deepEqual(persisted.body.quickClaimPrefs, saved.body);
+  const bob = await h.register('bob@qq.com');
+  assert.equal(
+    (await h.call<ApiError>('POST', `/api/game/accounts/${accountId}/quick-claim/preferences`, bob.cookie, saved.body))
+      .status,
+    403,
+  );
+
+  const beforeSecond = h.net.requests.length;
+  const second = await h.call<QuickClaimResult>('POST', `/api/game/accounts/${accountId}/quick-claim`, owner.cookie);
+  assert.equal(second.status, 200);
+  assert.equal(second.body.debounced, undefined);
+  const energyBuyCalls = h.net.requests
+    .slice(beforeSecond)
+    .filter(
+      (request) =>
+        request.name === 'UpCmdBuy' &&
+        Number((request.body.clientContext as { buyItemType?: number } | undefined)?.buyItemType) === 1,
+    );
+  assert.equal(energyBuyCalls.length, 3, 'energy buy switch exhausts remaining daily purchases');
+  assert.equal(second.body.items.find((item) => item.key === 'daily:energyBuy')?.times, 3);
+  assert.equal(
+    h.net.requests.slice(beforeSecond).filter((request) => request.name === 'UpCmdGuildBossSweep').length,
+    0,
+  );
+  const coinCalls = h.net.requests
+    .slice(beforeSecond)
+    .filter((request) => request.name === 'UpCmdGuildContribute')
+    .map((request) => ({ type: Number(request.body.type), num: Number(request.body.num) }));
+  assert.deepEqual(coinCalls, [{ type: 1, num: 3 }]);
+  assert.ok(second.body.skipped?.includes('钻石捐献'));
+  assert.ok(second.body.skipped?.includes('战队 BOSS 扫荡（消耗扫荡卡）'));
 });
 
 test('account CDKEY: single and batch redemption, per-account used records, no game batch request', async () => {

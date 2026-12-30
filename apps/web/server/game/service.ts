@@ -19,6 +19,7 @@ import type {
   GuildActionInput,
   GuildActionOutcome,
   QrState,
+  QuickClaimPreferences,
   QuickClaimResult,
   RedeemCdkeysInput,
   SweepActionInput,
@@ -66,6 +67,8 @@ export interface GameService {
    * 可扫荡/领奖/捐献；带单飞锁与短时间防抖。
    */
   quickClaim(accountId: number, actor: GameActor): Promise<QuickClaimResult>;
+  /** 保存该账号的快速领取偏好（消耗资源行为的开关与次数）。 */
+  updateQuickClaimPrefs(accountId: number, actor: GameActor, prefs: QuickClaimPreferences): QuickClaimPreferences;
   /** 账号的 CDKEY 视图：其尚未使用的有效兑换码，以及已兑换的兑换码。 */
   accountCdkeys(accountId: number, actor: GameActor): AccountCdkeys;
   /** 将单个或全部有效未使用的兑换码作为独立的 UpCmdCdKey 请求兑换；只记录成功的。 */

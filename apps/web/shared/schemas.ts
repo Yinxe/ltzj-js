@@ -551,6 +551,25 @@ export interface AccountRewards {
   friendEnergy: AccountFriendEnergy;
 }
 
+/** 快速领取偏好（按账号保存）：开关打开时耗尽该项今日可用次数，关闭时跳过。 */
+export const quickClaimPreferences = z.object({
+  /** 购买体力（消耗钻石）：打开后耗尽今日可购买次数。 */
+  energyBuy: z.boolean(),
+  /** 战队 BOSS 扫荡（消耗扫荡卡）：打开后耗尽今日可扫荡次数。 */
+  guildSweep: z.boolean(),
+  /** 金币捐献：打开后耗尽今日剩余捐献次数。 */
+  guildCoinContribute: z.boolean(),
+  /** 钻石捐献：打开后耗尽今日剩余捐献次数。 */
+  guildDiamondContribute: z.boolean(),
+});
+export type QuickClaimPreferences = z.infer<typeof quickClaimPreferences>;
+export const DEFAULT_QUICK_CLAIM_PREFERENCES: QuickClaimPreferences = {
+  energyBuy: false,
+  guildSweep: false,
+  guildCoinContribute: false,
+  guildDiamondContribute: false,
+};
+
 /** `GET /api/game/accounts/:id`, `POST .../refresh`, `POST .../claim`. */
 export interface AccountDetail {
   account: GameAccount;
@@ -561,6 +580,8 @@ export interface AccountDetail {
   snapshotAt?: number;
   /** 判定时使用的游戏服务器时间（Unix 毫秒）：在线时用服务器自己的时钟，否则用本机时钟。 */
   serverNow: number;
+  /** 该账号的快速领取偏好。 */
+  quickClaimPrefs?: QuickClaimPreferences;
 }
 
 /** 领取回显里的单个物品及其数量。 */
@@ -646,6 +667,8 @@ export interface QuickClaimResult {
   failed: number;
   /** 本次所有成功条目的物品汇总。 */
   summary?: ClaimSummary;
+  /** 因偏好设置为 0 而跳过的消耗资源项目（中文名称）。 */
+  skipped?: string[];
   detail: AccountDetail;
   guild: AccountGuild;
 }

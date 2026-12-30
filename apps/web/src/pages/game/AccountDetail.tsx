@@ -25,6 +25,7 @@ import {
   RefreshCw,
   ScrollText,
   Server,
+  Settings2,
   Shield,
   ShoppingCart,
   Swords,
@@ -43,6 +44,7 @@ import { OnlineBadge } from '@/components/game/OnlineBadge';
 import { QrPanel } from '@/components/game/QrPanel';
 import { api, ApiError } from '@/lib/api';
 import { useServerEvents } from '@/lib/sse';
+import { DEFAULT_QUICK_CLAIM_PREFERENCES } from '@shared/schemas';
 import type {
   AccountDetail as Detail,
   AccountEventData,
@@ -53,6 +55,7 @@ import type {
   QrState,
   QuickClaimEventData,
   QuickClaimGroup,
+  QuickClaimPreferences,
   QuickClaimTaskState,
   ReloginAddedData,
 } from '@shared/schemas';
@@ -68,6 +71,7 @@ import { PlaceholderModule } from './account/PlaceholderModule';
 import { PlayerDataModule } from './account/PlayerDataModule';
 import { claimableRewardCount, RewardsModule } from './account/RewardsModule';
 import { ClaimRunDialog } from './account/ClaimRunDialog';
+import { QuickClaimPrefsDialog } from './account/QuickClaimPrefsDialog';
 import { claimableShopCount, ShopModule } from './account/ShopModule';
 import { accountSweepKey, SweepModule, sweepableSweepCount } from './account/SweepModule';
 
@@ -209,6 +213,7 @@ interface ClaimRunState {
   summary?: ClaimSummary;
   error?: string;
   debounced?: boolean;
+  skipped?: string[];
 }
 
 const MAX_CLIENT_LOGS = 500;
@@ -361,6 +366,7 @@ export function AccountDetail() {
   const toast = useToast();
   const [claimError, setClaimError] = useState<{ key: string; message: string } | undefined>(undefined);
   const [claimRun, setClaimRun] = useState<ClaimRunState | undefined>(undefined);
+  const [prefsOpen, setPrefsOpen] = useState(false);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [needsRelogin, setNeedsRelogin] = useState(false);
   const [reloginQr, setReloginQr] = useState<QrState | undefined>(undefined);
@@ -655,6 +661,7 @@ export function AccountDetail() {
         tasks,
         ...(result.summary === undefined ? {} : { summary: result.summary }),
         ...(result.debounced ? { debounced: true } : {}),
+        ...(result.skipped === undefined ? {} : { skipped: result.skipped }),
       });
       if (result.debounced) {
         toast.add({
@@ -708,6 +715,24 @@ export function AccountDetail() {
         error: message,
       }));
       toast.add({ title: '快速领取失败', description: message, type: 'error' });
+    },
+  });
+
+  const savePrefs = useMutation({
+    mutationFn: (next: QuickClaimPreferences) => api.game.updateQuickClaimPrefs(id, next),
+    onSuccess: (next) => {
+      queryClient.setQueryData<Detail>(['game', 'account', id], (previous) =>
+        previous === undefined ? previous : { ...previous, quickClaimPrefs: next },
+      );
+      setPrefsOpen(false);
+      toast.add({
+        title: '快速领取偏好已保存',
+        description: '偏好只作用于当前账号，0 表示快速领取时跳过该行为',
+        type: 'success',
+      });
+    },
+    onError: (err) => {
+      toast.add({ title: '偏好保存失败', description: errorText(err), type: 'error' });
     },
   });
 
@@ -776,6 +801,42 @@ export function AccountDetail() {
   const claimable = (badges.rewards ?? 0) + (badges.shop ?? 0);
   const activeDef = MODULES.find((module) => module.id === activeModule) ?? MODULES[0]!;
   const activeBadge = badges[activeModule] ?? 0;
+
+  const quickPrefs = detail.data.quickClaimPrefs ?? DEFAULT_QUICK_CLAIM_PREFERENCES;
+  const energyBuyItem = rewards?.daily.find((item) => item.key === 'energyBuy');
+  const energyBuyRemaining =
+    energyBuyItem?.progress !== undefined && energyBuyItem.max !== undefined
+      ? Math.max(0, energyBuyItem.max - energyBuyItem.progress)
+      : undefined;
+  const energyBuyHint =
+    energyBuyItem === undefined
+      ? '今日没有可购买的体力或还未拉取数据'
+      : `${energyBuyItem.detail}${energyBuyRemaining === undefined ? '' : ` · 今日剩余 ${energyBuyRemaining} 次`}`;
+  const guildData = guild.data;
+  const bossInfo = guildData?.boss ?? null;
+  const sweepMax =
+    bossInfo !== null && bossInfo.sweep.cardNeed > 0
+      ? Math.min(bossInfo.challengeRemainTimes, Math.floor(bossInfo.sweep.cardCount / bossInfo.sweep.cardNeed))
+      : 0;
+  const guildSweepHint =
+    bossInfo === null
+      ? '加载战队信息后显示可扫荡次数'
+      : !bossInfo.unlocked
+        ? (bossInfo.lockReason ?? '战队 BOSS 尚未解锁')
+        : bossInfo.sweep.available
+          ? `当前最多可扫荡 ${sweepMax} 次（扫荡卡 ${bossInfo.sweep.cardCount}，每次消耗 ${bossInfo.sweep.cardNeed}，剩余挑战 ${bossInfo.challengeRemainTimes} 次）`
+          : (bossInfo.sweep.reason ?? '当前不能扫荡');
+  const guildContributeHint = (type: 1 | 2): string => {
+    const option = guildData?.contributes.find((entry) => entry.type === type);
+    if (option === undefined) return '加载战队信息后显示剩余次数';
+    return `今日剩余 ${option.remainTimes}/${option.limitNum} 次 · 每次 ${fmt(option.costNum)} ${type === 2 ? '钻石' : '金币'}`;
+  };
+  const prefsHints = {
+    energyBuy: energyBuyHint,
+    guildSweep: guildSweepHint,
+    guildCoin: guildContributeHint(1),
+    guildDiamond: guildContributeHint(2),
+  };
 
   const selectModule = (next: ModuleId): void => {
     setModulesOpen(false);
@@ -878,6 +939,17 @@ export function AccountDetail() {
             >
               {quickClaim.isPending ? <LoaderCircle className="animate-spin" /> : <Gift />}
               {quickClaim.isPending ? '快速执行中…' : '快速领取'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              title="配置快速领取时是否购买体力、扫荡战队 BOSS 与捐献次数（按账号保存）"
+              onClick={() => {
+                savePrefs.reset();
+                setPrefsOpen(true);
+              }}
+            >
+              <Settings2 /> 偏好
             </Button>
             <Button
               variant="outline"
@@ -1030,8 +1102,22 @@ export function AccountDetail() {
           {...(claimRun.summary === undefined ? {} : { summary: claimRun.summary })}
           {...(claimRun.error === undefined ? {} : { error: claimRun.error })}
           {...(claimRun.debounced ? { debounced: true } : {})}
+          {...(claimRun.skipped === undefined ? {} : { skipped: claimRun.skipped })}
         />
       )}
+
+      <QuickClaimPrefsDialog
+        open={prefsOpen}
+        onOpenChange={(open) => {
+          setPrefsOpen(open);
+          if (!open) savePrefs.reset();
+        }}
+        value={quickPrefs}
+        hints={prefsHints}
+        saving={savePrefs.isPending}
+        {...(savePrefs.error === null || savePrefs.error === undefined ? {} : { error: errorText(savePrefs.error) })}
+        onSave={(next) => savePrefs.mutate(next)}
+      />
 
       <div className="grid min-w-0 max-w-full grid-cols-1 gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start">
         <aside className="hidden min-w-0 max-w-full space-y-3 lg:sticky lg:top-20 lg:block lg:self-start">
