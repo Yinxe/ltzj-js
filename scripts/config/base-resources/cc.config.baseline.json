@@ -1,0 +1,32 @@
+{
+ "name": "base-resources",
+ "nativeBase": "native",
+ "uuids": [
+  "1brGc2qTBN/raDgukjXFCU",
+  "a3oNrCYZpFT6LjqtM53pjO",
+  "37ZVPwHvFCMLr9WTqOQyFb",
+  "7dLN2SIPhLX5Rxp/NLNq8n"
+ ],
+ "paths": {
+  "0": [
+   "config/auto",
+   9,
+   1
+  ],
+  "1": [
+   "config/stage_infos",
+   9,
+   1
+  ],
+  "2": [
+   "config/cfg_reward_activity",
+   9,
+   1
+  ],
+  "3": [
+   "config/cfg_util_remote",
+   9,
+   1
+  ]
+ }
+}

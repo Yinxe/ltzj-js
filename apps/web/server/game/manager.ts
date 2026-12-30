@@ -67,12 +67,14 @@ import {
   describeFailure,
   findZone,
   HTTP_COMMAND_COUNT,
+  HTTP_TIMEOUT_MS,
   isOk,
   loadCatalogSync,
   ProtocolClient,
   RELEASE_ZONE,
   Session,
   WS_COMMAND_COUNT,
+  type Catalog,
   type Fetch,
   type GameResponse,
   type ResponseEvent,
@@ -103,6 +105,7 @@ import type {
   GameLogEntry,
   GameNotices,
   GameVersion,
+  GameVersionCheck,
   GuildActionInput,
   GuildActionOutcome,
   QrState,
@@ -146,6 +149,8 @@ export interface GameManagerOptions {
   ns?: () => Promise<Ns>;
   /** 仅测试用：替换协议、扫码登录和公告的 fetch。 */
   fetch?: Fetch;
+  /** 运行时热更后的目录；默认加载包内的目录。 */
+  catalog?: Catalog;
   /** 默认：`new WeChatQrLogin(options)`。 */
   qrFactory?: (options: WeChatQrLoginOptions) => QrProvider;
   /** 默认：`new UgClient(credentials, { fetch })`。测试可以注入假的实现。 */
@@ -154,6 +159,8 @@ export interface GameManagerOptions {
   now?: () => number;
   /** 公告缓存多久，默认 60 秒。 */
   noticesTtlMs?: number;
+  /** 线上版本检测结果缓存多久，默认 5 分钟。 */
+  versionCheckTtlMs?: number;
   /** 在线账号多久没有控制台操作后自动下线；默认 5 分钟。 */
   idleOfflineMs?: number;
   /** 控制台用户多久没有事件流后其账号下线；默认 10 秒。 */
@@ -211,6 +218,8 @@ type GameLogInput = Omit<GameLogEntry, 'id' | 'accountId'>;
 /** 已完成的扫码登录在 `GET /api/game/qr/:id` 中可读多久。 */
 const QR_KEEP_MS = 30 * 60 * 1000;
 const DEFAULT_NOTICES_TTL_MS = 60 * 1000;
+/** 线上版本检测结果默认缓存 5 分钟，避免频繁请求热更 CDN。 */
+const DEFAULT_VERSION_CHECK_TTL_MS = 5 * 60 * 1000;
 /** 在线账号超过此时间没有控制台活动会自动下线。 */
 const IDLE_OFFLINE_MS = 5 * 60 * 1000;
 /** 多久检查一次空闲会话。 */
@@ -343,6 +352,43 @@ function guildResultMessage(state: number): string {
   return GUILD_STATE_MESSAGES[state] ?? `战队返回状态 ${state}`;
 }
 
+/** 线上 `top-version.json` 里的一组版本标识。 */
+interface TopVersionEntry {
+  hash: string;
+  timestamp: number;
+}
+
+interface TopVersionPublish {
+  version: TopVersionEntry;
+  forceHotUpdate: TopVersionEntry;
+  forceUpgrade: TopVersionEntry;
+  packageUrl: string;
+}
+
+function recordOfValue(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function topVersionEntry(value: unknown): TopVersionEntry {
+  const raw = recordOfValue(value);
+  return {
+    hash: typeof raw.hash === 'string' ? raw.hash : '',
+    timestamp: typeof raw.timestamp === 'number' && Number.isFinite(raw.timestamp) ? raw.timestamp : 0,
+  };
+}
+
+function parseTopVersion(value: unknown): TopVersionPublish {
+  const raw = recordOfValue(value);
+  const version = topVersionEntry(raw.version);
+  if (version.hash === '') throw new Error('top-version.json 缺少 version.hash');
+  return {
+    version,
+    forceHotUpdate: topVersionEntry(raw.forceHotUpdate),
+    forceUpgrade: topVersionEntry(raw.forceUpgrade),
+    packageUrl: typeof raw.packageUrl === 'string' ? raw.packageUrl : '',
+  };
+}
+
 export class GameManager implements GameService {
   readonly #store: Store;
   readonly #bus: EventBus;
@@ -353,6 +399,7 @@ export class GameManager implements GameService {
   readonly #logger: Logger;
   readonly #now: () => number;
   readonly #noticesTtlMs: number;
+  readonly #versionCheckTtlMs: number;
   readonly #idleOfflineMs: number;
   readonly #presenceGraceMs: number;
   readonly #pacing: Pacing | false | undefined;
@@ -367,9 +414,10 @@ export class GameManager implements GameService {
   readonly #equipmentLocks = new Set<number>();
 
   #nsPromise: Promise<Ns> | undefined;
-  #catalog: ReturnType<typeof loadCatalogSync> | undefined;
+  #catalog: Catalog | undefined;
   #version: GameVersion | undefined;
   #noticesCache: { view: GameNotices; at: number } | undefined;
+  #versionCheckCache: { view: GameVersionCheck; at: number } | undefined;
 
   readonly #online = new Map<number, OnlineAccount>();
   readonly #qr = new Map<string, QrEntry>();
@@ -385,6 +433,7 @@ export class GameManager implements GameService {
     this.#bus = options.bus;
     this.#loadNs = options.ns ?? (() => loadNs());
     this.#fetch = options.fetch;
+    this.#catalog = options.catalog;
     this.#qrFactory = options.qrFactory ?? ((qrOptions) => new WeChatQrLogin(qrOptions));
     this.#ugFactory =
       options.ugFactory ??
@@ -393,6 +442,7 @@ export class GameManager implements GameService {
       options.logger ?? createLogger({ sinks: [{ sink: consoleSink({ stream: process.stderr }), level: 'info' }] });
     this.#now = options.now ?? (() => Date.now());
     this.#noticesTtlMs = options.noticesTtlMs ?? DEFAULT_NOTICES_TTL_MS;
+    this.#versionCheckTtlMs = options.versionCheckTtlMs ?? DEFAULT_VERSION_CHECK_TTL_MS;
     this.#idleOfflineMs = options.idleOfflineMs ?? IDLE_OFFLINE_MS;
     this.#presenceGraceMs = options.presenceGraceMs ?? PRESENCE_GRACE_MS;
     this.#pacing = options.pacing;
@@ -1744,8 +1794,7 @@ export class GameManager implements GameService {
 
   version(): GameVersion {
     if (this.#version === undefined) {
-      const catalog = this.#catalog ?? loadCatalogSync();
-      this.#catalog = catalog;
+      const catalog = this.#loadCatalog();
       // `hot-update/<hash>.decrypted/...` 带有热更新版本哈希；APK 构建的目录
       // 只有包文件名可供参考
       const source = catalog.source.bundle;
@@ -1767,6 +1816,64 @@ export class GameManager implements GameService {
     return this.#version;
   }
 
+  async versionCheck(): Promise<GameVersionCheck> {
+    const now = this.#now();
+    if (this.#versionCheckCache !== undefined && now - this.#versionCheckCache.at < this.#versionCheckTtlMs) {
+      return this.#versionCheckCache.view;
+    }
+    const catalog = this.#loadCatalog();
+    const local = this.version();
+    const env = catalog.cloverEnv;
+    const file = env.isOpt ? 'top-version-opt.json' : 'top-version.json';
+    const url = `${env.cdnBaseUrl}/${env.channel}/${env.env}/${file}?t=${now}`;
+    const fetchImpl =
+      this.#fetch ?? ((input: string | URL, init?: RequestInit): Promise<Response> => fetch(input, init));
+    try {
+      const response = await fetchImpl(url, {
+        headers: { 'content-type': 'application/json' },
+        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      });
+      if (response.status < 200 || response.status >= 400) throw new Error(`HTTP ${response.status}`);
+      const remote = parseTopVersion(await response.json());
+      const view: GameVersionCheck = {
+        currentHash: local.bundleHash,
+        currentVersion: local.clientVersion,
+        currentBuild: local.buildVersion,
+        latestHash: remote.version.hash,
+        latestTimestamp: remote.version.timestamp,
+        updateAvailable: remote.version.hash !== local.bundleHash,
+        forceHotUpdateHash: remote.forceHotUpdate.hash,
+        forceHotUpdateTimestamp: remote.forceHotUpdate.timestamp,
+        forceUpgradeHash: remote.forceUpgrade.hash,
+        forceUpgradeTimestamp: remote.forceUpgrade.timestamp,
+        packageUrl: remote.packageUrl,
+        url,
+        checkedAt: now,
+      };
+      this.#versionCheckCache = { view, at: now };
+      return view;
+    } catch (err) {
+      throw new GameError(502, `版本检测失败：${describeFailure(err)}`);
+    }
+  }
+
+  /** 应用运行时热更产物：替换目录（及可选的 ns wasm），并让旧版本的在线会话下线重新上线。 */
+  applyHotUpdate(catalog: Catalog, ns?: Ns): void {
+    this.#catalog = catalog;
+    this.#version = undefined;
+    this.#versionCheckCache = undefined;
+    if (ns !== undefined) this.#nsPromise = Promise.resolve(ns);
+    for (const entry of this.#qr.values()) {
+      const pending =
+        entry.state.status === 'starting' || entry.state.status === 'qrcode' || entry.state.status === 'scanned';
+      if (!pending) continue;
+      entry.cancelled = true;
+      entry.qr?.cancel();
+      this.#setQr(entry, { status: 'cancelled' });
+    }
+    for (const accountId of [...this.#online.keys()]) this.#offline(accountId, 'hot-update');
+  }
+
   close(): void {
     this.#unsubscribePresence();
     this.#cdkeys.stop();
@@ -1786,6 +1893,11 @@ export class GameManager implements GameService {
   }
 
   // ── 内部实现 ────────────────────────────────────────────────────────────────
+
+  #loadCatalog(): Catalog {
+    this.#catalog ??= loadCatalogSync();
+    return this.#catalog;
+  }
 
   async #ns(): Promise<Ns> {
     this.#nsPromise ??= this.#loadNs();
@@ -1865,9 +1977,11 @@ export class GameManager implements GameService {
 
   async #createFeatures(session: Session): Promise<{ protocol: ProtocolClient; features: Features }> {
     const ns = await this.#ns();
+    const catalog = this.#loadCatalog();
     const protocol = new ProtocolClient({
       ns,
       session,
+      catalog,
       ...(this.#fetch === undefined ? {} : { fetch: this.#fetch }),
     });
     const features = new Features({

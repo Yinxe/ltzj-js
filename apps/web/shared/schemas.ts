@@ -289,6 +289,59 @@ export interface GameVersion {
   cdnUrl: string;
 }
 
+/** `GET /api/game/version/check`：本地目录版本与线上热更 `top-version.json` 的对比。 */
+export interface GameVersionCheck {
+  /** 本地目录的版本 hash，例如 `0af104ac`。 */
+  currentHash: string;
+  /** 本地目录的客户端版本，例如 `1.33.1`。 */
+  currentVersion: string;
+  /** 本地目录的 `Common.buildVersion`。 */
+  currentBuild: number;
+  /** 线上最新热更版本的 hash。 */
+  latestHash: string;
+  /** 线上最新版本的发布时间（Unix 秒）。 */
+  latestTimestamp: number;
+  /** 线上 hash 与本地不同：说明线上已经发布了新版本。 */
+  updateAvailable: boolean;
+  /** `forceHotUpdate`：不早于这个时间的客户端必须热更。 */
+  forceHotUpdateHash: string;
+  forceHotUpdateTimestamp: number;
+  /** `forceUpgrade`：早于这个时间的客户端必须重新安装 APK。 */
+  forceUpgradeHash: string;
+  forceUpgradeTimestamp: number;
+  /** 新 APK 的下载地址（`packageUrl`）。 */
+  packageUrl: string;
+  /** 本次检测请求的 CDN 地址。 */
+  url: string;
+  /** 检测时间（Unix 毫秒）。 */
+  checkedAt: number;
+}
+
+/** 运行时热更的阶段。 */
+export type HotUpdatePhase = 'disabled' | 'idle' | 'checking' | 'updating' | 'updated' | 'failed';
+
+/** `GET /api/game/hot-update` 与 `POST /api/game/hot-update/apply`：服务端热更状态。 */
+export interface HotUpdateStatus {
+  /** 是否开启自动热更（定时检测并应用）。 */
+  auto: boolean;
+  phase: HotUpdatePhase;
+  /** 最近一次版本检测的本地版本。 */
+  currentHash: string;
+  currentVersion: string;
+  /** 最近一次版本检测的线上版本。 */
+  latestHash?: string;
+  updateAvailable?: boolean;
+  /** 当前运行时生效的热更版本（有运行时产物时）。 */
+  appliedHash?: string;
+  appliedVersion?: string;
+  appliedBuild?: number;
+  appliedAt?: number;
+  checkedAt?: number;
+  /** 最近一次失败原因。 */
+  error?: string;
+  message?: string;
+}
+
 // ── 账号详情 ─────────────────────────────────────────────────────────────────
 
 /** `POST /api/game/accounts/:id/claim`：要领取的内容；字段与客户端的请求一一对应。 */

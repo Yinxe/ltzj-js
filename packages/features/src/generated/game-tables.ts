@@ -1,16 +1,16 @@
 // 由 `node scripts/config/extract.mjs` 生成；请勿手动编辑。
-// 来源主包：hot-update/0af104ac.decrypted/assets/main/index.43930.js (config/auto c1993, config/stage_infos 83bc5)
+// 来源主包：hot-update/39edeb29.decrypted/assets/main/index.53928.js (config/auto 5c7aa, config/stage_infos 4b15d)
 
 import type { GameTables } from '../game-tables.ts';
 
 /** 领取校验背后的配置表；类型定义声明在 `../game-tables.ts` 中。 */
 export const GENERATED_GAME_TABLES: GameTables = {
  "source": {
-  "clientVersion": "1.33.1",
-  "buildVersion": 13301,
-  "bundle": "hot-update/0af104ac.decrypted/assets/main/index.43930.js",
-  "configAuto": "c1993",
-  "stageInfos": "83bc5"
+  "clientVersion": "1.33.10",
+  "buildVersion": 13310,
+  "bundle": "hot-update/39edeb29.decrypted/assets/main/index.53928.js",
+  "configAuto": "5c7aa",
+  "stageInfos": "4b15d"
  },
  "stages": {
   "normal": {
@@ -4244,7 +4244,7 @@ export const GENERATED_GAME_TABLES: GameTables = {
    "name": "8",
    "type": 3,
    "typeName": "PeriodicGift",
-   "params": "10"
+   "params": "11"
   },
   "9": {
    "name": "9",
@@ -8149,7 +8149,10 @@ export const GENERATED_GAME_TABLES: GameTables = {
    [362, 300, 0, 0, "圣诞铃铛", 2, "item-bell-05", 0, false],
    [363, 200, 0, 0, "普通铃铛", 2, "item-bell-06", 0, false],
    [364, 100, 0, 0, "未摇响的铃铛", 2, "item-bell", 0, false],
-   [368, 500, 0, 0, "头像框·铃梦星空", 2, "i-avatar-frame-1069.prefab", 0, false]
+   [365, 500, 0, 0, "祈愿星辰", 2, "i-WishingStar", 0, false],
+   [366, 500, 0, 0, "头像框·新岁扬帆", 2, "i-avatar-frame-1070.prefab", 0, false],
+   [368, 500, 0, 0, "头像框·铃梦星空", 2, "i-avatar-frame-1069.prefab", 0, false],
+   [370, 500, 0, 0, "头像框·圣痕骑士·解限", 3, "i-avatar-frame-1068.prefab", 0, false]
   ],
   "15": [
    [0, 2, 0, 0, "量子能量块", 0, "i-evolution-02b", 0, false],
@@ -8193,7 +8196,8 @@ export const GENERATED_GAME_TABLES: GameTables = {
    [21, 4, 0, 0, "水瓶座的光辉", 0, "soul-21", 0, false],
    [40, 4, 0, 0, "处女座的光辉", 0, "soul-40", 0, false],
    [41, 4, 0, 0, "执剑人的光辉", 0, "soul-41", 0, false],
-   [42, 4, 0, 0, "英仙座的光辉", 0, "soul-42", 0, false]
+   [42, 4, 0, 0, "英仙座的光辉", 0, "soul-42", 0, false],
+   [43, 4, 0, 0, "北冕座的光辉", 0, "soul-43", 0, false]
   ],
   "17": [
    [1, 500, 0, 0, "星辰余晖", 1, "skin-p-01-10y", 0, false],

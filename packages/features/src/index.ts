@@ -108,7 +108,7 @@ export type {
   SplitPlan,
   UpgradeStepPlan,
 } from './equipment.ts';
-export { GAME_TABLES } from './game-tables.ts';
+export { GAME_TABLES, applyGameTables } from './game-tables.ts';
 export type {
   ActionAwardRow,
   FestivalSignBonusRow,

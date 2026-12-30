@@ -2,13 +2,14 @@
 /**
  * 从游戏的二进制配置中挑出领取校验所需的配置表，输出为 TypeScript。
  *
- *   node scripts/config/extract.mjs [--bundle INDEX.JS] [--resources DIR]... [--out FILE]
+ *   node scripts/config/extract.mjs [--bundle INDEX.JS] [--resources DIR]... [--out FILE] [--json FILE] [--catalog FILE]
  *
  * 读取解密后的主 bundle（`Config.ts` 的类布局、枚举）和 `resources`
  * bundle：组合的 `config/auto` 和 `config/stage_infos`，以及 `cfg_reward_activity` 和
  * `cfg_util_remote`。热更新只包含它改过的文件，因此按顺序搜索这些目录——
- * 未给出 `--resources` 时先搜索 `hot-update/current.json` 中的目录——而 APK 的
- * bundle（`apk-extract/assets/assets/resources`）始终排在最后。写入
+ * 未给出 `--resources` 时先搜索 `hot-update/current.json` 中的目录，再回落到
+ * `scripts/config/base-resources`（压缩的最小基线）和 APK 的
+ * bundle（`apk-extract/assets/assets/resources`）。写入
  * `packages/features/src/generated/game-tables.ts`：
  *
  *   stages        剧情和英雄模式下每个关卡的子关卡（`StageData.subStageNum`）
@@ -44,6 +45,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { findAsset, indexBundle, iterateCombined, readConfigDecls, readEnums, TableReader } from './decode.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -77,7 +79,7 @@ function defaultBundle() {
   const apk = path.join(ROOT, 'apk-decrypt/assets/assets/main');
   const name = existsSync(apk) ? readdirSafe(apk).find((f) => /^index\.[0-9a-f]+\.js$/.test(f)) : undefined;
   if (name === undefined)
-    throw new Error('no decrypted main bundle: run scripts/decrypt/jsc_all.py or scripts/hotupdate/apply.mjs first');
+    throw new Error('no decrypted main bundle: run scripts/decrypt/jsc_all.mjs or scripts/hotupdate/apply.mjs first');
   return path.join(apk, name);
 }
 
@@ -208,7 +210,8 @@ function stageSubRow(row, index) {
 function* tablesOf(bundles, assetPath, combined = false) {
   const asset = findAsset(bundles, assetPath);
   if (asset === undefined) throw new Error(`${assetPath} is in none of the resources bundles`);
-  const buffer = readFileSync(asset.file);
+  const raw = readFileSync(asset.file);
+  const buffer = asset.file.endsWith('.gz') ? gunzipSync(raw) : raw;
   if (combined) {
     for (const [name, blob] of iterateCombined(buffer)) yield [name, blob, asset];
     return;
@@ -423,10 +426,11 @@ function rewardRows(table) {
 const main = () => {
   const flags = parseArgs(process.argv.slice(2));
   const bundlePath = flags.bundle ?? defaultBundle();
-  // 热更新只包含它改过的内容：不存在的部分从 APK 的 bundle 读取
+  // 热更新只包含它改过的内容：不存在的部分依次回落到仓库自带的最小配置基线、APK 的 bundle
+  const baseResources = path.join(ROOT, 'scripts/config/base-resources');
   const apkResources = path.join(ROOT, 'apk-extract/assets/assets/resources');
   const given = flags.resources.length > 0 ? flags.resources : defaultResources();
-  const resourceDirs = [...new Set([...given, apkResources])];
+  const resourceDirs = [...new Set([...given, baseResources, apkResources])];
   const out = flags.out ?? path.join(ROOT, 'packages/features/src/generated/game-tables.ts');
   const bundles = resourceDirs.map((dir) => indexBundle(path.resolve(ROOT, dir)));
   const decls = readConfigDecls(bundlePath);
@@ -586,7 +590,11 @@ const main = () => {
     throw new Error('cfg_reward_activity or cfg_util_remote not found');
 
   const marsUtil = rows(remoteUtil).find((row) => row.id === 34);
-  const version = JSON.parse(readFileSync(path.join(ROOT, 'packages/protocol/data/api.json'), 'utf8')).constants;
+  const catalogFile =
+    typeof flags.catalog === 'string'
+      ? path.resolve(ROOT, flags.catalog)
+      : path.join(ROOT, 'packages/protocol/data/api.json');
+  const version = JSON.parse(readFileSync(catalogFile, 'utf8')).constants;
 
   // 道具名称表：itemCfgAttrData 决定 ItemType → 表名，行顺序与客户端 NItemData.getItemData 的查找一致。
   const itemTypes = Object.fromEntries(
@@ -1179,6 +1187,12 @@ const main = () => {
     '/** 领取校验背后的配置表；类型定义声明在 `../game-tables.ts` 中。 */\n';
   mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(out, `${header}export const GENERATED_GAME_TABLES: GameTables = ${body};\n`);
+  if (typeof flags.json === 'string') {
+    const jsonOut = path.resolve(ROOT, flags.json);
+    mkdirSync(path.dirname(jsonOut), { recursive: true });
+    writeFileSync(jsonOut, `${JSON.stringify(data, null, 1)}\n`);
+    console.log(`wrote ${path.relative(ROOT, jsonOut)} from ${data.source.bundle}`);
+  }
   const count = (table) => Object.keys(table).length;
   console.log(`wrote ${path.relative(ROOT, out)} from ${data.source.bundle}`);
   console.log(

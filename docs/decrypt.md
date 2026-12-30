@@ -15,9 +15,9 @@
 
 ## 环境
 
-`unzip`、`python3`（只用标准库）、Node.js ≥ 22.18（实测 v24.21.0）。`@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features` 运行时零依赖，`@ltzj/wechat-qr` 带三个纯 JS 依赖；`pnpm install` 装这些和 `typescript`、`@types/node`。看 dex 另外需要 jadx 和 Java（见第 4 步）。
+`unzip`、Node.js ≥ 22.18（实测 v24.21.0）。`@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features` 运行时零依赖，`@ltzj/wechat-qr` 带三个纯 JS 依赖；`pnpm install` 装这些和 `typescript`、`@types/node`。看 dex 另外需要 jadx 和 Java（见第 4 步）。
 
-Python 脚本一律用 `python3 -I` 运行，且不要在 `apk-extract/` 里执行解释器：解包内容是不可信数据。
+工具脚本都是 Node `.mjs`，且不要在 `apk-extract/` 里执行脚本：解包内容是不可信数据，路径当参数传。
 
 ## 复现步骤
 
@@ -33,7 +33,7 @@ unzip -q "apks/雷霆战机：集结_1.30.5.apk" -d apk-extract/
 ### 2. 解密
 
 ```bash
-python3 -I scripts/decrypt/jsc_all.py apk-extract --out apk-decrypt
+node scripts/decrypt/jsc_all.mjs apk-extract --out apk-decrypt
 ```
 
 输出末尾应是：
@@ -198,10 +198,10 @@ Node 默认满足第一条路径的条件。所以 `@ltzj/ns` 的加载器（`pa
 
 解密工具在 `scripts/decrypt/`，wasm 加载器是 `packages/ns`。
 
-### `jsc_all.py`
+### `jsc_all.mjs`
 
 ```bash
-python3 -I scripts/decrypt/jsc_all.py SRC --out DIR [--key KEY] [--only REL_PATH]... [--preview N]
+node scripts/decrypt/jsc_all.mjs SRC --out DIR [--key KEY] [--only REL_PATH]... [--preview N]
 ```
 
 全量模式下解密 `SRC` 下所有 `.jsc`，并把以 wasm 魔数开头的文件复制到 `DIR/wasm/ns.wasm`。`--only` 只解指定文件，用于试 key。
@@ -210,19 +210,19 @@ python3 -I scripts/decrypt/jsc_all.py SRC --out DIR [--key KEY] [--only REL_PATH
 
 `loadNs(path?)` 返回 `{ d, e, ge, gs, ga, fp, n }`，接口同 `ns.ts`；`selfCheck()` / `formatSelfCheck()` 是上面那段自检输出。导入名带有构建哈希后缀（如 `__wbg_random_dcc13e3a22966e32`），加载器按前缀匹配，遇到不认识的导入会报错。
 
-### `bundle_grep.py`
+### `bundle_grep.mjs`
 
 主包一行就是一个模块，单行可达几 MB。本机的 `grep` 实际是 ugrep，在这种行上做 `.{0,N}` 上下文匹配会报 `exceeds complexity limits`，所以写了它。
 
 ```bash
 B=apk-decrypt/assets/assets/main/index.a4fb4.js
 # 按正则找，带上下文；-l 限定行号
-python3 -I scripts/decrypt/bundle_grep.py "$B" ctx 'static getSign' -l 639 -w 600 -m 1
+node scripts/decrypt/bundle_grep.mjs "$B" ctx 'static getSign' -l 639 -w 600 -m 1
 # 谁导入了某个模块、绑定到哪个局部名、在哪里调用
-python3 -I scripts/decrypt/bundle_grep.py "$B" dep './ns.ts' -w 130 -m 5
+node scripts/decrypt/bundle_grep.mjs "$B" dep './ns.ts' -w 130 -m 5
 ```
 
-网络协议这一侧（命令目录、区服表、分层实现、扫码登录、Web 控制台）见 [api.md](api.md)：`packages/` 里的 `@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features`、`@ltzj/wechat-qr`、`@ltzj/cdkey` 和 `apps/web`，目录生成器在 `scripts/net/catalog.py`。线上脚本经热更新升级，不换 APK 时用 `scripts/hotupdate/apply.mjs` 拿新主包，见 [hotupdate.md](hotupdate.md)。
+网络协议这一侧（命令目录、区服表、分层实现、扫码登录、Web 控制台）见 [api.md](api.md)：`packages/` 里的 `@ltzj/ns`、`@ltzj/protocol`、`@ltzj/features`、`@ltzj/wechat-qr`、`@ltzj/cdkey` 和 `apps/web`，目录生成器在 `scripts/net/catalog.mjs`。线上脚本经热更新升级，不换 APK 时用 `scripts/hotupdate/apply.mjs` 拿新主包，见 [hotupdate.md](hotupdate.md)。
 
 ## 踩过的坑
 
@@ -230,5 +230,5 @@ python3 -I scripts/decrypt/bundle_grep.py "$B" dep './ns.ts' -w 130 -m 5
 - **长度字在加密范围内**：整组 n+1 个字一起解，解完再读最后一个字。
 - **`d(e(x))` 不是往返测试**：会抛 `2`。排查时曾经把 `d` 抛的错记到了 `e` 头上，因为两者写在同一个 `try` 里。
 - **WebCrypto 路径会破坏堆**：见上文的表。`@ltzj/ns` 已处理。
-- **ugrep 的复杂度限制**：用 `bundle_grep.py` 或 Python 代替带上下文的 `grep`。
+- **ugrep 的复杂度限制**：用 `bundle_grep.mjs` 代替带上下文的 `grep`。
 - **`rea` CLI**：本机装了 v6.7.0，但 `rea doctor` 显示不健康，Ghidra、Hopper、IDA、Jadx、Kuna、WABT、Rizin 都没有。它的反编译和 wasm 相关命令在配好这些工具之前不可用。本笔记的流程不需要它。

@@ -34,6 +34,7 @@ import type {
   GameLogsResult,
   GameNotices,
   GameVersion,
+  GameVersionCheck,
   GuildActionOutcome,
   QrResult,
   QrState,
@@ -437,6 +438,12 @@ interface FakeNet {
   autoLoginRequests: Array<Record<string, string>>;
   noticesRequests: number;
   failNotices: boolean;
+  /** 热更版本检测请求（`top-version.json`）次数。 */
+  versionCheckRequests: number;
+  /** 让热更版本检测返回 HTTP 500。 */
+  failVersionCheck: boolean;
+  /** 假 CDN 上 `top-version.json` 的 `version.hash`。 */
+  versionHash: string;
   /** 让 `/user/autoLogin` 拒绝已存储的 token，就像过期的 SDK token 一样。 */
   failAutoLogin: boolean;
   /** 请求 RunJS 兑换码列表的次数。 */
@@ -472,6 +479,9 @@ function makeNet(): FakeNet {
     sdkUids: new Map(),
     noticesRequests: 0,
     failNotices: false,
+    versionCheckRequests: 0,
+    failVersionCheck: false,
+    versionHash: '50a1b2c3',
     failAutoLogin: false,
     cdkeyFetches: 0,
     failCdkeys: false,
@@ -502,6 +512,19 @@ function makeNet(): FakeNet {
         if (net.failNotices) return new Response('nope', { status: 500 });
         return new Response(JSON.stringify(NOTICES), { status: 200, headers: { 'content-type': 'application/json' } });
       }
+      if (url.includes('/top-version.json')) {
+        net.versionCheckRequests += 1;
+        if (net.failVersionCheck) return new Response('nope', { status: 500 });
+        return new Response(
+          JSON.stringify({
+            version: { hash: net.versionHash, timestamp: 1798510867 },
+            forceHotUpdate: { hash: net.versionHash, timestamp: 1798510867 },
+            forceUpgrade: { hash: '69b3e070', timestamp: 1793684429 },
+            packageUrl: 'https://wxmini-cdn.jj5agame.com/clover-app/android-official/prod/pkg/69b3e070.apk',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
       if (url.startsWith('https://runjs.work/transformer/project')) {
         net.cdkeyFetches += 1;
         if (net.failCdkeys) return new Response('nope', { status: 500 });
@@ -531,7 +554,7 @@ function makeNet(): FakeNet {
       ) => ({
         headVersion: 0,
         cmdId,
-        cmdVersion: 13301,
+        cmdVersion: catalog.constants.buildVersion,
         cmdLength: 0,
         cmdSequence: seq,
         timestamp: SERVER_NOW,
@@ -1193,7 +1216,12 @@ async function registerOn(app: App, email: string, name?: string): Promise<{ coo
 }
 
 function setup(
-  options: { idleOfflineMs?: number; presenceGraceMs?: number; heartbeatOptions?: HeartbeatOptions } = {},
+  options: {
+    idleOfflineMs?: number;
+    presenceGraceMs?: number;
+    heartbeatOptions?: HeartbeatOptions;
+    versionCheckTtlMs?: number;
+  } = {},
 ) {
   const store = new Store({ path: ':memory:' });
   const bus = new EventBus();
@@ -1217,6 +1245,7 @@ function setup(
     ...(options.idleOfflineMs === undefined ? {} : { idleOfflineMs: options.idleOfflineMs }),
     ...(options.presenceGraceMs === undefined ? {} : { presenceGraceMs: options.presenceGraceMs }),
     ...(options.heartbeatOptions === undefined ? {} : { heartbeatOptions: options.heartbeatOptions }),
+    ...(options.versionCheckTtlMs === undefined ? {} : { versionCheckTtlMs: options.versionCheckTtlMs }),
   });
   const app = createApp({ store, bus, game, log: () => undefined });
   const stopTestEvents = bus.subscribe((event) => events.push(event));
@@ -1274,10 +1303,10 @@ test('game version and notices need no login; notices are filtered and cached', 
   const version = await h.call<GameVersion>('GET', '/api/game/version');
   assert.equal(version.status, 200);
   assert.deepEqual(version.body, {
-    clientVersion: '1.33.1',
-    buildVersion: 13301,
+    clientVersion: '1.33.10',
+    buildVersion: 13310,
     protocolVersion: 0,
-    bundleHash: '0af104ac',
+    bundleHash: '39edeb29',
     httpCommands: HTTP_COMMAND_COUNT,
     wsCommands: WS_COMMAND_COUNT,
     zone: 3,
@@ -1306,6 +1335,67 @@ test('notices failure is a 502 with the reason', async () => {
   const reply = await h.call<ApiError>('GET', '/api/game/notices');
   assert.equal(reply.status, 502);
   assert.match(reply.body.error, /公告获取失败/);
+});
+
+test('applyHotUpdate reloads the catalog and the reported game version', async () => {
+  const h = setup();
+  const next = {
+    ...catalog,
+    source: { ...catalog.source, bundle: 'hot-update/deadbeef.decrypted/assets/main/index.11111.js' },
+    constants: { ...catalog.constants, buildVersion: 77777, clientVersion: '9.9.9' },
+  };
+  h.game.applyHotUpdate(next);
+  const version = await h.call<GameVersion>('GET', '/api/game/version');
+  assert.equal(version.status, 200);
+  assert.equal(version.body.buildVersion, 77777);
+  assert.equal(version.body.clientVersion, '9.9.9');
+  assert.equal(version.body.bundleHash, 'deadbeef');
+});
+
+test('game version check compares the local catalog with the published hot-update version', async () => {
+  const h = setup();
+  const before = Date.now();
+  const check = await h.call<GameVersionCheck>('GET', '/api/game/version/check');
+  const after = Date.now();
+  assert.equal(check.status, 200);
+  const { url, checkedAt, ...rest } = check.body;
+  assert.deepEqual(rest, {
+    currentHash: '39edeb29',
+    currentVersion: '1.33.10',
+    currentBuild: 13310,
+    latestHash: '50a1b2c3',
+    latestTimestamp: 1798510867,
+    updateAvailable: true,
+    forceHotUpdateHash: '50a1b2c3',
+    forceHotUpdateTimestamp: 1798510867,
+    forceUpgradeHash: '69b3e070',
+    forceUpgradeTimestamp: 1793684429,
+    packageUrl: 'https://wxmini-cdn.jj5agame.com/clover-app/android-official/prod/pkg/69b3e070.apk',
+  });
+  assert.ok(checkedAt >= before && checkedAt <= after);
+  assert.equal(url, `https://wxmini-cdn.jj5agame.com/clover-app/android-official/prod/top-version.json?t=${checkedAt}`);
+  assert.equal(h.net.versionCheckRequests, 1);
+  await h.call<GameVersionCheck>('GET', '/api/game/version/check');
+  assert.equal(h.net.versionCheckRequests, 1, 'the second call is served from the cache');
+});
+
+test('game version check reports up to date, refetches after expiry, and reports failures', async () => {
+  const h = setup({ versionCheckTtlMs: 0 });
+  h.net.versionHash = '39edeb29';
+  const current = await h.call<GameVersionCheck>('GET', '/api/game/version/check');
+  assert.equal(current.status, 200);
+  assert.equal(current.body.updateAvailable, false, 'the online hash matches the local bundle');
+
+  h.net.versionHash = '50a1b2c3';
+  const next = await h.call<GameVersionCheck>('GET', '/api/game/version/check');
+  assert.equal(next.status, 200);
+  assert.equal(next.body.updateAvailable, true);
+  assert.equal(h.net.versionCheckRequests, 2, 'a zero TTL skips the cache');
+
+  h.net.failVersionCheck = true;
+  const failed = await h.call<ApiError>('GET', '/api/game/version/check');
+  assert.equal(failed.status, 502);
+  assert.match(failed.body.error, /版本检测失败/);
 });
 
 test('anonymous callers are refused on the account and QR routes', async () => {
@@ -1775,6 +1865,9 @@ test('route errors from any GameService become their status and message', async 
       zoneUrl2: '',
       cdnUrl: '',
     }),
+    versionCheck: async () => {
+      throw new GameError(502, '版本检测失败：x');
+    },
     close: () => undefined,
   };
   const app = createApp({ store, bus, game: fake, log: () => undefined });

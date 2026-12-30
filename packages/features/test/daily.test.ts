@@ -18,7 +18,7 @@ import {
 import type { GameResponse } from '@ltzj/protocol';
 import { harness, okResponse, requestJson, responseBytes } from './helpers.ts';
 
-// 内置表来自热更新 1.33.1；下面的数据即为其中的行。
+// 内置表来自热更新 1.33.10；下面的数据即为其中的行。
 const NOW = Date.UTC(2026, 11, 27, 12);
 const veteran = stageCounts(GAME_TABLES, parseStageState('15-7'));
 const rookie = stageCounts(GAME_TABLES, parseStageState('0-5'));

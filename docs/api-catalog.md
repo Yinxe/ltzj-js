@@ -1,14 +1,14 @@
 # 接口目录（自动生成）
 
-> 由 `python3 -I scripts/net/catalog.py` 从 `hot-update/0af104ac.decrypted/assets/main/index.43930.js` 生成，请勿手改。
+> 由 `node scripts/net/catalog.mjs` 从 `hot-update/39edeb29.decrypted/assets/main/index.53928.js` 生成，请勿手改。
 > 完整字段、默认值和响应字段以 `packages/protocol/data/api.json` 为准；说明见 `docs/api.md`。
 
 ## 常量
 
 | 项 | 值 |
 |---|---|
-| buildVersion | `13301` |
-| clientVersion | `"1.33.1"` |
+| buildVersion | `13310` |
+| clientVersion | `"1.33.10"` |
 | cdnUrl | `"https://wxmini-cdn.jj5agame.com/clover"` |
 | requestHeadVersion | `0` |
 | channel / env | `android-official / prod` |
@@ -1206,7 +1206,7 @@ POST `<zone.url>/p.f`，请求体 = `ns.e`/`ns.ge` 加密后的 JSON。字段列
 | `UpCmdFundMonthlyBuy` | 1146 `DownCmdFundMonthlyBuy` | FundMonthlyMgr.ts: id, orderId |
 | `UpCmdFundMonthlyBuyLevel` | 1147 `DownCmdFundMonthlyBuyLevel` | FundMonthlyMgr.ts: — |
 | `UpCmdSignBonusInfo` | 1148 `DownCmdSignBonusInfo` | NetHandleCloverImpl.ts: —<br>SignMgr.ts: —<br>SignMgr.ts: — |
-| `UpCmdGainSignBonus` | 1149 `DownCmdGainSignBonus` | SignMgr.ts: responseCmdId<br>SignMgr.ts: — |
+| `UpCmdGainSignBonus` | 1149 `DownCmdGainSignBonus` | SignMgr.ts: info, responseCmdId<br>SignMgr.ts: — |
 | `UpCmdDailyTasksStarmapInfo` | 1150 `DownCmdDailyTasksStarmapInfo` | NetHandleCloverImpl.ts: dailyTasks |
 | `UpCmdPostLogin` | 1151 `DownCmdPostLogin` | UILogin.ts: — |
 | `UpCmdDailyTasksStarmapPromotion` | 1152 `DownCmdDailyTasksStarmapPromotion` | DailyTaskStarmapMgr.ts: chestId, quality, chestRemains |

@@ -21,11 +21,14 @@ import {
   type GameNotices,
   type EquipmentActionOutcome,
   type GameVersion,
+  type GameVersionCheck,
+  type HotUpdateStatus,
   type GuildActionOutcome,
   type QrResult,
   type SweepActionOutcome,
 } from '../../shared/schemas.ts';
 import { GameError, type GameActor, type GameService } from '../game/service.ts';
+import type { HotUpdateHandle } from '../hotupdate.ts';
 import type { AppEnv } from '../middleware.ts';
 
 function actorOf(c: Context<AppEnv>): GameActor | undefined {
@@ -43,7 +46,7 @@ function accountIdOf(c: Context<AppEnv>): number | undefined {
   return Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }
 
-export function gameRoute(game: GameService): Hono<AppEnv> {
+export function gameRoute(game: GameService, hotUpdate?: HotUpdateHandle): Hono<AppEnv> {
   return (
     new Hono<AppEnv>()
       // 公开：公告无需账号
@@ -56,6 +59,32 @@ export function gameRoute(game: GameService): Hono<AppEnv> {
       })
       // 公开：从打包的目录数据读取
       .get('/version', (c) => c.json<GameVersion>(game.version()))
+      // 公开：对照线上热更版本，检测游戏是否发布了新版本
+      .get('/version/check', async (c) => {
+        try {
+          return c.json<GameVersionCheck>(await game.versionCheck());
+        } catch (err) {
+          return handleError(c, err);
+        }
+      })
+      // 公开：运行时热更状态
+      .get('/hot-update', (c) =>
+        c.json<HotUpdateStatus>(
+          hotUpdate?.status() ?? { auto: false, phase: 'disabled', currentHash: '', currentVersion: '' },
+        ),
+      )
+      // 仅管理员：立即检查并应用热更
+      .post('/hot-update/apply', async (c) => {
+        const user = c.get('user');
+        if (user === undefined) return c.json<ApiError>({ error: '先登录' }, 401);
+        if (user.role !== 'admin') return c.json<ApiError>({ error: '需要管理员权限' }, 403);
+        if (hotUpdate === undefined) return c.json<ApiError>({ error: '热更不可用' }, 503);
+        try {
+          return c.json<HotUpdateStatus>(await hotUpdate.trigger());
+        } catch (err) {
+          return handleError(c, err);
+        }
+      })
       .get('/accounts', (c) => {
         const actor = actorOf(c);
         if (actor === undefined) return c.json<ApiError>({ error: '先登录' }, 401);

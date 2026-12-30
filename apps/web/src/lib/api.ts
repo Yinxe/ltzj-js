@@ -18,6 +18,8 @@ import type {
   GameLogsResult,
   GameNotices,
   GameVersion,
+  GameVersionCheck,
+  HotUpdateStatus,
   GuildActionInput,
   GuildActionOutcome,
   Health,
@@ -102,6 +104,9 @@ export const api = {
   game: {
     notices: (): Promise<GameNotices> => request<GameNotices>('/api/game/notices'),
     version: (): Promise<GameVersion> => request<GameVersion>('/api/game/version'),
+    versionCheck: (): Promise<GameVersionCheck> => request<GameVersionCheck>('/api/game/version/check'),
+    hotUpdate: (): Promise<HotUpdateStatus> => request<HotUpdateStatus>('/api/game/hot-update'),
+    applyHotUpdate: (): Promise<HotUpdateStatus> => postJson<HotUpdateStatus>('/api/game/hot-update/apply', undefined),
     accounts: async (): Promise<GameAccount[]> => (await request<GameAccountsResult>('/api/game/accounts')).accounts,
     startQr: async (): Promise<QrState> => (await postJson<QrResult>('/api/game/qr', undefined)).qr,
     startRelogin: async (id: number): Promise<QrState> =>

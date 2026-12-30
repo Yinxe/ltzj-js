@@ -348,7 +348,7 @@ game.telemetry.calls;                             // { ga, fp, gs }，默认全�
 | `packages/wechat-qr/` | `@ltzj/wechat-qr`：扫码登录 | 跟踪 |
 | `packages/cdkey/` | `@ltzj/cdkey`：最新兑换码，取自 RunJS 上的公开列表；`test/fixtures/project.json` 是 2026-12-26 的一份真实响应 | 跟踪 |
 | `apps/web/` | `@ltzj/web`：Web 控制台（Hono API + React 单进程）：账号（注册/登录/长期会话）与 `admin`/`user` 角色，游戏接入（扫码登录、完整真机后登录序列、游戏账号上线/下线/移除、玩家快照与奖励查看/按判定领取、账号级 CDKEY 模块与服务端每 10 分钟维护的兑换码目录、账号战队模块：战队 BOSS 扫荡/每日与阶段奖励/捐献、逐星长阶：每日逐星信标与逐星补给、CDN 公告、版本），概览页兑换码卡片（浏览器直连 RunJS + `localStorage`）；74 个 `node --test` 测试；README 的「Web 服务」 | 跟踪 |
-| `scripts/net/catalog.py` | 从主包和 `config/auto` 生成目录（JSON、TS 类型、表格） | 跟踪 |
+| `scripts/net/catalog.mjs` | 从主包和 `config/auto` 生成目录（JSON、TS 类型、表格） | 跟踪 |
 | `scripts/config/` | 解码游戏的二进制配置表，提取领取判定要用的表，见 [claims.md](claims.md) | 跟踪 |
 | `scripts/hotupdate/` | 应用线上热更（下载、校验、解包、解密），见 [hotupdate.md](hotupdate.md) | 跟踪 |
 | `docs/api-catalog.md` | 目录表格 | 跟踪，勿手改 |
@@ -361,8 +361,8 @@ game.telemetry.calls;                             // { ga, fp, gs }，默认全�
 | 步骤 | 只是热更（脚本和资源变了） | 出了新 APK |
 |---|---|---|
 | 0 | `node scripts/hotupdate/apply.mjs` | 按 [decrypt.md](decrypt.md) 重新解包、解密，再把新的 wasm 复制到 `packages/ns/ns.wasm` |
-| 1 | 看 `done: ok=N failed=0`、`MISMATCH`；`wasm … replaced` 表示包里换了 wasm，已自动写进 `packages/ns/` | XXTEA key 可能变：`jsc_all.py --only` 先试一个；`sha256sum packages/ns/ns.wasm` 和之前是否一致 |
-| 2 | 目录已自动重建：`packages/protocol/data/api.json`、`command-names.ts`、`docs/api-catalog.md`，以及领取判定的配置表 `packages/features/src/generated/game-tables.ts`；`pnpm build` | `pnpm build`；要 APK 版的目录时 `python3 -I scripts/net/catalog.py --bundle … --auto …`，配置表 `node scripts/config/extract.mjs --bundle …` |
+| 1 | 看 `done: ok=N failed=0`、`MISMATCH`；`wasm … replaced` 表示包里换了 wasm，已自动写进 `packages/ns/` | XXTEA key 可能变：`jsc_all.mjs --only` 先试一个；`sha256sum packages/ns/ns.wasm` 和之前是否一致 |
+| 2 | 目录已自动重建：`packages/protocol/data/api.json`、`command-names.ts`、`docs/api-catalog.md`，以及领取判定的配置表 `packages/features/src/generated/game-tables.ts`；`pnpm build` | `pnpm build`；要 APK 版的目录时 `node scripts/net/catalog.mjs --bundle … --auto …`，配置表 `node scripts/config/extract.mjs --bundle …` |
 | 3 | `pnpm test`，再发一条 `UpCmdXsdkConfig` | 同左 |
 
 ## 踩过的坑

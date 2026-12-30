@@ -13,9 +13,9 @@ import { Session } from '../src/session.ts';
 
 const catalog = loadCatalogSync();
 
-test('the packaged catalog is the live 1.33.1 one', () => {
-  assert.equal(catalog.constants.buildVersion, 13301);
-  assert.equal(catalog.constants.clientVersion, '1.33.1');
+test('the packaged catalog is the live 1.33.10 one', () => {
+  assert.equal(catalog.constants.buildVersion, 13310);
+  assert.equal(catalog.constants.clientVersion, '1.33.10');
   assert.equal(catalog.commands.length, HTTP_COMMAND_COUNT + WS_COMMAND_COUNT);
   assert.equal(catalog.commands.filter((c) => c.channel === 'http').length, HTTP_COMMAND_COUNT);
   assert.equal(catalog.constants.requestHeadVersion, 0);

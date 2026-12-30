@@ -14,6 +14,7 @@ import type {
   EquipmentActionInput,
   EquipmentActionOutcome,
   GameVersion,
+  GameVersionCheck,
   GuildActionInput,
   GuildActionOutcome,
   QrState,
@@ -79,6 +80,8 @@ export interface GameService {
   /** CDN 公告；无需登录。 */
   notices(): Promise<GameNotices>;
   version(): GameVersion;
+  /** 对照线上 `top-version.json` 检测是否有新的热更版本；结果会短暂缓存。 */
+  versionCheck(): Promise<GameVersionCheck>;
   /** 停止所有在线账号（优雅关闭）。 */
   close(): void;
 }

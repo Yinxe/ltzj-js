@@ -1,4 +1,4 @@
-// 命令目录：`data/api.json`，由 `python3 -I scripts/net/catalog.py` 从游戏主包生成，
+// 命令目录：`data/api.json`，由 `node scripts/net/catalog.mjs` 从游戏主包生成，
 // 外加 `generated/command-names.ts` 中的名称。
 
 import { readFileSync } from 'node:fs';

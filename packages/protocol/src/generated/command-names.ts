@@ -1,5 +1,5 @@
-// 由 `python3 -I scripts/net/catalog.py` 生成；请勿手动编辑。
-// 来源主包：hot-update/0af104ac.decrypted/assets/main/index.43930.js
+// 由 `node scripts/net/catalog.mjs` 生成；请勿手动编辑。
+// 来源主包：hot-update/39edeb29.decrypted/assets/main/index.53928.js
 
 /** `NetCmdEnum` 的上行命令（HTTP 通道），按 cmdId 顺序排列。 */
 export type HttpCommandName =

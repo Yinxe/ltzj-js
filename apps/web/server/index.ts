@@ -8,6 +8,7 @@ import type { ApiError } from '../shared/schemas.ts';
 import { EventBus } from './events.ts';
 import { GameManager } from './game/manager.ts';
 import type { GameService } from './game/service.ts';
+import type { HotUpdateHandle } from './hotupdate.ts';
 import type { Mailer } from './mailer.ts';
 import { isApiPath, requestLog, sessionAuth, type AppEnv, type Note } from './middleware.ts';
 import { adminRoute } from './routes/admin.ts';
@@ -28,6 +29,8 @@ export interface AppOptions {
   store?: Store;
   /** 游戏层。默认：基于该 store 和 bus 的 `GameManager`。 */
   game?: GameService;
+  /** 运行时热更服务；不提供时热更接口报告 disabled。 */
+  hotUpdate?: HotUpdateHandle;
   /** 始终注册为管理员的邮箱。默认：无——第一个用户成为管理员。 */
   adminEmail?: string;
   /** 发送验证码。默认：记录并回显验证码的开发回退实现。 */
@@ -58,6 +61,7 @@ export interface ApiDependencies {
   note: Note;
   store: Store;
   game: GameService;
+  hotUpdate?: HotUpdateHandle;
   adminEmail?: string;
   mailer: Mailer;
 }
@@ -71,7 +75,7 @@ export function createApi(deps: ApiDependencies): Hono<AppEnv> {
     .route('/auth', authRoute({ store: deps.store, mailer: deps.mailer, adminEmail: deps.adminEmail }))
     .route('/admin', adminRoute(deps.store))
     .route('/game/events', gameEventsRoute(deps.bus))
-    .route('/game', gameRoute(deps.game));
+    .route('/game', gameRoute(deps.game, deps.hotUpdate));
   api.onError((error, c) => {
     deps.note(`error: ${errorBody(error).error}`);
     return c.json<ApiError>({ error: 'internal error' }, 500);
@@ -88,7 +92,10 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.use('*', requestLog(bus, note));
   app.use('/api/*', sessionAuth(store));
-  app.route('/api', createApi({ bus, note, store, game, adminEmail: options.adminEmail, mailer }));
+  app.route(
+    '/api',
+    createApi({ bus, note, store, game, hotUpdate: options.hotUpdate, adminEmail: options.adminEmail, mailer }),
+  );
   app.notFound((c) => {
     if (isApiPath(c.req.path)) return c.json<ApiError>({ error: 'not found' }, 404);
     return c.body('Not Found', 404);

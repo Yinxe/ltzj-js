@@ -675,3 +675,13 @@ export interface GameTables {
 
 /** 本包内置的配置表，来自 `source` 中指定的 bundle。 */
 export const GAME_TABLES: GameTables = GENERATED_GAME_TABLES;
+
+/**
+ * 用热更新提取的新配置表原地替换 `GAME_TABLES` 的内容：顶层键会被整体替换，
+ * 但对象身份不变，已经持有 `GAME_TABLES` 引用的代码也能读到新表。
+ */
+export function applyGameTables(tables: GameTables): void {
+  const target = GAME_TABLES as unknown as Record<string, unknown>;
+  for (const key of Object.keys(target)) delete target[key];
+  Object.assign(target, tables);
+}

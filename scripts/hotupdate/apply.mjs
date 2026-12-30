@@ -5,15 +5,16 @@
  *   node scripts/hotupdate/apply.mjs [--check] [--from HASH] [--to HASH] [--base URL]
  *                                  [--manifest FILE] [--root DIR] [--only REGEX]
  *                                  [--no-decrypt] [--no-catalog] [--key XXTEA_KEY]
+ *                                  [--runtime DIR]
  *
  * 1. GET <base>/top-version.json                -> { version, forceHotUpdate, forceUpgrade, packageUrl }
  * 2. 本地 manifest.json 的 gitHash 与 version.hash 比较 -> 无更新 / 必须安装 APK / 热更新
  * 3. GET <base>/diff-ver/<from>-<to>.json       -> { zipMd5, zipSize }
  * 4. GET <base>/diff-pkg/<from>-<to>.diff       -> 包含 tar 的 LZ4 frame（若磁盘上已有则复用）
  * 5. 校验 md5，解码，解压到 <root>/<to>/，按新 manifest 检查每个文件
- * 6. 用 scripts/decrypt/jsc_all.py 将 *.jsc 解密到 <root>/<to>.decrypted/
+ * 6. 用 scripts/decrypt/jsc_all.mjs 将 *.jsc 解密到 <root>/<to>.decrypted/
  * 7. 从新的主 bundle 重建 packages/protocol/data/api.json（+ command-names.ts、docs/api-catalog.md）
- *    （scripts/net/catalog.py），以及领取校验的表
+ *    （scripts/net/catalog.mjs），以及领取校验的表
  *    （packages/features/src/generated/game-tables.ts、scripts/config/extract.mjs）；包中新的 ns wasm
  *    会替换 packages/ns/ns.wasm
  *
@@ -95,29 +96,39 @@ const die = (message) => {
 const iso = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 16).replace('T', ' ');
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
-/** 包内的 wasm 在只有一个或位于 ns 资源的 uuid 下时就是 ns wasm：替换 @ltzj/ns 自带的副本。 */
-function syncNsWasm(outDir, entries) {
+/** 包内的 wasm 在只有一个或位于 ns 资源的 uuid 下时就是 ns wasm：替换 @ltzj/ns 自带的副本
+ *  （或 --runtime 模式下的运行时副本）。 */
+function syncNsWasm(outDir, entries, runtimeDir) {
+  const target = runtimeDir === null ? NS_WASM : path.join(runtimeDir, 'ns.wasm');
   const pick = entries.length === 1 ? entries[0] : entries.find((entry) => entry.includes(NS_WASM_UUID));
   if (!pick)
     return log(
-      `wasm     several wasm files and none under the ns asset uuid: copy the right one to ${path.relative(ROOT, NS_WASM)} by hand`,
+      `wasm     several wasm files and none under the ns asset uuid: copy the right one to ${path.relative(ROOT, target)} by hand`,
     );
   const next = sha256(path.join(outDir, pick));
-  const current = existsSync(NS_WASM) ? sha256(NS_WASM) : null;
+  const current = existsSync(target) ? sha256(target) : null;
   if (next === current)
-    return log(`wasm     ${path.relative(ROOT, NS_WASM)} already carries this file (sha256 ${current})`);
-  copyFileSync(path.join(outDir, pick), NS_WASM);
-  log(`wasm     ${path.relative(ROOT, NS_WASM)} replaced with ${pick}: the update ships a new ns wasm`);
+    return log(`wasm     ${path.relative(ROOT, target)} already carries this file (sha256 ${current})`);
+  copyFileSync(path.join(outDir, pick), target);
+  log(`wasm     ${path.relative(ROOT, target)} replaced with ${pick}: the update ships a new ns wasm`);
   log(`         sha256 ${current ?? 'none'} -> ${next}; commit it, and check that loadNs() still passes selfCheck()`);
 }
 function cloverEnv() {
-  const env = {};
-  for (const m of readFileSync(path.join(APK_ASSETS, 'cloverEnv.js'), 'utf8').matchAll(
-    /(\w+)\s*:\s*("[^"]*"|true|false|-?[\d.]+)/g,
-  )) {
-    env[m[1]] = JSON.parse(m[2]);
+  const file = path.join(APK_ASSETS, 'cloverEnv.js');
+  if (existsSync(file)) {
+    const env = {};
+    for (const m of readFileSync(file, 'utf8').matchAll(/(\w+)\s*:\s*("[^"]*"|true|false|-?[\d.]+)/g)) {
+      env[m[1]] = JSON.parse(m[2]);
+    }
+    return env;
   }
-  return env;
+  // 全新 clone 没有解包 APK：沿用打包目录里记录的 cloverEnv
+  const catalogFile = path.join(ROOT, 'packages/protocol/data/api.json');
+  if (existsSync(catalogFile)) {
+    const env = JSON.parse(readFileSync(catalogFile, 'utf8')).cloverEnv;
+    if (env?.cdnBaseUrl) return { ...env };
+  }
+  throw new Error('cloverEnv not found: need apk-extract/assets/cloverEnv.js or packages/protocol/data/api.json');
 }
 
 async function getJson(url) {
@@ -430,7 +441,16 @@ function localVersion(root, explicit) {
     if (existsSync(applied)) return { ...JSON.parse(readFileSync(applied, 'utf8')), file: applied };
   }
   const file = path.join(APK_ASSETS, 'manifest.json');
-  return { ...JSON.parse(readFileSync(file, 'utf8')), file };
+  if (existsSync(file)) return { ...JSON.parse(readFileSync(file, 'utf8')), file };
+  // 全新 clone 既没有 hot-update 状态也没有解包 APK：用打包目录的 hash 作为起点
+  const catalogFile = path.join(ROOT, 'packages/protocol/data/api.json');
+  if (existsSync(catalogFile)) {
+    const source = String(JSON.parse(readFileSync(catalogFile, 'utf8')).source?.bundle ?? '');
+    const hash =
+      /hot-update\/([0-9a-f]+)\.decrypted\//.exec(source)?.[1] ?? /index\.([0-9a-f]+)\.js$/.exec(source)?.[1];
+    if (hash !== undefined) return { gitHash: hash, gitTimestamp: null, files: {}, file: catalogFile };
+  }
+  return undefined;
 }
 
 async function main() {
@@ -450,6 +470,7 @@ async function main() {
   const env = cloverEnv();
   const base = flags.base ?? `${env.cdnBaseUrl}/${env.channel}/${env.env}`;
   const root = path.resolve(ROOT, flags.root ?? DEFAULT_ROOT);
+  const runtimeDir = flags.runtime === undefined || flags.runtime === true ? null : path.resolve(ROOT, flags.runtime);
   const local = localVersion(root, flags.manifest);
   if (!local) die('no manifest.json found');
   const from = flags.from ?? local.gitHash;
@@ -458,14 +479,21 @@ async function main() {
   const publish = await getJson(`${base}/${topName}?t=${Date.now()}`);
   const to = flags.to ?? publish.version.hash;
   log(`base     ${base}`);
-  log(`local    ${from} (${iso(local.gitTimestamp)}) ${path.relative(ROOT, local.file)}`);
+  log(
+    `local    ${from} (${local.gitTimestamp === null ? '时间未知' : iso(local.gitTimestamp)}) ${path.relative(ROOT, local.file)}`,
+  );
   log(
     `remote   ${to} (${iso(publish.version.timestamp)}), forceHotUpdate ${publish.forceHotUpdate.hash}, forceUpgrade ${publish.forceUpgrade.hash} (${iso(publish.forceUpgrade.timestamp)})`,
   );
   if (from === to) return log('up to date');
-  if (local.gitTimestamp > publish.version.timestamp)
+  if (local.gitTimestamp !== null && local.gitTimestamp > publish.version.timestamp)
     return log('local build is newer than the published one: no update');
-  if (publish.forceUpgrade.hash.length > 0 && local.gitTimestamp < publish.forceUpgrade.timestamp && !flags.to) {
+  if (
+    local.gitTimestamp !== null &&
+    publish.forceUpgrade.hash.length > 0 &&
+    local.gitTimestamp < publish.forceUpgrade.timestamp &&
+    !flags.to
+  ) {
     return log(`this build predates forceUpgrade: the game would send the user to install ${publish.packageUrl}`);
   }
 
@@ -475,6 +503,12 @@ async function main() {
   );
   log(`diff     ${name}: ${(diffInfo.zipSize / 1048576).toFixed(1)} MB, md5 ${diffInfo.zipMd5}`);
   if (flags.check) return;
+  if (runtimeDir !== null) {
+    mkdirSync(runtimeDir, { recursive: true });
+    // 重新构建时先移除旧的提交标记，成功后最后写入
+    const metaFile = path.join(runtimeDir, 'meta.json');
+    if (existsSync(metaFile)) unlinkSync(metaFile);
+  }
 
   const pkg = path.join(root, 'diff-pkg', `${name}.diff`);
   await ensurePackage(`${base}/diff-pkg/${name}.diff`, pkg, diffInfo);
@@ -493,7 +527,7 @@ async function main() {
 
   const newManifest = JSON.parse(readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
   if (newManifest.gitHash !== to) die(`extracted manifest is ${newManifest.gitHash}, expected ${to}`);
-  const report = compareManifests(local.files, newManifest.files);
+  const report = compareManifests(local.files ?? {}, newManifest.files);
   const changedSet = new Set([...report.added, ...report.changed]);
   let verified = 0;
   const mismatches = [];
@@ -534,7 +568,7 @@ async function main() {
     }
     if (CONFIG_AUTO.test(entry)) log(`config   ${entry} (config/auto) is in the package`);
   }
-  if (wasms.length) syncNsWasm(outDir, wasms);
+  if (wasms.length) syncNsWasm(outDir, wasms, runtimeDir);
   const launchers = [...stats.names].filter((f) =>
     /^(realMain\.js(\.next)?|main\.js|application\.[^.]+\.js|cloverEnv\.js)$/.test(f),
   );
@@ -556,10 +590,9 @@ async function main() {
   state.decrypted = path.relative(ROOT, decrypted);
   log(`decrypt  jsc -> ${path.relative(ROOT, decrypted)}`);
   const run = spawnSync(
-    'python3',
+    process.execPath,
     [
-      '-I',
-      path.join(ROOT, 'scripts/decrypt/jsc_all.py'),
+      path.join(ROOT, 'scripts/decrypt/jsc_all.mjs'),
       outDir,
       '--out',
       decrypted,
@@ -567,7 +600,7 @@ async function main() {
     ],
     { encoding: 'utf8' },
   );
-  if (run.status !== 0) die(`jsc_all.py exited with ${run.status}\n${run.stdout}${run.stderr}`);
+  if (run.status !== 0) die(`jsc_all.mjs exited with ${run.status}\n${run.stdout}${run.stderr}`);
   for (const line of run.stdout.split('\n')) if (/^(wasm:|done:)|FAIL/.test(line)) log(`         ${line}`);
 
   const bundle = findMainBundle(decrypted);
@@ -592,40 +625,75 @@ async function main() {
       );
     }
     if (!flags['no-catalog']) {
-      log(
-        'catalog  rebuilding packages/protocol/data/api.json, command-names.ts and docs/api-catalog.md from the new bundle',
-      );
       const auto = [...stats.names].find((f) => CONFIG_AUTO.test(f));
-      const catalog = spawnSync(
-        'python3',
-        [
-          '-I',
-          path.join(ROOT, 'scripts/net/catalog.py'),
-          '--bundle',
-          bundle,
-          ...(auto ? ['--auto', path.join(outDir, auto)] : []),
-        ],
-        { encoding: 'utf8' },
-      );
-      if (catalog.status !== 0) die(`catalog.py exited with ${catalog.status}\n${catalog.stdout}${catalog.stderr}`);
+      if (runtimeDir !== null) {
+        log(`catalog  rebuilding runtime catalog in ${path.relative(ROOT, runtimeDir)} from the new bundle`);
+      } else {
+        log(
+          'catalog  rebuilding packages/protocol/data/api.json, command-names.ts and docs/api-catalog.md from the new bundle',
+        );
+      }
+      const catalogArgs = [
+        path.join(ROOT, 'scripts/net/catalog.mjs'),
+        '--bundle',
+        bundle,
+        ...(auto ? ['--auto', path.join(outDir, auto)] : []),
+      ];
+      if (runtimeDir !== null) {
+        catalogArgs.push(
+          '--json',
+          path.join(runtimeDir, 'catalog.json'),
+          '--ts',
+          path.join(runtimeDir, 'command-names.ts'),
+          '--md',
+          path.join(runtimeDir, 'api-catalog.md'),
+        );
+      }
+      const catalog = spawnSync(process.execPath, catalogArgs, { encoding: 'utf8' });
+      if (catalog.status !== 0) die(`catalog.mjs exited with ${catalog.status}\n${catalog.stdout}${catalog.stderr}`);
       for (const line of catalog.stdout.split('\n').filter(Boolean)) log(`         ${line}`);
       // 领取校验所需的表（解锁关卡、奖励行、动作奖励）来自同一次更新
-      log('config   rebuilding packages/features/src/generated/game-tables.ts from the new config tables');
-      // current.json 只会在下面重写，因此显式指定新的 bundle 和资源
-      const tables = spawnSync(
-        process.execPath,
-        [
-          path.join(ROOT, 'scripts/config/extract.mjs'),
-          '--bundle',
-          bundle,
-          '--resources',
-          path.join(outDir, 'assets/resources'),
-        ],
-        { encoding: 'utf8' },
+      log(
+        runtimeDir !== null
+          ? `config   rebuilding runtime game tables in ${path.relative(ROOT, runtimeDir)} from the new config tables`
+          : 'config   rebuilding packages/features/src/generated/game-tables.ts from the new config tables',
       );
+      // current.json 只会在下面重写，因此显式指定新的 bundle 和资源
+      const tableArgs = [
+        path.join(ROOT, 'scripts/config/extract.mjs'),
+        '--bundle',
+        bundle,
+        '--resources',
+        path.join(outDir, 'assets/resources'),
+      ];
+      if (runtimeDir !== null) {
+        tableArgs.push(
+          '--out',
+          path.join(runtimeDir, 'game-tables.ts'),
+          '--json',
+          path.join(runtimeDir, 'game-tables.json'),
+          '--catalog',
+          path.join(runtimeDir, 'catalog.json'),
+        );
+      }
+      const tables = spawnSync(process.execPath, tableArgs, { encoding: 'utf8' });
       if (tables.status !== 0) die(`extract.mjs exited with ${tables.status}\n${tables.stdout}${tables.stderr}`);
       for (const line of tables.stdout.split('\n').filter(Boolean)) log(`         ${line}`);
     }
+  }
+  if (runtimeDir !== null) {
+    if (state.buildVersion === undefined) die('runtime mode needs the decrypted main bundle');
+    const meta = {
+      hash: to,
+      from,
+      buildVersion: state.buildVersion,
+      clientVersion: state.clientVersion,
+      bundle: state.bundle,
+      appliedAt: state.appliedAt,
+      hasWasm: existsSync(path.join(runtimeDir, 'ns.wasm')),
+    };
+    writeFileSync(path.join(runtimeDir, 'meta.json'), `${JSON.stringify(meta, null, 1)}\n`);
+    log(`runtime  ${path.relative(ROOT, runtimeDir)} ready (${meta.clientVersion} / build ${meta.buildVersion})`);
   }
   saveState();
   log(`state    ${path.relative(ROOT, stateFile)}`);

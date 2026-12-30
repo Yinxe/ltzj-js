@@ -277,9 +277,15 @@ export function findAsset(bundles, assetPath, ext = 'bin') {
     const dir = path.join(bundle.dir, bundle.config.nativeBase ?? 'native', entry.uuid.slice(0, 2));
     if (!existsSync(dir)) continue;
     const file = readdirSync(dir).find(
-      (f) => (f.startsWith(entry.uuid) || f.startsWith(dashed)) && f.endsWith(`.${ext}`),
+      (f) => (f.startsWith(entry.uuid) || f.startsWith(dashed)) && (f.endsWith(`.${ext}`) || f.endsWith(`.${ext}.gz`)),
     );
-    if (file !== undefined) return { file: path.join(dir, file), uuid: entry.uuid, hash: file.split('.').at(-2) };
+    if (file !== undefined) {
+      const hash = file
+        .replace(new RegExp(`\\.${ext}(?:\\.gz)?$`), '')
+        .split('.')
+        .at(-1);
+      return { file: path.join(dir, file), uuid: entry.uuid, hash };
+    }
   }
   return undefined;
 }

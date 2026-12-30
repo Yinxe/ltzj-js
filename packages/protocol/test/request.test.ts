@@ -52,7 +52,7 @@ test('head follows the HeadData constructor order and RequestDataBase.doCreate',
     os: 'Android',
   });
   assert.equal(constants.requestHeadVersion, 0);
-  assert.equal(constants.buildVersion, 13301);
+  assert.equal(constants.buildVersion, 13310);
 });
 
 test('the body is head plus the request class fields: no body-level session fields', () => {

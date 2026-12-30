@@ -13,7 +13,7 @@ import {
   systemLock,
 } from '../src/index.ts';
 
-// 内置表来自热更新 1.33.1；下面的数据即为其中的行。
+// 内置表来自热更新 1.33.10；下面的数据即为其中的行。
 const at = (stageState: string) => stageCounts(GAME_TABLES, parseStageState(stageState));
 const data = (overrides: Partial<{ doing: string; finished: string; list: unknown[] }> = {}) => ({
   doing: '',
@@ -24,7 +24,7 @@ const data = (overrides: Partial<{ doing: string; finished: string; list: unknow
 const NOW = Date.UTC(2026, 11, 27, 12);
 
 test('the tables name the bundle they were read from', () => {
-  assert.equal(GAME_TABLES.source.clientVersion, '1.33.1');
+  assert.equal(GAME_TABLES.source.clientVersion, '1.33.10');
   assert.equal(Object.keys(GAME_TABLES.stages.normal.subStages).length, GAME_TABLES.stages.normal.ids.length);
   assert.equal(GAME_TABLES.systemUnlock['5700']?.min, 112);
   assert.equal(GAME_TABLES.actionAwards['14']?.typeName, 'CoopCardBattleDailyFuel');

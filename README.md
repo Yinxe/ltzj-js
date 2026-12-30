@@ -30,8 +30,8 @@ apps/
   web/        @ltzj/web        Web 控制台：Hono API + React，一个进程（见「Web 服务」）
 scripts/                       研究工具（不是库）
   decrypt/                     解密 .jsc、在主包里搜代码
-  net/catalog.py               从主包生成接口目录
-  config/                      解码游戏的二进制配置表，提取领取判定和每日免费要用的几张
+  net/catalog.mjs              从主包生成接口目录
+  config/                      解码游戏的二进制配置表，提取领取判定和每日免费要用的几张（`base-resources/` 是随仓库跟踪的最小配置基线，供没有 APK 的全新 clone 做热更回退）
   hotupdate/                   应用线上热更（下载、校验、解包、解密）
 docs/                          笔记：decrypt.md、api.md、hotupdate.md、claims.md，以及生成的 api-catalog.md
 ```
@@ -40,7 +40,7 @@ docs/                          笔记：decrypt.md、api.md、hotupdate.md、cla
 
 ## 快速开始
 
-需要 Node.js ≥ 22.18（实测 v24.21.0）和 pnpm。
+需要 Node.js ≥ 22.18（实测 v24.21.0）和 pnpm；运行时自动热更也只用 Node（不需要 `python3`、不需要预先解包 APK 或 `hot-update/` 目录）。
 
 ```bash
 pnpm install                 # 装所有包的依赖：库的运行时第三方依赖只有 wechat-qr 的 3 个纯 JS 库，web 另有 hono / @hono/node-server / zod / nodemailer
@@ -64,7 +64,7 @@ pnpm web                     # http://127.0.0.1:3000：Web 控制台（API + 页
 - **账号管理**：`GET /api/game/accounts`、`POST /api/game/accounts/:id/online`、`POST /api/game/accounts/:id/offline`、`DELETE /api/game/accounts/:id`。列表按**游戏昵称 + 游戏 UID**区分账号（昵称取最近快照里 `DownCmdFriendList` 自己的条目，没有则 `DownCmdIndex.playerPo.nick`；SDK 的 `name` 形如微信 openid，同一微信账号下固定，但只是标识，不拿来显示）。账号归扫码绑定的控制台用户所有：`GET /api/game/accounts` 只返回自己的账号，每个账号的所有功能（详情、日志、CDKEY、上线/下线、刷新、领取、重新扫码登录、移除）都只有主人能操作，admin 也不例外（非主人一律 403「这不是你的游戏账号」）。**扫码登录与上线**都按真机重启后的完整后登录序列（`ClientPipeline`）：新建 `ProtocolClient` + `Features`（`Session` 只有区服 `url`，没有 `uid/sid`）。上线时先按真机 `AutoLoginDialog` 用保存的 `uid`/`xsdk_token`/`device_id` 调 UG 的 `/user/autoLogin` 换一份**新的 `loginResult`**（直接重放旧 token 发 `UpCmdAppLogin` 会被服务器以 `DecryptError(2) 登录失败，请重试` 拒绝），再用新 token 发 `UpCmdAppLogin`（`UpCmdLogin` 握手头 `sid/uid` 为空——带上旧 `sid` 会被服务器以 `state 22 登录校验失败` 拒绝），再跑 `UpCmdGetClientVars` ×4 → `UpCmdFriendList`（取自己的昵称/头像）→ `UpCmdSoloTowerInfo` → `UpCmdPVPMatchCheck` → `UpCmdLateLogin` → `UpCmdIndex`（首个带 `head.data2`）→ `UpCmdGetClientData` → 起心跳（80–260 ms 节奏，10 秒心跳，30 秒无应答自动掉线并广播）→ 主界面的 `UpCmdMultiRequest` 批次（`MainPage.fetch`，按真机 `NetHandleCloverImpl.fetchPlayerData` 的顺序和条件复刻全部 82 个调用点：每个子请求是带自己 `head` 和序号的完整请求，只有外层加密；子应答按 `DownCmd*` 存进快照，见 [docs/claims.md](docs/claims.md)）。成功后把新的 `openId`、`uid/sid`、刷新后的 `xsdk_token` 等写回库里并存下玩家快照（含面板应答）；`/user/autoLogin` 失败（token 失效）时上线返回 502 并提示对该账号「重新扫码登录」。**空闲自动下线**：在线账号超过 5 分钟没有任何控制台操作（详情、日志、刷新、领取、上线等）时自动下线并广播 SSE `kind: "account"` `action: "offline"`、`reason: "idle"`；游戏心跳本身不算活动。某个控制台用户的最后一个事件流连接（游戏页的 `/api/game/events` 或管理员的 `/api/events`）断开超过 10 秒宽限期时（关标签页、断网、客户端崩溃），只把**该用户名下**的在线账号下线并广播 `reason: "disconnected"`；宽限期内的重连（如单页应用切页时旧流关闭、新流紧接着打开）会取消下线，其他用户是否在线互不影响。**下线**停心跳、释放会话（保留行与 `loginResult` 和快照，可再上线）；**移除**先下线再删行（快照级联删除）。状态变化经 SSE `kind: "account"` 广播（`online / offline / removed / updated`），页面实时刷新。
 - **账号详情与奖励**：`/game/accounts/:id`（`GET /api/game/accounts/:id`）展示账号信息、玩家数据（战力、金币/钻石/体力等货币、VIP、关卡、背包、无尽本周分等），以及：**活跃度**（每日任务进度与活跃度阶段奖励，`UpCmdGainDailyTaskReward` 领取）、**战令与基金**（三体战令免费/普通/高级三档、月度基金、每日基金、追赶基金节点与任务、裂隙远征令的等级档位与任务奖励，按客户端规则判定后领取）、**签到奖励**（新手 7 日签到、每日累计登录签到与累计天数宝箱；按 `SignMgr` 规则判定，每日首次上线/登录后可领的签到自动领取，也可在奖励信息里手动领取）、**逐星长阶 / 逐星补给**（每日逐星信标行动奖励 7 与消耗 1 个逐星信标兑换的 `UpCmdSoloTowerSweep { num }`；信标已满时提示并自动先兑换 5 份补给再领每日逐星信标）、**好友体力**（按好友列表 `canRecvEnergy` / `canSendEnergy` 与今日已收次数判定，一键发送 `UpCmdGiveAndGainAllFriendsEnergy` 领取并回赠，应答更新好友体力标记和今日已收次数）、奖励中心（`rewardStatePo.doing` + `rewardList` 进度，按 `isClean/isCycle` 拆成日常任务/任务/成就/活动）、行动奖励（`actionAwards` 中 `status=0`）、系统邮件（心跳 `sysMsgs` 中 `state=1` 且带奖励，按 `id` 合并保存）、**每日免费**（商城商店的每日免费资源、商城礼包的每日免费限购、商店基金一键领取、寻宝免费抽奖含倒计时、每日免费转盘、每日体力钻石购买与广告领取、星辉兑换每日免费星辉、星际探索每日领取与快速探索、十年集结每日弹幕与召集宝箱；判定用 `DownCmdIndex` 和主界面批次存下的面板应答）。奖励卡片分「可领取」「不可领取」两个 tab（标签上带数量，默认停在有条目的那个），每个 tab 里再按这四类分栏（`lg` 两栏、`xl` 四栏）；冷却中的条目按服务器时钟显示「HH:MM:SS后可领」。**刷新数据**（`POST .../refresh`，需在线）发真机的 `UpCmdIndex` 且不带 `head.data2`（每进程首包才带），再重发同样的主界面 `UpCmdMultiRequest` 批次；**领取**（`POST .../claim`）按真机字段发 `UpCmdGainReward { type, ids, rewardIndex: 0 }`、`UpCmdGainActionAward { actionId, isNotShowReward: false }`、`UpCmdSysmsgItem { ids: [String(id)], type: 3 }`（`MessageType.System`）、签到请求（`UpCmdGainNewbieBonus { days }`、`UpCmdGainDailyBonus { days }`、`UpCmdGainTotalDailyBonus { day }`）、逐星补给（`UpCmdSoloTowerSweep { num }`，每日逐星信标前可能自动补一次）、好友体力（`UpCmdGiveAndGainAllFriendsEnergy`，不带字段），或每日条目各自面板的请求（`UpCmdBuyStoreFree`、`UpCmdBuyStorePeriod`、`UpCmdGainFund`、`UpCmdBuy`（寻宝与体力）、`UpCmdTurnTableLastRefreshTime → [Show] → Buy`、`UpCmdSEquipShopBuy`、`UpCmdGainIdleBonus → UpCmdIdleBonusInfo`、`UpCmdGainQuickIdleBonus`、`UpCmdDecadeUniteSendBullet`、`UpCmdGainDecadeUniteInviteReward`；领取后像客户端一样把应答应用到本地状态，只重拉索引），更新快照；离线时刷新/领取返回 409。**领取前先判定**：`@ltzj/features` 的 `judgeReward` / `judgeActionAward` / `judgeMail` 与 `dailyEntries` 用客户端自己的配置表（`node scripts/config/extract.mjs` 从游戏二进制配置里提取的功能解锁、奖励、行动奖励、商店/基金/寻宝/体力/星辉/星际探索/特权卡/十年集结表）和服务器已下发的数据，按真机 `RewardMgr` / `SystemUnlockMgr` 与各面板组件的规则算出每个条目是可领取、功能未解锁、活动未开始/已结束、冷却中、进度未完成还是控制台判不了；只有「可领取」的才发请求，其余回 409 并带上原因。**广告标识**：商店免费资源、寻宝免费抽、每日体力广告领取、星际探索广告快速探索在真机上要先看完激励视频才发请求（有特权卡的「免看广告得奖励」时跳过广告）；控制台放不了广告，这些条目照样列出并标「广告」，领取时直接发真机看完广告后发的同一请求，是否成功由服务端决定（被拒就是「领取失败」，状态不变）；有该特权时 `UpCmdBuyStoreFree` 一次领完当天剩余（否则一次 1 个），快速探索的免费次数 +1。详见 [docs/claims.md](docs/claims.md)。
 - **公告**：`GET /api/game/notices`（公开，无需登录）从 CDN 拉 `cfg_news_news.json`，按客户端规则过滤渠道与时间，服务端缓存 60 秒；概览页「游戏公告」卡片展示。
-- **版本**：`GET /api/game/version`（公开）读包内接口目录常量：游戏版本 `clientVersion` / `buildVersion`、正式服地址 `zoneUrl`（及备用 `zoneUrl2`，取自 `cfg_zone_data` 的 `ZONE_RELEASE`）、协议版本 `requestHeadVersion`（`head.headVersion`）、目录 hash、HTTP/WS 命令数；概览页「版本」卡片展示。
+- **版本**：`GET /api/game/version`（公开）读包内接口目录常量：游戏版本 `clientVersion` / `buildVersion`、正式服地址 `zoneUrl`（及备用 `zoneUrl2`，取自 `cfg_zone_data` 的 `ZONE_RELEASE`）、协议版本 `requestHeadVersion`（`head.headVersion`）、目录 hash、HTTP/WS 命令数；概览页「版本」卡片展示。**新版本监测**：`GET /api/game/version/check`（公开）从 `cloverEnv` 拼出 `${cdnBaseUrl}/${channel}/${env}/top-version.json`（`isOpt` 时为 `top-version-opt.json`），与本地目录 hash 对比，返回 `latestHash` / `latestTimestamp` / `updateAvailable` 以及 `forceHotUpdate` / `forceUpgrade` / `packageUrl`，服务端缓存 5 分钟；概览页「服务状态」卡片每 5 分钟检测并展示本地与线上版本、发布时间与是否有新版本。**全新 clone 可以直接运行**：`packages/protocol/data/api.json`、`packages/features/src/generated/game-tables.ts` 和 `packages/ns/ns.wasm` 都已跟踪在仓库里，`pnpm install && pnpm build && pnpm web` 即可；没有 `apk-extract/` 与 `hot-update/` 也不影响启动。自动热更在没有解包 APK 时会从已跟踪目录的 `source.bundle` 推出当前 hash 作为起点，并从 `cloverEnv` 取 CDN 地址；未变化的配置表由 `scripts/config/base-resources/` 里压缩的最小基线补齐；解密脚本的 key 也自带在 `scripts/decrypt/jsc_all.mjs` 里。因此别人 clone 后只要有 Node 和 pnpm，就能运行并接收后续线上热更。**运行时热更**（`apps/web/server/hotupdate.ts`）：服务启动后每 5 分钟（`LTZJ_WEB_AUTO_HOT_UPDATE=0` 可关闭）对照线上版本，发现新版本时自动在后台执行 `scripts/hotupdate/apply.mjs --runtime <数据目录>/hot-update/<hash>`，把新版本下载/校验/解包/解密并生成运行时 `catalog.json`（协议目录与 `buildVersion`）、`game-tables.json`（领取校验配置表）和可选的 `ns.wasm`，成功后以 `current.json` 提交并原地替换 `GAME_TABLES`、`GameManager` 的协议目录与 ns wasm，同时把旧版本在线会话与未完成扫码下线/取消（需重新上线）；**无需修改代码或重新构建**，旧产物在失败时保持生效。`GET /api/game/hot-update`（公开）返回热更状态，`POST /api/game/hot-update/apply`（仅管理员）可立即检查并应用；概览页「服务状态」卡片显示热更阶段并给管理员提供「立即热更」按钮。
 - **事件流**：`GET /api/events` 是完整服务器事件流（API 请求、echo、二维码、账号变化、游戏协议日志），仅管理员可用（匿名 401、普通用户 403）；`GET /api/game/events` 给已登录用户的游戏页使用，只推送属于该用户账号的事件（`kind: "qr" / "account" / "game-log" / "relogin-added"`），连接同时作为该用户的在线 presence。
 
 **兑换码。** 概览页（`/`）有一张「兑换码」卡片：浏览器直接用 `@ltzj/cdkey` 的 `fetchCdkeys()` 请求 RunJS 公开列表（接口允许跨域，不经过本服务的 API）。本机 `localStorage['ltzj-cdkeys']` 按 `code` 去重保存所有见过的码（含已过期/下架的历史码，`version: 1`）；每次刷新把新列表合并进去，`firstSeenAt` 与 `usedAt` 保留不变。复制一次就记 `usedAt`（显示「已使用」，可再次复制）；卡片里用「可用」「历史」两个页签（shadcn Tabs）：「可用」是最新列表里的限时未过期码，源数据标新的（`n`）置顶，其余按到期时间从晚到早排（快到期的在下面），距到期 24 小时内的带「即将过期」徽章；「历史」是永久码、已过期和已下架的码（新的同样置顶）。「新」徽章来自源数据的 `n` 标记（`cdkey.isNew`）；某个码在本机第一次出现的时间记在 `firstSeenAt`（按 `code` 去重，同一个码只有一条）。来源是第三方手工维护的列表，不保证可用。
@@ -169,20 +169,36 @@ for (const code of activeCdkeys(list.codes)) {
 
 ```bash
 unzip -q "apks/雷霆战机：集结_1.30.5.apk" -d apk-extract/
-python3 -I scripts/decrypt/jsc_all.py apk-extract --out apk-decrypt     # 解密 .jsc，产出 apk-decrypt/wasm/ns.wasm
+node scripts/decrypt/jsc_all.mjs apk-extract --out apk-decrypt     # 解密 .jsc，产出 apk-decrypt/wasm/ns.wasm
 node scripts/hotupdate/apply.mjs --check                                 # 本地版本对比线上
 node scripts/hotupdate/apply.mjs                                         # 应用热更并重建接口目录
-python3 -I scripts/net/catalog.py                                         # 只重建目录：packages/protocol/data/api.json 等
+node scripts/net/catalog.mjs                                              # 只重建目录：packages/protocol/data/api.json 等
 ```
 
 细节分别在 [docs/decrypt.md](docs/decrypt.md)、[docs/hotupdate.md](docs/hotupdate.md)、[docs/api.md](docs/api.md)。
 
 ## 约定
 
-- Python 脚本一律用 `python3 -I` 运行，不要在 `apk-extract/`、`apk-decrypt/`、`hot-update/` 里执行解释器：那些目录装的是解包出来的不可信数据，路径当参数传。
+- 研究/工具脚本一律是 Node `.mjs`（不再依赖 Python）；不要在 `apk-extract/`、`apk-decrypt/`、`hot-update/` 里执行解释器：那些目录装的是解包出来的不可信数据，路径当参数传。
 - 测试直接跑 `.ts` 源码（靠 Node 的类型擦除，所以源码里不用 `enum`、参数属性这类不可擦除的语法）；包与包之间经 `exports` → `dist/` 互相引用，先 `pnpm build` 再 `pnpm test`。
 - 格式化和基础 lint 用 Biome（`biome.json`），类型检查仍由 `pnpm typecheck`（`tsc`）负责；`packages/*/src/generated/`、`packages/protocol/data/`、解包与热更产物不在检查范围内。编辑器里的 TS 工程：`apps/web/tsconfig.json` 是引用 `tsconfig.app.json` 与 `tsconfig.server.json` 的 solution 配置，`scripts/` 用 `scripts/jsconfig.json`，根目录已装 `@types/node` 和 `typescript`。
-- 不提交：`apks/`、`apk-extract/`、`apk-jadx/`（jadx 反编译出的 Java 源码）、`hot-update/`、`apps/web/data/`（SQLite 数据，含账号与会话）、`*.log`、`dist/`、`node_modules/`。`packages/ns/ns.wasm` 是跟踪的。`.ltzj-session.json` / `.ltzj-device-id` 已不再读写，仍留在 `.gitignore` 里避免旧文件被误提交。
+
+## 本地目录与忽略项（说明书）
+
+仓库不锁定 pnpm 版本（根 `package.json` 没有 `packageManager` / `devEngines`），用任意可用的 pnpm 即可；`pnpm-lock.yaml` 只锁定依赖版本。下列目录与运行数据不提交到仓库，clone 后按需在本地生成或直接忽略：
+
+| 路径 | 用途 | 如何生成 / 说明 |
+|---|---|---|
+| `apks/` | 原始 APK（约 1.2GB） | 自行放入 `apks/雷霆战机：集结_1.30.5.apk` 等；仅完整研究流程需要，运行控制台不需要 |
+| `apk-extract/` | `unzip` 解包的 APK 目录（约 2.5GB） | `unzip -q "apks/…apk" -d apk-extract/`；热更已不需要它（由 `scripts/config/base-resources/` 和已跟踪目录的回退逻辑替代），只有 `docs/decrypt.md` 的完整研究流程（重新解包新 APK、jadx 等）需要 |
+| `apk-jadx/` | jadx 反编译的 Java 源码（约 62MB） | 研究 dex 时用 jadx 生成，见 [docs/decrypt.md](docs/decrypt.md) |
+| `apk-decrypt/` | `jsc_all.mjs` 解密出的脚本（约 14MB） | `node scripts/decrypt/jsc_all.mjs apk-extract --out apk-decrypt`；只跟踪了核心主包 `assets/assets/main/index.*.js`，其余忽略；运行与热更不需要 |
+| `hot-update/` | `apply.mjs` 的下载、解包、解密缓存（当前约 1.2GB，含大 diff 包） | `node scripts/hotupdate/apply.mjs` 自动生成；Web 自动热更也会写 `<数据目录>/hot-update`，可随时删除重建 |
+| `apps/web/data/` | Web 控制台 SQLite（账号、游戏账号、设备 id、SDK token、日志）及运行时热更产物 | `pnpm web` 启动时自动生成；**含真实账号与会话凭据，不要提交或分享** |
+| `analysis/` | 分析临时脚本、数据库副本与日志（可能含 cookie / 凭据副本） | 研究时按需生成，**不要提交或分享** |
+| `node_modules/`、`dist/`、`*.log`、`*.tsbuildinfo` | 依赖、构建产物、日志 | `pnpm install` / `pnpm build` 生成 |
+
+需要随仓库跟踪的生成物只有 `packages/protocol/data/api.json`、`packages/features/src/generated/game-tables.ts`、`packages/ns/ns.wasm` 和 `scripts/config/base-resources/`，它们让全新 clone 无需 APK 或热更缓存即可启动并接收后续线上热更。`.ltzj-session.json` / `.ltzj-device-id` 已不再读写，仍留在 `.gitignore` 里避免旧文件被误提交。
 
 ## 已知边界
 

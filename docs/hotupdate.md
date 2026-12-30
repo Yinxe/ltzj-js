@@ -79,7 +79,7 @@
 
 ## 工具
 
-`scripts/hotupdate/`，只读 CDN，不碰游戏服务器。Node ≥ 18，无第三方依赖（LZ4 frame 解码和 xxh32 在 `lz4.mjs` 里自己实现，本机没有 lz4 库）。包里若带着新的 ns wasm，会被写进 `packages/ns/ns.wasm`（`@ltzj/ns` 包内自带的那一份，跟踪在 git 里），并打印新旧 sha256。
+`scripts/hotupdate/`，只读 CDN，不碰游戏服务器。纯 Node（≥ 22.18）与仓库已有脚本，无第三方依赖（LZ4 frame 解码和 xxh32 在 `lz4.mjs` 里自己实现，本机没有 lz4 库）。包里若带着新的 ns wasm，会被写进 `packages/ns/ns.wasm`（`@ltzj/ns` 包内自带的那一份，跟踪在 git 里），并打印新旧 sha256。
 
 ```bash
 node scripts/hotupdate/apply.mjs --check    # 只看本地/线上版本和包大小，不下载
@@ -87,7 +87,12 @@ node scripts/hotupdate/apply.mjs            # 下载 → 校验 → 解包 → �
 node scripts/hotupdate/apply.mjs --only '\.(jsc|js)$|^manifest\.json$'   # 只落盘脚本（整包仍要解压一遍）
 node scripts/hotupdate/apply.mjs --manifest apk-extract/assets/manifest.json   # 强制从 APK 版本出发
 node scripts/hotupdate/apply.mjs --from <hash> --to <hash> --base <url>       # 指定任意一对
+node scripts/hotupdate/apply.mjs --runtime DIR                              # 只产出运行时目录，不改仓库里的生成文件
 ```
+
+`--runtime DIR` 用于 Web 控制台的自动热更：目录里只写 `catalog.json`、`game-tables.json`、可选的 `ns.wasm`、`meta.json`（最后写入作为提交标记），不修改 `packages/` 下的已跟踪文件。控制台启动时读取 `<数据目录>/hot-update/current.json` 指向的运行时版本；检测到线上新版本后自动运行该命令并热切换（无需重新构建），旧版本在线会话会下线，重新上线即可发送新 `buildVersion`。
+
+全新 clone 没有 `apk-extract/` 和 `hot-update/` 时，`apply.mjs` 会用 `packages/protocol/data/api.json` 里的 `source.bundle` hash 作为本地起点、用其中记录的 `cloverEnv` 拼 CDN 地址；`scripts/config/base-resources/` 保存了当前版本压缩后的最小配置基线（`config/auto`、`config/stage_infos`、`config/cfg_reward_activity`、`config/cfg_util_remote`），热更新包只带变化文件时由它补齐未变化的表，所以不需要 APK 解包目录也能执行热更。
 
 默认的本地版本取 `hot-update/current.json`（上次应用到的 hash），没有就取 APK 的 `manifest.json`，所以线上再发版时重跑同一条命令就会接着往上更。
 
@@ -98,10 +103,10 @@ node scripts/hotupdate/apply.mjs --from <hash> --to <hash> --base <url>       # 
 | `top-version.json`、`diff-ver/` | 拉到的版本信息 |
 | `diff-pkg/<旧>-<新>.diff` | 增量包，已存在且 MD5 相符时复用 |
 | `<新hash>/` | 解包结果，等价于游戏写进 `hot-assets-x/` 的内容 |
-| `<新hash>.decrypted/` | `scripts/decrypt/jsc_all.py` 解出的 `.js`，主包在 `assets/main/index.*.js` |
+| `<新hash>.decrypted/` | `scripts/decrypt/jsc_all.mjs` 解出的 `.js`，主包在 `assets/main/index.*.js` |
 | `current.json` | 当前应用的 hash、主包路径、`buildVersion`、`clientVersion` |
 
-`scripts/net/catalog.py` 不带参数时会顺着 `current.json` 用热更后的主包和 `config/auto`；要 APK 版本的目录就显式传 `--bundle`/`--auto`。产物是 `packages/protocol/data/api.json`、`packages/protocol/src/generated/command-names.ts` 和 `docs/api-catalog.md`，改完要 `pnpm build`。
+`scripts/net/catalog.mjs` 不带参数时会顺着 `current.json` 用热更后的主包和 `config/auto`；要 APK 版本的目录就显式传 `--bundle`/`--auto`。产物是 `packages/protocol/data/api.json`、`packages/protocol/src/generated/command-names.ts` 和 `docs/api-catalog.md`，改完要 `pnpm build`。
 
 ## 版本再升级后的 checklist
 

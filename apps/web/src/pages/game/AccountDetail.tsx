@@ -456,6 +456,13 @@ export function AccountDetail() {
     const data = event.data as AccountEventData;
     if (data.accountId !== id) return;
     if (data.action === 'online') setNeedsRelogin(false);
+    if (data.action === 'offline' && data.reason === 'hot-update') {
+      toast.add({
+        title: '游戏已热更到新版本',
+        description: '当前账号已下线，重新点击上线即可使用新版本',
+        type: 'info',
+      });
+    }
     void queryClient.invalidateQueries({ queryKey: ['game', 'account', id] });
     void queryClient.invalidateQueries({ queryKey: ['game', 'accounts'] });
   });
